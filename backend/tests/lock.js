@@ -2,10 +2,14 @@ import fetch from "node-fetch";
 
 const URL = "http://localhost:8080/api/subscriptions/create-checkout-session";
 
+if (!process.env.TEST_TOKEN) {
+  console.error("Set TEST_TOKEN to a valid access token before running this test.");
+  process.exit(1);
+}
+
 const HEADERS = {
   "Content-Type": "application/json",
-  Authorization:
-    "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZlZDg2Njk2LTY0NmItNGQ3YS05MWM1LWIxOGIwZDM2YmFhZCIsImVtYWlsIjoianVsaWV5ZWFobkBnbWFpbC5jb20iLCJpYXQiOjE3NTM1NDU1NjMsImV4cCI6MTc1MzU0OTE2M30.ELhfQ834FoduACwpctsKGjp_dDmAIVPiy6U2ydYx62o",
+  Authorization: `Bearer ${process.env.TEST_TOKEN}`,
   Accept: "application/json, text/plain, */*",
 };
 
