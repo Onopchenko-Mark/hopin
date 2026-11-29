@@ -7,7 +7,8 @@
         "seed": "node prisma/seed.js"
     },
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1",
+        "test": "npm run test:security",
+        "test:security": "npm --prefix tests/security install --no-audit --no-fund && node tests/security/run-updated-security-tests.js",
         "build": "prisma generate && next build",
         "start": "node server",
         "dev": "nodemon server"
