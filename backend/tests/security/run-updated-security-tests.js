@@ -100,7 +100,7 @@ async function runAllSecurityTests() {
         "Authentication, subscription, rate limiting, and input validation",
     },
     {
-      file: "subscription-security-tests.js",
+      file: "subscription-test.js",
       name: "Subscription Security Tests",
       description: "Payment protection and subscription enforcement",
     },
