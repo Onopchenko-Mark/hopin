@@ -9,7 +9,6 @@ export default [
     rules: {
       // Prettier breaks long chains before a computed member access
       "no-unexpected-multiline": "off",
-      "no-unused-vars": "off",
     },
   },
 ];

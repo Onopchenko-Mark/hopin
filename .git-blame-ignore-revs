@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by git blame with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: Add Prettier and ESLint configs and format both packages
+5eafa2be34b031077d9b805bab61c29d26da5041

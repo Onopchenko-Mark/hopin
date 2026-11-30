@@ -24,7 +24,7 @@ const intervalToLabel = {
 };
 
 // Create checkout session for subscription
-export async function checkoutSubscription(req, res, next) {
+export async function checkoutSubscription(req, res) {
   try {
     const userId = req.user.id;
     const user = await prisma.user.findUnique({
@@ -101,7 +101,7 @@ export async function checkoutSubscription(req, res, next) {
 }
 
 // Create customer portal session
-export async function createPortalSession(req, res, next) {
+export async function createPortalSession(req, res) {
   const userId = req.user.id;
   const returnUrl = `${process.env.CLIENT_URI}/account`;
 
@@ -154,7 +154,7 @@ export async function createPortalSession(req, res, next) {
 }
 
 // Get subscription details
-export async function getSubscriptionDetail(req, res, next) {
+export async function getSubscriptionDetail(req, res) {
   try {
     const userId = req.user.id;
 

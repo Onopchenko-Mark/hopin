@@ -21,10 +21,13 @@
  *   debouncedSearch(e.target.value);
  * });
  */
-const debounce = (callback: Function, wait: number) => {
-  let timeoutId: number | null = null;
-  return (...args: any[]) => {
-    window.clearTimeout(timeoutId!);
+const debounce = <A extends unknown[]>(
+  callback: (...args: A) => void,
+  wait: number,
+) => {
+  let timeoutId: number | undefined;
+  return (...args: A) => {
+    window.clearTimeout(timeoutId);
     timeoutId = window.setTimeout(() => {
       callback(...args);
     }, wait);

@@ -5,6 +5,7 @@ import { Coordinates } from "../../../../../types/location";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
 import { centerOnLocation } from "@/stores/MapStore";
+import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 
 const UserInfo = ({ user }: { user: User | null }) => {
@@ -20,9 +21,12 @@ const UserInfo = ({ user }: { user: User | null }) => {
     <div className="w-full flex justify-between items-center">
       <div className="flex gap-3 items-center">
         {avatar ? (
-          <img
+          <Image
             src={avatar}
             alt={`${user.name || "User"}'s avatar`}
+            width={32}
+            height={32}
+            unoptimized
             className="rounded-full shadow-xs w-8 h-8 object-cover"
           />
         ) : (

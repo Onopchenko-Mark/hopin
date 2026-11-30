@@ -4,6 +4,7 @@
 import HopinLogo from "@/components/hopin-logo";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
@@ -60,9 +61,10 @@ export default function SignIn() {
 
   const handleGoogleSignIn = async () => {
     try {
-      const res = await signIn("google", { callbackUrl: "/home" });
-    } catch (error: any) {
-      throw new Error(error.message || "Failed to sign in with Google");
+      await signIn("google", { callbackUrl: "/home" });
+    } catch (error: unknown) {
+      console.error("Google sign-in error:", error);
+      setErrorMessage("Failed to sign in with Google");
     }
   };
   //
@@ -112,7 +114,13 @@ export default function SignIn() {
               className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
               onClick={handleGoogleSignIn}
             >
-              <img className="w-1/9" src="google.png" alt="Google Logo" />
+              <Image
+                className="w-1/9"
+                src="/google.png"
+                alt="Google Logo"
+                width={48}
+                height={48}
+              />
               <span>Sign in with Google</span>
             </button>
           )}
@@ -125,10 +133,13 @@ export default function SignIn() {
         </div>
         <div className="flex items-center justify-center flex-col gap-12 w-full max-w-md">
           <p className="text-2xl md:text-3xl font-bold">Welcome Back!</p>
-          <img
+          <Image
             className="w-2/3"
-            src="destination.png"
+            src="/destination.png"
             alt="Destination Image"
+            width={250}
+            height={250}
+            priority
           />
           <p>Sign in to access features.</p>
         </div>

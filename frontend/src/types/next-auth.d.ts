@@ -1,4 +1,6 @@
-import NextAuth from "next-auth";
+// An import makes this file a module, so the blocks below augment the
+// next-auth types instead of replacing them
+import "next-auth";
 
 declare module "next-auth" {
   interface Session {

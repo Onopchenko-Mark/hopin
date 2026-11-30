@@ -5,6 +5,7 @@ import { LocationButton } from "./UserInfo";
 import BaseSection from "./BaseSection";
 import { useUserStore } from "@/stores/UserStore";
 import { useGroupStore } from "@/stores/GroupStore";
+import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 
 const DriverSection = ({ driver }: { driver: User | null }) => {
@@ -39,9 +40,12 @@ const DriverInfo = ({
     <div className="w-full flex justify-between items-center bg-white ">
       <div className="flex gap-3 items-center">
         {avatar ? (
-          <img
+          <Image
             src={avatar}
             alt={`${driver.name || "User"}'s avatar`}
+            width={32}
+            height={32}
+            unoptimized
             className="rounded-full shadow-xs w-8 h-8 object-cover"
           />
         ) : (

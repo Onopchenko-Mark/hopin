@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; a run on main is not
+# interrupted
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    # Same images and credentials as compose.yaml
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hopin
+          POSTGRES_PASSWORD: hopin
+          POSTGRES_DB: hopin
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U hopin -d hopin"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      cache:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # Read by the Prisma CLI; the schema drift check also uses this
+      # otherwise empty database as its shadow database
+      DATABASE_URL: postgresql://hopin:hopin@localhost:5432/hopin
+      TEST_DATABASE_URL: postgresql://hopin:hopin@localhost:5432/hopin_test
+      TEST_REDIS_URL: redis://localhost:6379/1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # npm 11 skips dependency install scripts; these packages need theirs
+      - run: npm rebuild bcrypt @prisma/engines prisma @prisma/client
+      - run: npx prisma validate
+      - name: Check that the migrations produce schema.prisma
+        run: >-
+          npx prisma migrate diff
+          --from-migrations prisma/migrations
+          --to-schema-datamodel prisma/schema.prisma
+          --shadow-database-url "$DATABASE_URL"
+          --exit-code
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:coverage
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag hopin-backend:ci backend
+      - run: docker build --tag hopin-frontend:ci frontend

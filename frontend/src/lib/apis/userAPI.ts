@@ -136,7 +136,7 @@ export const userApi = {
     }
   },
 
-  getSubscriptionStatus: async (userId?: string) => {
+  getSubscriptionStatus: async () => {
     try {
       const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
@@ -149,16 +149,6 @@ export const userApi = {
     } catch (error) {
       console.error("Subscription status check error:", error);
       handleApiError(error as AxiosError);
-    }
-  },
-
-  isSubscribed: async (userId?: string) => {
-    try {
-      const subscriptionStatus = await userApi.getSubscriptionStatus(userId);
-      return subscriptionStatus === "active";
-    } catch (error) {
-      console.error("isSubscribed check error:", error);
-      return false;
     }
   },
 };

@@ -66,7 +66,7 @@ export async function authenticateToken(req, res, next) {
     const user = await verifyJWT(token, false); // Verify as access token
     req.user = user;
     next();
-  } catch (err) {
+  } catch {
     // 401, not 403: the client signs out on it, while a 403 is about what
     // a valid user may not do
     return next(new HttpError(401, "Invalid or expired token"));

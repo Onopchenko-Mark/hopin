@@ -6,7 +6,6 @@ import { useGroupStore } from "@/stores/GroupStore";
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import Header from "@/components/Header";
 import { useUserStore } from "@/stores/UserStore";
 import { useEffect } from "react";
 import { userApi } from "@/lib/apis/userAPI";

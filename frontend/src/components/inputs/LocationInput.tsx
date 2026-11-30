@@ -9,18 +9,11 @@ import {
   forwardRef,
 } from "react";
 import debounce from "../../utils/debounce";
-import { fetchMapboxPlaces } from "@/lib/apis/placesAPI";
+import { fetchMapboxPlaces, PlaceFeature } from "@/lib/apis/placesAPI";
 import Input from "./Input";
 import { Place } from "@/types/location";
 import { clearRoute } from "@/stores/MapStore";
 import { useUserStore } from "@/stores/UserStore";
-
-type Feature = {
-  id: string;
-  place_name: string;
-  center: [number, number];
-  text: string;
-};
 
 type AutocompleteInputProps = {
   placeholder: string;
@@ -34,7 +27,7 @@ export type LocationInputRef = {
 const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
   ({ placeholder, onSelect }, ref) => {
     const [query, setQuery] = useState("");
-    const [results, setResults] = useState<Feature[]>([]);
+    const [results, setResults] = useState<PlaceFeature[]>([]);
     const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
     const isSelectionInProgress = useRef(false);
     const resultsRef = useRef<HTMLUListElement>(null);
@@ -83,7 +76,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
       debouncedFetchSuggestions(query);
     }, [query, debouncedFetchSuggestions]);
 
-    const handleSelect = (place: Feature) => {
+    const handleSelect = (place: PlaceFeature) => {
       isSelectionInProgress.current = true;
 
       const selectedResult: Place = {

@@ -39,7 +39,7 @@ const nameFromGoogle = (name, email) => {
 // issued; the identity comes only from its verified payload, never from the
 // request body. A verified Google email signs in to (links) an existing
 // account with that email, or creates one.
-export async function googleAuth(req, res, next) {
+export async function googleAuth(req, res) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) {
     return res.status(401).json({ error: "Google sign-in is not configured" });
@@ -176,7 +176,7 @@ export async function signin(req, res) {
 }
 
 // Get current user info (authenticated)
-export async function getCurrentUser(req, res, next) {
+export async function getCurrentUser(req, res) {
   const userId = req.user.id;
 
   try {
@@ -206,7 +206,7 @@ export async function getCurrentUser(req, res, next) {
 }
 
 // User signout
-export async function signout(req, res, next) {
+export async function signout(req, res) {
   try {
     // Get the JWT token from the request
     const token = req.headers.authorization?.split(" ")[1];
@@ -242,7 +242,7 @@ export async function signout(req, res, next) {
 }
 
 // Validate token
-export async function validateToken(req, res, next) {
+export async function validateToken(req, res) {
   await resetFailAttempts(req);
   return res.json({ valid: true, user: req.user });
 }

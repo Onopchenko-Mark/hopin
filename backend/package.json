@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "main": "server.js",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "prisma": {
     "seed": "node prisma/seed.js"
   },
@@ -11,10 +14,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:db": "docker compose -f ../compose.yaml up -d --wait postgres cache",
-    "build": "prisma generate && next build",
+    "build": "prisma generate",
     "start": "node server",
     "dev": "nodemon server",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

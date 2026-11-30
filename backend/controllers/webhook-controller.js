@@ -20,7 +20,7 @@ function verifyWebhookSignature(req, res) {
       webhookSecret,
     );
     return event;
-  } catch (error) {
+  } catch {
     console.log("Webhook signature verification failed");
     res.status(400).json({ error: "Invalid signature" });
     return null;

@@ -115,7 +115,7 @@ model Fare {
 
   category String
   amount   Decimal
-  descriptions  String?
+  details  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -129,12 +129,12 @@ model FarePayment {
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
   groupId String?
 
-  amount Decimal?
   status          String?
 
   paymentIntentId String?
 
   transferId     String?
+  transferAmount Decimal?
   
   transferStatus String?
 

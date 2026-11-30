@@ -1,6 +1,7 @@
 "use client";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import Image from "next/image";
 import { useState } from "react";
 import { authApi } from "@/lib/apis/authAPI";
 import {
@@ -125,7 +126,13 @@ export default function SignUp() {
                 });
               }}
             >
-              <img className="w-1/9" src="google.png" alt="Google Logo" />
+              <Image
+                className="w-1/9"
+                src="/google.png"
+                alt="Google Logo"
+                width={48}
+                height={48}
+              />
               <span>Sign up with Google</span>
             </button>
           )}
@@ -139,10 +146,13 @@ export default function SignUp() {
 
         <div className="flex items-center justify-center flex-col gap-12 w-full max-w-md">
           <p className="text-3xl font-bold">Hello!</p>
-          <img
+          <Image
             className="w-2/3"
-            src="destination.png"
+            src="/destination.png"
             alt="Destination Image"
+            width={250}
+            height={250}
+            priority
           />
           <p>Sign up to access features.</p>
         </div>

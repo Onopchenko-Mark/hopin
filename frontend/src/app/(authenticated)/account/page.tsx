@@ -193,19 +193,21 @@ function UserAccount() {
                 onClick={handleImageClick}
               >
                 {imagePreview ? (
-                  <img
+                  <Image
                     src={imagePreview}
                     alt="Avatar preview"
                     width={96}
                     height={96}
+                    unoptimized
                     className="w-full h-full object-cover"
                   />
                 ) : avatar && !imageLoadError ? (
-                  <img
+                  <Image
                     src={avatar}
                     alt={`${user.name || "User"}'s avatar`}
                     width={96}
                     height={96}
+                    unoptimized
                     className="w-full h-full object-cover opacity-70 group-hover:opacity-50 transition-opacity"
                     onError={() => setImageLoadError(true)}
                   />
@@ -251,11 +253,12 @@ function UserAccount() {
                 />
               </div>
             ) : avatar && !imageLoadError ? (
-              <img
+              <Image
                 src={avatar}
                 alt={`${user.name || "User"}'s avatar`}
                 width={96}
                 height={96}
+                unoptimized
                 className="w-full h-full object-cover"
                 onError={() => {
                   console.error("Error loading avatar image");

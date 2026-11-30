@@ -6,6 +6,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { UserCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
+import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 
 export default function Header() {
@@ -49,9 +50,12 @@ export default function Header() {
             }}
           >
             {avatar ? (
-              <img
+              <Image
                 src={avatar}
                 alt={`${user?.name || "User"}'s avatar`}
+                width={32}
+                height={32}
+                unoptimized
                 className="w-8 h-8 rounded-full right-0"
               />
             ) : (

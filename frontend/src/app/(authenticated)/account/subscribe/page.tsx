@@ -6,10 +6,20 @@ import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
 import { userApi } from "@/lib/apis/userAPI";
 
+// GET /api/subscriptions/:userId; the dates arrive as ISO strings
+type SubscriptionInfo = {
+  name: string;
+  interval: string;
+  amount: string;
+  nextBillingDate: string;
+  startDate: string;
+};
+
 function SubscriptionDetail() {
   const { user } = useUserStore();
   const [isLoading, setLoading] = useState(false);
-  const [subscriptionData, setSubscriptionData] = useState<any>(null);
+  const [subscriptionData, setSubscriptionData] =
+    useState<SubscriptionInfo | null>(null);
   const [isLoadingStripe, setLoadingStripe] = useState(false);
 
   useEffect(() => {
@@ -55,15 +65,14 @@ function SubscriptionDetail() {
               <span className="text-sm text-gray-500 bg-gray-100/50 p-1 pl-2 pr-2 rounded-full">
                 Joined on{" "}
                 {subscriptionData.startDate
-                  ? new Date(
-                      typeof subscriptionData.startDate === "number"
-                        ? subscriptionData.startDate * 1000
-                        : subscriptionData.startDate,
-                    ).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })
+                  ? new Date(subscriptionData.startDate).toLocaleDateString(
+                      "en-US",
+                      {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      },
+                    )
                   : "Unknown"}
               </span>
               <div className="flex flex-col md:flex-row md:items-baseline gap-2 mb-2 mt-4 ml-1">
@@ -253,7 +262,7 @@ function SubscriptionDetail() {
                     .then((session) => {
                       window.location.assign(session.url);
                     })
-                    .catch((error) => {
+                    .catch(() => {
                       toast.error("Error occurred with subscribing");
                     })
                     .finally(() => {
