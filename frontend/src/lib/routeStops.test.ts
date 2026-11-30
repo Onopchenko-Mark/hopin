@@ -62,13 +62,14 @@ describe("routeStops", () => {
 describe("stopLocation", () => {
   test("a pickup is where the member is", () => {
     const [pickup] = routeStops([member("a"), member("b")], "a");
-    expect(stopLocation(pickup)).toBe(pickup.user);
+    expect(stopLocation(pickup)).toEqual({ ...member("b"), id: "b:pickup" });
   });
 
   test("a drop-off is the member's destination in the member's color", () => {
     const stops = routeStops([member("a"), member("b", "pb")], "a");
     expect(stopLocation(stops[1])).toEqual({
       ...place("pb"),
+      id: "b:dropoff",
       color: "#bbb",
     });
   });

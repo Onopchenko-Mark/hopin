@@ -4,6 +4,7 @@ import { groupApi } from "@/lib/apis/groupAPI";
 import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
 import { Route } from "@/types/route";
+import { ActiveTrip } from "@/types/trip";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
@@ -263,6 +264,29 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
     toast.error("Failed to create group route. Please try again.");
   }
 };
+
+// The group's trip in progress started, or ended (cancelled or finished).
+// An end is ignored unless it is of the group's current trip.
+export const setActiveTrip = (trip: ActiveTrip) => {
+  useGroupStore.setState((state) =>
+    state.group ? { group: { ...state.group, activeTrip: trip } } : state,
+  );
+};
+export const endActiveTrip = (tripId: string) => {
+  useGroupStore.setState((state) =>
+    state.group?.activeTrip?.id === tripId
+      ? { group: { ...state.group, activeTrip: null } }
+      : state,
+  );
+};
+
+// The driver stopping driving or leaving cancels the trip in progress, so a
+// driver on one is asked first
+export const confirmTripCancel = () =>
+  !useGroupStore.getState().group?.activeTrip ||
+  window.confirm(
+    "This cancels the trip in progress and nothing will be recorded. Continue?",
+  );
 
 export const updateDriverHeading = (userId: string, heading: number) => {
   useGroupStore.setState({ driverHeading: { userId, heading } });

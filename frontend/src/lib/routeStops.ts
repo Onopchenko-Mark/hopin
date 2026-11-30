@@ -28,8 +28,9 @@ export const routeStops = (members: User[], driverId?: string): RouteStop[] => {
   ];
 };
 
-// Where a stop is, in the member's color
+// Where a stop is, in the member's color. It keeps the stop's id, which says
+// whose stop it is: a trip started from the route finds its riders by it.
 export const stopLocation = (stop: RouteStop): Locatable =>
   stop.kind === "pickup"
-    ? stop.user
-    : { ...stop.place, color: stop.user.color };
+    ? { ...stop.user, id: stop.id }
+    : { ...stop.place, id: stop.id, color: stop.user.color };

@@ -1,5 +1,6 @@
 import { Coordinates, Locatable, Place } from "./location";
 import { Route } from "./route";
+import { ActiveTrip } from "./trip";
 
 // Other group members come without email and account timestamps
 export type User = Locatable & {
@@ -27,4 +28,6 @@ export type Group = {
   createdAt?: Date;
   updatedAt?: Date;
   route: Route | null;
+  // The trip in progress; every group payload has it
+  activeTrip?: ActiveTrip | null;
 };

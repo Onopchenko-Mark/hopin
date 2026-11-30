@@ -3,6 +3,7 @@ import MemberOverview from "../MemberOverview/MemberOverview";
 import MobileSheet from "@/components/MobileSheet";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import ControlsLayout from "./ControlsLayout";
+import TripBanner from "../Trip/TripBanner";
 
 const PassengerControls = () => {
   const isMobile = useIsMobile();
@@ -10,6 +11,7 @@ const PassengerControls = () => {
   return (
     <ControlsLayout>
       <LocationInputsSection />
+      <TripBanner />
 
       {isMobile ? (
         <MobileSheet>

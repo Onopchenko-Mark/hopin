@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import Button from "@/components/buttons/Button";
+import {
+  ShareStatusBadge,
+  formatDate,
+  formatKm,
+} from "@/components/trips/TripParts";
+import { formatCents } from "@/lib/money";
+import { loadTrips, useTripStore } from "@/stores/TripStore";
+import { TripListItem } from "@/types/trip";
+
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "Could not load your trips.";
+
+// Riders' shares from the driver's side: how many are settled
+const DriverSummary = ({ trip }: { trip: TripListItem }) => {
+  const confirmed = trip.shares.filter((s) => s.status === "confirmed").length;
+  const marked = trip.shares.filter((s) => s.status === "marked_paid").length;
+  if (trip.shares.length === 0) {
+    return <span className="text-gray-600">Nobody owes anything</span>;
+  }
+  return (
+    <span className="text-gray-700">
+      {confirmed} of {trip.shares.length} confirmed
+      {marked > 0 && (
+        <strong className="text-amber-900">, {marked} to confirm</strong>
+      )}
+    </span>
+  );
+};
+
+const TripRow = ({ trip }: { trip: TripListItem }) => (
+  <li>
+    <Link
+      href={`/account/trips/${trip.id}`}
+      className="flex items-center gap-4 p-4 rounded-lg bg-white shadow-xs hover:shadow-md transition-shadow"
+    >
+      <div className="flex-1 min-w-0 flex flex-col gap-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <span className="font-semibold text-gray-800">
+            {formatDate(trip.finishedAt)}
+          </span>
+          <span className="text-sm text-gray-700">
+            {formatKm(trip.totalMeters)}, total {formatCents(trip.totalCents)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+          <span className="text-gray-700">
+            {trip.isDriver ? "You drove" : `Driven by ${trip.driver.name}`}
+          </span>
+          {trip.isDriver ? (
+            <DriverSummary trip={trip} />
+          ) : trip.myShare ? (
+            <span className="flex items-center gap-2">
+              Your share{" "}
+              <strong>{formatCents(trip.myShare.amountCents)}</strong>
+              <ShareStatusBadge status={trip.myShare.status} />
+            </span>
+          ) : (
+            <span className="text-gray-600">You owe nothing</span>
+          )}
+        </div>
+      </div>
+      <ChevronRight aria-hidden className="w-5 h-5 shrink-0 text-gray-500" />
+    </Link>
+  </li>
+);
+
+export default function TripsPage() {
+  const trips = useTripStore((s) => s.trips);
+  const nextCursor = useTripStore((s) => s.nextCursor);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  useEffect(() => {
+    loadTrips().catch((e) => setError(errorMessage(e)));
+  }, []);
+
+  const more = async () => {
+    setLoadingMore(true);
+    try {
+      await loadTrips(true);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return (
+    <div className="container mx-auto p-4 min-h-screen bg-gray-50">
+      <div className="max-w-2xl mx-auto flex flex-col gap-4">
+        <h1 className="text-3xl font-bold tracking-normal text-gray-900">
+          Trips
+        </h1>
+        <p className="text-gray-700">
+          Trips you drove or rode on. Each leg&apos;s fuel is shared by everyone
+          in the car, the driver included. Pay the driver directly, then mark
+          your share paid.
+        </p>
+        {error ? (
+          <p role="alert" className="text-red-700">
+            {error}
+          </p>
+        ) : !trips ? (
+          <p className="text-gray-600">Loading...</p>
+        ) : trips.length === 0 ? (
+          <p className="text-gray-700">
+            No trips yet. When a driver finishes a trip you were on, it shows up
+            here.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {trips.map((trip) => (
+              <TripRow key={trip.id} trip={trip} />
+            ))}
+          </ul>
+        )}
+        {nextCursor && !error && (
+          <Button
+            text={loadingMore ? "Loading..." : "Load more"}
+            variant="outline"
+            onClick={more}
+            disabled={loadingMore}
+            className="self-center"
+          />
+        )}
+      </div>
+    </div>
+  );
+}

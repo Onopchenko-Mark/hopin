@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Button from "@/components/buttons/Button";
 import Dialog from "@/components/Dialog";
-import { useGroupStore } from "@/stores/GroupStore";
+import { confirmTripCancel, useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import { User } from "@/types/user";
 
@@ -18,7 +18,11 @@ export const useLeaveGroup = () => {
   const others = group?.members.filter((m) => m.id !== userId) ?? [];
   const mustChoose = group?.owner?.id === userId && others.length > 0;
 
-  const leave = () => (mustChoose ? setOpen(true) : leaveGroup());
+  const leave = () => {
+    if (group?.driver?.id === userId && !confirmTripCancel()) return;
+    if (mustChoose) setOpen(true);
+    else leaveGroup();
+  };
   const dialog =
     open && mustChoose ? (
       <LeaveGroupDialog members={others} onClose={() => setOpen(false)} />

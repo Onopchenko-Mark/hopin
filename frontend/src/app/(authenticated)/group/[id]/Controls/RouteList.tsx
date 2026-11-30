@@ -23,15 +23,34 @@ import {
 } from "lucide-react";
 import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
 import UserInfo, { LocationButton } from "../MemberOverview/UserInfo";
-import { RouteStop } from "@/types/route";
+import { Route, RouteStop } from "@/types/route";
+import { Coordinates } from "@/types/location";
 import Button from "@/components/buttons/Button";
 import { routeStops, stopLocation } from "@/lib/routeStops";
+import StartTripButton from "../Trip/StartTripButton";
 
 // What makes the driver's route out of date: the stops and where drop-offs are
 const stopsKey = (stops: RouteStop[]) =>
   JSON.stringify(
     stops.map((s) => [s.id, s.kind === "dropoff" ? s.place.id : null]),
   );
+
+// Whether the stored route has every stop the list has, in any order: each
+// pickup of a member with a location, and each drop-off where it is now. A
+// route saved before checkpoints were named by their stop never matches.
+const routeMatches = (route: Route, stops: RouteStop[]) => {
+  const key = (id: string, at: Coordinates) =>
+    id.endsWith(":dropoff") ? `${id}@${at.latitude},${at.longitude}` : id;
+  const want = stops.flatMap((s) =>
+    s.kind === "dropoff"
+      ? [key(s.id, s.place.location)]
+      : s.user.location
+        ? [s.id]
+        : [],
+  );
+  const have = route.checkpoints.map((c) => key(c.id, c.location));
+  return JSON.stringify(want.sort()) === JSON.stringify(have.sort());
+};
 
 // Main component for the reorderable route list. The driver starts the route
 // and is not in the list, but their drop-off is.
@@ -42,9 +61,19 @@ const RouteList = () => {
   const [hasChanged, setHasChanged] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
   const isRouteUpToDate = useGroupStore((s) => s.isRouteUpToDate);
+  const route = useGroupStore((s) => s.group?.route);
+  // The route cannot change while a trip is in progress
+  const locked = useGroupStore((s) => !!s.group?.activeTrip);
 
-  // Only show regenerate button after initialization and when there are actual changes
-  const canRegenerate = isInitialized && (hasChanged || !isRouteUpToDate);
+  // Only show regenerate button after initialization and when there are
+  // actual changes, or the stored route misses some (it is not compared
+  // when the page loads)
+  const canRegenerate =
+    !locked &&
+    isInitialized &&
+    (hasChanged ||
+      !isRouteUpToDate ||
+      (!!route && !routeMatches(route, items)));
 
   // Keeps the driver's order for stops that are still there and appends new
   // ones, with fresh member data
@@ -113,13 +142,17 @@ const RouteList = () => {
   };
 
   return (
-    <div className="w-full h-full flex flex-col p-2 gap-4 items-center">
+    <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col p-2 gap-4 items-center">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
       >
-        <SortableContext items={items} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={items}
+          strategy={verticalListSortingStrategy}
+          disabled={locked}
+        >
           <div className="w-full flex flex-col gap-4 p-2">
             {items.map((item) => (
               <SortableRouteItem key={item.id} item={item} />
@@ -128,12 +161,19 @@ const RouteList = () => {
         </SortableContext>
       </DndContext>
 
-      {canRegenerate && (
+      {locked ? (
+        <p className="label text-center">
+          The route is locked while the trip is in progress. Finish or cancel
+          the trip to change it.
+        </p>
+      ) : canRegenerate ? (
         <Button
           text="Regenerate Route"
           Icon={RefreshIcon}
           onClick={handleRegenerate}
         />
+      ) : (
+        route && <StartTripButton />
       )}
     </div>
   );

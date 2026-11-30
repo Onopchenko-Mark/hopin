@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
 import type { User } from "@/types/user";
+import type { Route } from "@/types/route";
 import RouteList from "./RouteList";
 
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
@@ -35,7 +36,7 @@ const dan = member("Dan", "Airport");
 const ann = member("Ann", "Library");
 const bob = member("Bob");
 
-const setGroup = (members: User[]) =>
+const setGroup = (members: User[], route: Route | null = null) =>
   act(() =>
     useGroupStore.setState({
       group: {
@@ -43,10 +44,24 @@ const setGroup = (members: User[]) =>
         owner: dan,
         driver: dan,
         members,
-        route: null,
+        route,
       },
     }),
   );
+
+// A stored route through the given stops, as fetchRoute makes it
+const routeThrough = (...stops: [string, User][]): Route => ({
+  geometry: "",
+  distance: 1,
+  duration: 1,
+  legs: stops.map(() => 1000),
+  checkpoints: stops.map(([kind, user]) => ({
+    id: `${user.id}:${kind}`,
+    name: user.name,
+    color: user.color,
+    location: (kind === "dropoff" ? user.destination! : user).location!,
+  })),
+});
 
 // The list as the driver sees it, top to bottom
 // The text of each row, found by its drag handle
@@ -91,15 +106,16 @@ test("a new member's stops are added and the route can be regenerated", async ()
   ]);
 
   await act(async () => fireEvent.click(screen.getByText("Regenerate Route")));
-  // From the driver, through every stop in the listed order
+  // From the driver, through every stop in the listed order, each named by
+  // whose stop it is
   expect(createGroupRoute).toHaveBeenCalledWith([
     dan,
-    ann,
-    bob,
-    { ...ann.destination, color: ann.color },
-    { ...dan.destination, color: dan.color },
-    cy,
-    { ...cy.destination, color: cy.color },
+    { ...ann, id: "ann:pickup" },
+    { ...bob, id: "bob:pickup" },
+    { ...ann.destination, id: "ann:dropoff", color: ann.color },
+    { ...dan.destination, id: "dan:dropoff", color: dan.color },
+    { ...cy, id: "cy:pickup" },
+    { ...cy.destination, id: "cy:dropoff", color: cy.color },
   ]);
   expect(screen.queryByText("Regenerate Route")).toBeNull();
 });
@@ -159,4 +175,72 @@ test("the driver's order survives a member update", async () => {
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
+});
+
+test("a stored route that matches the stops can start a trip", () => {
+  setGroup(
+    [dan, ann, bob],
+    // In another order than the list
+    routeThrough(
+      ["pickup", bob],
+      ["pickup", ann],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    ),
+  );
+  render(<RouteList />);
+  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.getByText("Start trip")).toBeTruthy();
+});
+
+test("a stored route that misses a stop, or has an old one, is regenerated", () => {
+  // Saved before Ann had a destination
+  setGroup(
+    [dan, ann, bob],
+    routeThrough(["pickup", ann], ["pickup", bob], ["dropoff", dan]),
+  );
+  render(<RouteList />);
+  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.queryByText("Start trip")).toBeNull();
+  cleanup();
+
+  // Ann's destination moved since
+  const moved = {
+    ...ann,
+    destination: {
+      ...ann.destination!,
+      location: { latitude: 1, longitude: 1 },
+    },
+  };
+  setGroup(
+    [dan, moved, bob],
+    routeThrough(
+      ["pickup", ann],
+      ["pickup", bob],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    ),
+  );
+  render(<RouteList />);
+  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+});
+
+test("the route is locked while a trip is in progress", () => {
+  render(<RouteList />);
+  act(() =>
+    useGroupStore.setState((s) => ({
+      group: {
+        ...s.group!,
+        activeTrip: { id: "T", startedAt: "", participants: [] },
+      },
+      isRouteUpToDate: false,
+    })),
+  );
+  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.getByText(/The route is locked/)).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "Move the pickup of Ann" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
 });

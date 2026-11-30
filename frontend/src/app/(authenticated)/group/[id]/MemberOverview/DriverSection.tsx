@@ -4,7 +4,7 @@ import { User } from "../../../../../types/user";
 import { LocationButton } from "./UserInfo";
 import BaseSection from "./BaseSection";
 import { useUserStore } from "@/stores/UserStore";
-import { useGroupStore } from "@/stores/GroupStore";
+import { confirmTripCancel, useGroupStore } from "@/stores/GroupStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
@@ -71,7 +71,7 @@ const DriverInfo = ({
             type="button"
             aria-label="Stop driving"
             className="p-2 btn bg-(image:--button-purple-gradient)"
-            onClick={unbecomeDriver}
+            onClick={() => confirmTripCancel() && unbecomeDriver()}
           >
             <X className="w-4 h-4 text-white" />
           </button>

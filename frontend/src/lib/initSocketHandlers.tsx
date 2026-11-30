@@ -7,11 +7,29 @@ import {
   updateDriverHeading,
   resyncGroup,
   setGroupOwner,
+  setActiveTrip,
+  endActiveTrip,
 } from "@/stores/GroupStore";
+import { applyShare, tripFinished } from "@/stores/TripStore";
+import { ActiveTrip, Participant } from "@/types/trip";
+import Link from "next/link";
 import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
 import { User } from "@/types/user";
 import { SocketEvents } from "@/lib/socketEvents";
+
+// The driver starts and ends the trip themselves and needs no notice of it.
+// An ending trip is still the group's until its event arrives: the driver's
+// own finish and cancel leave it to the event too, so this holds whichever of
+// the response and the event comes first.
+const drives = (trip?: ActiveTrip | null) =>
+  trip?.participants.some(
+    (p) => p.isDriver && p.userId === useUserStore.getState().user?.id,
+  );
+const droveTrip = (tripId: string) => {
+  const trip = useGroupStore.getState().group?.activeTrip;
+  return trip?.id === tripId && drives(trip);
+};
 
 export const initSocketHandlers = (socket: Socket) => {
   // The server puts the socket in its group room. Events sent while it was
@@ -79,5 +97,47 @@ export const initSocketHandlers = (socket: Socket) => {
     ({ userId, heading }: { userId: string; heading: number }) => {
       updateDriverHeading(userId, heading);
     },
+  );
+
+  socket.on(SocketEvents.TRIP_STARTED, ({ trip }: { trip: ActiveTrip }) => {
+    setActiveTrip(trip);
+    if (!drives(trip)) toast("The trip has started");
+  });
+
+  socket.on(
+    SocketEvents.TRIP_CANCELLED,
+    ({ tripId, message }: { tripId: string; message: string }) => {
+      if (!droveTrip(tripId)) toast(message);
+      endActiveTrip(tripId);
+    },
+  );
+
+  // Also reaches riders who have left the group since the trip started
+  socket.on(
+    SocketEvents.TRIP_FINISHED,
+    ({ tripId, message }: { tripId: string; message: string }) => {
+      if (!droveTrip(tripId)) {
+        toast(
+          <span>
+            {message}{" "}
+            <Link
+              href={`/account/trips/${tripId}`}
+              className="font-semibold text-orange-700 underline"
+            >
+              View trip
+            </Link>
+          </span>,
+          { duration: 10_000 },
+        );
+      }
+      endActiveTrip(tripId);
+      tripFinished(tripId);
+    },
+  );
+
+  socket.on(
+    SocketEvents.SHARE_UPDATED,
+    ({ tripId, share }: { tripId: string; share: Participant }) =>
+      applyShare(tripId, share),
   );
 };

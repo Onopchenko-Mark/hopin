@@ -1,0 +1,79 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Socket } from "socket.io-client";
+import toast from "react-hot-toast";
+import { useGroupStore } from "@/stores/GroupStore";
+import { useUserStore } from "@/stores/UserStore";
+import type { ActiveTrip } from "@/types/trip";
+import type { User } from "@/types/user";
+import { SocketEvents } from "./socketEvents";
+import { initSocketHandlers } from "./initSocketHandlers";
+
+vi.mock("react-hot-toast", () => ({ default: vi.fn() }));
+vi.mock("@/stores/UserStore", async () => {
+  const { create } = await import("zustand");
+  return { useUserStore: create(() => ({}) as { user?: User }) };
+});
+vi.mock("@/stores/TripStore", () => ({
+  applyShare: vi.fn(),
+  tripFinished: vi.fn(),
+}));
+
+// A socket whose handlers the test calls as the server would
+const handlers: Record<string, (payload: unknown) => void> = {};
+initSocketHandlers({
+  on: (event: string, fn: (payload: unknown) => void) => {
+    handlers[event] = fn;
+  },
+} as unknown as Socket);
+
+const dana: User = { id: "dana", name: "Dana", color: "#000000" };
+const tripDrivenBy = (id: string, userId: string): ActiveTrip => ({
+  id,
+  startedAt: "2026-11-30T10:00:00Z",
+  participants: [
+    {
+      id: `p-${userId}`,
+      isDriver: true,
+      removed: false,
+      userId,
+      name: userId,
+      avatar: null,
+      color: null,
+      share: null,
+    },
+  ],
+});
+const inGroupWith = (activeTrip: ActiveTrip | null) =>
+  useGroupStore.setState({
+    group: {
+      id: "G",
+      owner: dana,
+      driver: dana,
+      members: [dana],
+      route: null,
+      activeTrip,
+    },
+  });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useUserStore.setState({ user: dana });
+});
+
+test.each([SocketEvents.TRIP_FINISHED, SocketEvents.TRIP_CANCELLED])(
+  "%s: the driver gets no notice of their own trip, which then ends",
+  (event) => {
+    inGroupWith(tripDrivenBy("T1", "dana"));
+    handlers[event]({ tripId: "T1", message: "Over" });
+    expect(toast).not.toHaveBeenCalled();
+    expect(useGroupStore.getState().group?.activeTrip).toBeNull();
+  },
+);
+
+test("a rider who drives another trip now still hears of this one", () => {
+  // Left the group mid-trip and drives in another one since
+  inGroupWith(tripDrivenBy("T2", "dana"));
+  handlers[SocketEvents.TRIP_FINISHED]({ tripId: "T1", message: "Over" });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(useGroupStore.getState().group?.activeTrip?.id).toBe("T2");
+});

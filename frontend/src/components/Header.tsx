@@ -90,6 +90,13 @@ export default function Header() {
               >
                 Account
               </Link>
+              <Link
+                href="/account/trips"
+                className={menuItem}
+                onClick={() => setIsMenuOpen(false)}
+              >
+                Trips
+              </Link>
               <button
                 type="button"
                 className={menuItem}

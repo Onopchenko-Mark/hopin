@@ -8,6 +8,7 @@ import MobileSheet from "@/components/MobileSheet";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import useDeviceOrientation from "@/lib/hooks/useDeviceOrientation";
 import { Compass } from "lucide-react";
+import TripBanner from "../Trip/TripBanner";
 
 type PageType = "members" | "route";
 export default function DriverControls() {
@@ -25,7 +26,7 @@ export default function DriverControls() {
   }
 
   const panel = (
-    <div className="flex flex-col h-full w-full min-h-0">
+    <div className="flex flex-col flex-1 w-full min-h-0">
       {/* Header Showing the Page Titles */}
       <DriverControlsHeader page={page} setPage={setPage} />
       {/* Conditional render based on selected page */}
@@ -50,12 +51,16 @@ export default function DriverControls() {
 
   return isMobile ? (
     <>
-      {compassButton && <ControlsLayout>{compassButton}</ControlsLayout>}
+      <ControlsLayout>
+        {compassButton}
+        <TripBanner />
+      </ControlsLayout>
       <MobileSheet>{panel}</MobileSheet>
     </>
   ) : (
     <ControlsLayout>
       {compassButton}
+      <TripBanner />
       {panel}
     </ControlsLayout>
   );
@@ -119,7 +124,7 @@ const PageButton = ({
 const RouteOverview = () => {
   return (
     <>
-      <div className="h-full w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
+      <div className="flex-1 min-h-0 w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
         <RouteList />
         <RouteInfo />
       </div>
