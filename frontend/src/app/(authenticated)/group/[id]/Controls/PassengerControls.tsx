@@ -1,6 +1,6 @@
 import LocationInputsSection from "./LocationInputsSection";
 import MemberOverview from "../MemberOverview/MemberOverview";
-import MobileParticipants from "@/components/MobileParticipants";
+import MobileSheet from "@/components/MobileSheet";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import ControlsLayout from "./ControlsLayout";
 
@@ -12,11 +12,13 @@ const PassengerControls = () => {
       <LocationInputsSection />
 
       {isMobile ? (
-        <MobileParticipants>
+        <MobileSheet>
           <MemberOverview />
-        </MobileParticipants>
+        </MobileSheet>
       ) : (
-        <MemberOverview />
+        <div className="flex-1 min-h-0 w-full flex">
+          <MemberOverview />
+        </div>
       )}
     </ControlsLayout>
   );

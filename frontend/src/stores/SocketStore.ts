@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { Socket, io } from "socket.io-client";
 import { getSession } from "next-auth/react";
 import { initSocketHandlers } from "@/lib/initSocketHandlers";
+import { authApi } from "@/lib/apis/authAPI";
 
 type SocketState = {
   socket: Socket | null;
@@ -36,6 +37,9 @@ export const useSocketStore = create<SocketState>((set, get) => ({
 
     socket.on("connect_error", (err) => {
       console.error("WebSocket connection error:", err);
+      // The server refused the handshake, and no retry follows. If that was
+      // an expired token, this request's 401 signs the user out.
+      if (!socket.active) authApi.getCurrentUser().catch(() => {});
     });
 
     // Register every handler before connecting so no early event is missed

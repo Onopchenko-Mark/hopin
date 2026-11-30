@@ -4,13 +4,20 @@
 import HopinLogo from "@/components/hopin-logo";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
   const googleEnabled = useGoogleSignIn();
+
+  // Set when an expired or revoked session was signed out
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("expired")) {
+      setErrorMessage("Your session has expired. Please sign in again.");
+    }
+  }, []);
 
   const handleCredentialSignIn = async (formData: FormData) => {
     const rawEmail = formData.get("email") as string;

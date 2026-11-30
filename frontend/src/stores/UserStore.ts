@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { userApi } from "@/lib/apis/userAPI";
 import { authApi } from "@/lib/apis/authAPI";
 import { signOut as nextAuthSignOut } from "next-auth/react";
-import { AxiosError } from "axios";
+import { ApiError } from "@/utils/apiUtils";
 
 interface UserState {
   user: User | null;
@@ -19,36 +19,30 @@ interface UserState {
   deleteAccount: () => Promise<void>;
 }
 
-export const useUserStore = create<UserState>((set) => ({
+export const useUserStore = create<UserState>((set, get) => ({
   user: null,
   loadingUser: true,
   setUser: (user) => set({ user: user }),
   setLoading: (loading) => set({ loadingUser: loading }),
 
+  // The blocking loader only shows until the first load; later refreshes
+  // keep the page mounted
   refreshUser: async () => {
-    set({ loadingUser: true });
+    if (!get().user) set({ loadingUser: true });
     try {
-      const userData = await authApi.getCurrentUser();
-      set({ user: userData });
+      set({ user: await authApi.getCurrentUser(), loadingUser: false });
     } catch (error: unknown) {
-      if (
-        error instanceof AxiosError &&
-        error.response?.status !== 401 &&
-        error.response?.status !== 403
-      ) {
-        console.error("Failed to refresh user data:", error);
-        toast.error("Failed to refresh user data. Please try again.");
-      }
+      // The API client is already signing out an ended session (401)
+      if (error instanceof ApiError && error.status === 401) return;
+      console.error("Failed to refresh user data:", error);
+      toast.error("Failed to refresh user data. Please try again.");
 
-      set({ user: null });
+      set({ user: null, loadingUser: false });
       await nextAuthSignOut({ callbackUrl: "/" });
-    } finally {
-      set({ loadingUser: false });
     }
   },
 
   updateProfile: async (userData) => {
-    set({ loadingUser: true });
     try {
       const updatedUser = await userApi.updateProfile(userData);
       set({ user: updatedUser });
@@ -58,31 +52,14 @@ export const useUserStore = create<UserState>((set) => ({
       console.error("Failed to update profile:", error);
       toast.error("Failed to update profile. Please try again.");
       throw error;
-    } finally {
-      set({ loadingUser: false });
     }
   },
 
+  // Throws on failure; useSyncUser decides what the user sees
   updateLocation: async (location) => {
-    try {
-      await userApi.updateLocation(location);
-
-      const currentUser = useUserStore.getState().user;
-      if (!currentUser) return;
-      // Update user location in the store
-      set({
-        user: {
-          ...currentUser,
-          location: {
-            latitude: location.latitude,
-            longitude: location.longitude,
-          },
-        },
-      });
-    } catch (error) {
-      console.error("Failed to update user location:", error);
-      toast.error("Failed to update your location. Please try again.");
-    }
+    await userApi.updateLocation(location);
+    const currentUser = get().user;
+    if (currentUser) set({ user: { ...currentUser, location } });
   },
 
   signOut: async () => {

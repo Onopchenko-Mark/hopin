@@ -1,6 +1,20 @@
 import { useEffect, useState } from "react";
 import { Coordinates } from "@/types/location";
 
+// Smaller moves are GPS jitter, not worth a request and a map update
+const MIN_MOVE_METERS = 15;
+
+const metersBetween = (a: Coordinates, b: Coordinates) => {
+  const rad = Math.PI / 180;
+  const x =
+    (b.longitude - a.longitude) *
+    rad *
+    Math.cos(((a.latitude + b.latitude) / 2) * rad);
+  const y = (b.latitude - a.latitude) * rad;
+  return Math.hypot(x, y) * 6_371_000;
+};
+
+// The device's position, updated only when it moves at least MIN_MOVE_METERS
 export default function useLocation() {
   const [location, setLocation] = useState<Coordinates | null>(null);
 
@@ -19,30 +33,23 @@ export default function useLocation() {
       return;
     }
 
-    const updateLocation = () => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const coords = {
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-          };
-          setLocation(coords);
-          localStorage.setItem("location", JSON.stringify(coords));
-        },
-        (err) => {
-          console.warn("getCurrentPosition error:", err);
-        },
-        {
-          enableHighAccuracy: true,
-        }
-      );
-    };
+    const watchId = navigator.geolocation.watchPosition(
+      ({ coords: { latitude, longitude } }) => {
+        const coords = { latitude, longitude };
+        setLocation((prev) =>
+          prev && metersBetween(prev, coords) < MIN_MOVE_METERS ? prev : coords,
+        );
+        localStorage.setItem("location", JSON.stringify(coords));
+      },
+      (err) => {
+        console.warn("watchPosition error:", err);
+      },
+      {
+        enableHighAccuracy: true,
+      },
+    );
 
-    updateLocation();
-    // Poll for location updates every 3 seconds
-    const interval = setInterval(updateLocation, 3000);
-
-    return () => clearInterval(interval);
+    return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
   return location;

@@ -1,14 +1,13 @@
 import { Coordinates, Place } from "@/types/location";
 import { User } from "@/types/user";
-import { getApi, getAuthenticatedApi } from "./api";
+import { getAuthenticatedApi, getCachedSession } from "./api";
 import { AxiosError } from "axios";
 import { handleApiError } from "@/utils/apiUtils";
-import { getSession } from "next-auth/react";
 import { signOut as nextAuthSignOut } from "next-auth/react";
 
 export const userApi = {
   updateProfile: async (userData: FormData) => {
-    const session = await getSession();
+    const session = await getCachedSession();
 
     if (!session?.accessToken || !session?.userId) {
       throw new Error("Authentication required. Please sign in again.");
@@ -35,7 +34,7 @@ export const userApi = {
 
   updateLocation: async (coordinates: Coordinates) => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
         throw new Error("Authentication required. Please sign in again.");
       }
@@ -58,7 +57,7 @@ export const userApi = {
   // Sets the user's destination, or clears it when place is null. Resolves
   // to the updated user.
   setDestination: async (place: Place | null): Promise<User> => {
-    const session = await getSession();
+    const session = await getCachedSession();
     if (!session?.accessToken || !session?.userId) {
       throw new Error("Authentication required. Please sign in again.");
     }
@@ -82,7 +81,7 @@ export const userApi = {
 
   signOut: async () => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
 
       if (session?.accessToken) {
         const authenticatedApi = getAuthenticatedApi();
@@ -114,7 +113,7 @@ export const userApi = {
   },
 
   deleteUser: async () => {
-    const session = await getSession();
+    const session = await getCachedSession();
 
     if (!session?.accessToken || !session?.userId) {
       throw new Error("Authentication required. Please sign in again.");
@@ -139,7 +138,7 @@ export const userApi = {
 
   getSubscriptionStatus: async (userId?: string) => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
         throw new Error("Authentication required. Please sign in again.");
       }

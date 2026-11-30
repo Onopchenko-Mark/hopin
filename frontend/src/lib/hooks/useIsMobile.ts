@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-export function useIsMobile(breakpoint = 425) {
-  const [isMobile, setIsMobile] = useState(false);
+// Below Tailwind's md breakpoint. Read synchronously, so a page that mounts
+// on a phone never renders the desktop layout first.
+const query = "(max-width: 767px)";
 
-  useEffect(() => {
-    // check if current window size is mobile or not
-    const checkMobile = () => setIsMobile(window.innerWidth <= breakpoint);
-    checkMobile();
-    // when window is resized, check it again
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, [breakpoint]);
+const subscribe = (onChange: () => void) => {
+  const media = window.matchMedia(query);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
 
-  return isMobile;
+export function useIsMobile() {
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }

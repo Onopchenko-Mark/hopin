@@ -1,7 +1,7 @@
-import { getApi, getAuthenticatedApi } from "./api";
+import { getApi, getAuthenticatedApi, getCachedSession } from "./api";
 import { handleApiError } from "@/utils/apiUtils";
 import { AxiosError } from "axios";
-import { getSession, signOut as nextAuthSignOut } from "next-auth/react";
+import { signOut as nextAuthSignOut } from "next-auth/react";
 
 export interface SignupData {
   email: string;
@@ -25,7 +25,7 @@ export interface AuthResponse {
  */
 export const getCurrentSession = async () => {
   try {
-    const session = await getSession();
+    const session = await getCachedSession();
     return session;
   } catch (error) {
     console.error("Error getting current session:", error);
@@ -81,7 +81,7 @@ export const authApi = {
    * Get current user information using session
    */
   getCurrentUser: async () => {
-    const session = await getSession();
+    const session = await getCachedSession();
 
     if (!session?.accessToken) {
       throw new Error(
@@ -104,7 +104,7 @@ export const authApi = {
    */
   signOut: async (): Promise<{ message: string }> => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
 
       if (session?.accessToken) {
         const authenticatedApi = await getAuthenticatedApi();
@@ -133,7 +133,7 @@ export const authApi = {
    */
   refreshSession: async () => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session) {
         throw new Error("No active session found");
       }

@@ -4,11 +4,14 @@ import MemberOverview from "../MemberOverview/MemberOverview";
 import RouteList from "./RouteList";
 import { useGroupStore } from "@/stores/GroupStore";
 import ControlsLayout from "./ControlsLayout";
+import MobileSheet from "@/components/MobileSheet";
+import { useIsMobile } from "@/lib/hooks/useIsMobile";
 
 type PageType = "members" | "route";
 export default function DriverControls() {
     const [page, setPage] = useState<PageType>("route");
     const group = useGroupStore((s) => s.group);
+    const isMobile = useIsMobile();
 
     if (!group) {
         return (
@@ -20,21 +23,23 @@ export default function DriverControls() {
         );
     }
 
-    return (
-        <>
-            <ControlsLayout>
-                <div className="flex flex-col h-full w-full">
-                    {/* Header Showing the Page Titles */}
-                    <DriverControlsHeader page={page} setPage={setPage} />
-                    {/* Conditional render based on selected page */}
-                    {page === "members" ? (
-                        <MemberOverview showHeader={false} />
-                    ) : (
-                        <RouteOverview />
-                    )}
-                </div>
-            </ControlsLayout>
-        </>
+    const panel = (
+        <div className="flex flex-col h-full w-full min-h-0">
+            {/* Header Showing the Page Titles */}
+            <DriverControlsHeader page={page} setPage={setPage} />
+            {/* Conditional render based on selected page */}
+            {page === "members" ? (
+                <MemberOverview showHeader={false} />
+            ) : (
+                <RouteOverview />
+            )}
+        </div>
+    );
+
+    return isMobile ? (
+        <MobileSheet>{panel}</MobileSheet>
+    ) : (
+        <ControlsLayout>{panel}</ControlsLayout>
     );
 }
 

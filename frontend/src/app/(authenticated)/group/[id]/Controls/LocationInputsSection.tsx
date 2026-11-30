@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import LocationInput, {
   LocationInputRef,
 } from "@/components/inputs/LocationInput";
@@ -15,28 +15,18 @@ import { userApi } from "@/lib/apis/userAPI";
 import { Place } from "@/types/location";
 
 const LocationInputsSection = () => {
-  const user = useUserStore((s) => s.user);
+  const userId = useUserStore((s) => s.user?.id);
   const [destinationChanged, setDestinationChanged] = useState(false);
   const [destination, setDestination] = useState<Place | null>(null);
   const [saving, setSaving] = useState(false);
   // The group's copy of this user stays current through member_updated
   const currentDestination = useGroupStore(
-    (s) => s.group?.members.find((m) => m.id === user?.id)?.destination,
+    (s) => s.group?.members.find((m) => m.id === userId)?.destination,
   );
   const locationInputRef = useRef<LocationInputRef>(null);
 
-  useEffect(() => {
-    const drawUserRoute = async () => {
-      if (!user?.location || !destination || !destinationChanged) return;
-
-      // Draw the route on the map that is only visible to the user
-      const privateRoute = await fetchRoute([user, destination]);
-      if (!privateRoute) return;
-      drawRoute(privateRoute, "user");
-    };
-
-    drawUserRoute();
-  }, [user, destination, destinationChanged]);
+  // The place whose route preview should be on the map
+  const previewing = useRef<Place | null>(null);
 
   // Sets (or with null clears) the destination; the server tells the group
   const saveDestination = async (place: Place | null) => {
@@ -63,7 +53,8 @@ const LocationInputsSection = () => {
     }
     if (saving || !(await saveDestination(destination))) return;
     setDestinationChanged(false);
-    locationInputRef.current?.reset(); // Reset LocationInput state
+    previewing.current = null;
+    locationInputRef.current?.reset(); // Reset LocationInput state and preview
     toast.success("Your destination is set!");
   };
 
@@ -71,9 +62,23 @@ const LocationInputsSection = () => {
     if (await saveDestination(null)) toast.success("Destination cleared.");
   };
 
-  const handleSelect = (place: Place) => {
+  // Previews the route from here to the picked place, visible only to this
+  // user. Fetched once per pick, not again as the user moves.
+  const handleSelect = async (place: Place) => {
     setDestination(place);
     setDestinationChanged(true);
+    previewing.current = place;
+
+    const from = useUserStore.getState().user;
+    if (!from?.location) return;
+    try {
+      const preview = await fetchRoute([from, place]);
+      // A later pick replaces this one
+      if (previewing.current === place) drawRoute(preview, "user");
+    } catch (error) {
+      console.error("Failed to preview the route:", error);
+      toast.error("Could not preview the route to this place.");
+    }
   };
 
   return (

@@ -35,7 +35,7 @@ export default function Header() {
   }, []);
 
   return (
-    <div className="flex flex-row gap-8 items-center justify-between w-full px-10 p-5 relative md:px-20 md:p-12">
+    <div className="flex flex-row gap-8 items-center justify-between w-full px-10 p-5 relative z-30 md:px-20 md:p-12">
       <HopinLogo />
       {currPath !== "/" && currPath !== "/signup" ? (
         <div

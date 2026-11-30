@@ -7,11 +7,21 @@ const fallbackMessages: Record<number, string> = {
   429: "Too many attempts. Please try again later.",
 };
 
-// Rethrows a failed request as an Error whose message can be shown to the
+// A failed request; status is unset when no response arrived
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+// Rethrows a failed request as an ApiError whose message can be shown to the
 // user. The API answers every error with { error: "message" }.
 export const handleApiError = (error: AxiosError): never => {
   if (!error.response) {
-    throw new Error(
+    throw new ApiError(
       error.request
         ? "Network error. Please check your connection and try again."
         : `Request error: ${error.message}`,
@@ -19,9 +29,10 @@ export const handleApiError = (error: AxiosError): never => {
   }
   const { status, data } = error.response;
   const message = (data as { error?: unknown } | undefined)?.error;
-  throw new Error(
+  throw new ApiError(
     typeof message === "string" && message
       ? message
       : (fallbackMessages[status] ?? `Request failed with status ${status}`),
+    status,
   );
 };

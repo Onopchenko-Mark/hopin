@@ -67,7 +67,9 @@ export async function authenticateToken(req, res, next) {
     req.user = user;
     next();
   } catch (err) {
-    return next(new HttpError(403, "Invalid or expired token"));
+    // 401, not 403: the client signs out on it, while a 403 is about what
+    // a valid user may not do
+    return next(new HttpError(401, "Invalid or expired token"));
   }
 }
 

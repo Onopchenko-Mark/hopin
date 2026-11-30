@@ -74,6 +74,22 @@ const setDestination = (u) =>
       location: { latitude: 43.6426, longitude: -79.3871 },
     });
 
+describe("authentication", () => {
+  test.each([
+    ["post", "/api/groups"],
+    ["get", "/api/groups/ABCD-EFGH"],
+    ["post", "/api/groups/ABCD-EFGH/join"],
+    ["post", "/api/groups/ABCD-EFGH/leave"],
+    ["post", "/api/groups/ABCD-EFGH/become-driver"],
+    ["post", "/api/groups/ABCD-EFGH/unbecome-driver"],
+    ["put", "/api/groups/ABCD-EFGH/route"],
+    ["get", "/api/users/me/group"],
+  ])("%s %s without a token is 401", async (method, path) => {
+    const res = await request(srv.server)[method](path);
+    expect(res.status).toBe(401);
+  });
+});
+
 const groupRow = (id) => prisma.group.findUnique({ where: { id } });
 const userRow = (u) => prisma.user.findUnique({ where: { id: u.user.id } });
 

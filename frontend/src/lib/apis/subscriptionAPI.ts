@@ -1,12 +1,9 @@
-import { get } from "http";
-import { getApi, getAuthenticatedApi } from "./api";
-import { getSession } from "next-auth/react";
-import { authApi } from "./authAPI";
+import { getAuthenticatedApi, getCachedSession } from "./api";
 
 export const subscriptionApi = {
   createCheckoutSession: async (plan: string) => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
         throw new Error("Authentication required. Please sign in again.");
       }
@@ -25,7 +22,7 @@ export const subscriptionApi = {
 
   createPortalSession: async () => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
         throw new Error("Authentication required. Please sign in again.");
       }
@@ -41,7 +38,7 @@ export const subscriptionApi = {
 
   getSubscriptionDetail: async () => {
     try {
-      const session = await getSession();
+      const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
         throw new Error("Authentication required. Please sign in again.");
       }

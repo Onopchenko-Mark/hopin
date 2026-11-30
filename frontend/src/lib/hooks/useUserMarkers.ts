@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import { useUserStore } from "@/stores/UserStore";
 import { useGroupStore } from "@/stores/GroupStore";
@@ -6,138 +6,84 @@ import { centerOnLocation, useMapStore } from "@/stores/MapStore";
 import { User } from "@/types/user";
 import { avatarSrc } from "@/lib/avatar";
 
-// Custom hook to manage user markers on the map
+// A marker and what its element was built from
+type Placed = { marker: mapboxgl.Marker; look: string };
+
+// Keeps one marker per member with a location: the driver's car or an
+// avatar. Markers are only rebuilt when their look changes; a move only
+// updates the position, and a new heading only turns the car.
 export const useUserMarkers = () => {
-  const userMarkersRef = useRef<mapboxgl.Marker[]>([]);
-  const driverMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const placed = useRef(new Map<string, Placed>());
 
   const user = useUserStore((s) => s.user);
-  const { group, driverHeading } = useGroupStore();
+  const members = useGroupStore((s) => s.group?.members);
+  const driverId = useGroupStore((s) => s.group?.driver?.id);
+  const driverHeading = useGroupStore((s) => s.driverHeading);
   const map = useMapStore((s) => s.map);
 
-  // Helper functions
-  const clearUserMarkers = useCallback(() => {
-    userMarkersRef.current.forEach((marker) => marker.remove());
-    userMarkersRef.current = [];
-  }, []);
-
-  const clearDriverMarker = useCallback(() => {
-    if (driverMarkerRef.current) {
-      driverMarkerRef.current.remove();
-      driverMarkerRef.current = null;
-    }
-  }, []);
-
-  const clearAllMarkers = useCallback(() => {
-    clearUserMarkers();
-    clearDriverMarker();
-  }, [clearUserMarkers, clearDriverMarker]);
-
-  const addMarkerToMap = useCallback(
-    (marker: mapboxgl.Marker, user: User) => {
-      if (!user.location || !map) return null;
-
-      return marker
-        .setLngLat([user.location.longitude, user.location.latitude])
-        .addTo(map);
-    },
-    [map]
-  );
-
-  const getVisibleUsers = useCallback(() => {
-    if (!group?.members) return user?.location ? [user] : [];
-
-    const visibleUsers: User[] = [];
-
-    // If current user is the driver, don't show user marker - only driver marker will be shown
-    const isCurrentUserDriver = user?.id === group?.driver?.id;
-
-    // Add current user if they have location
-    if (!isCurrentUserDriver && user?.location) {
-      visibleUsers.push(user);
-    }
-
-    // Add other group members (excluding driver and current user)
-    const otherMembers = group.members.filter(
-      (member) =>
-        member.id !== user?.id &&
-        member.id !== group.driver?.id &&
-        member.location
-    );
-
-    visibleUsers.push(...otherMembers);
-    return visibleUsers;
-  }, [user, group?.members, group?.driver?.id]);
-
-  // Handle user markers (current user + group members, excluding driver)
   useEffect(() => {
     if (!map) return;
 
-    clearUserMarkers();
+    // The store's copy of the current user has the freshest location
+    const visible = [
+      ...(members ?? []).filter((m) => m.id !== user?.id),
+      ...(user ? [user] : []),
+    ].filter((u) => u.location);
 
-    const visibleUsers = getVisibleUsers();
+    const seen = new Set<string>();
+    for (const u of visible) {
+      const isCurrent = u.id === user?.id;
+      const isDriver = u.id === driverId;
+      const look = JSON.stringify([isDriver, isCurrent, u.name, u.avatar]);
+      const lngLat: [number, number] = [
+        u.location!.longitude,
+        u.location!.latitude,
+      ];
+      let entry = placed.current.get(u.id);
+      if (entry?.look === look) {
+        entry.marker.setLngLat(lngLat);
+      } else {
+        entry?.marker.remove();
+        const marker = isDriver
+          ? createDriverMarker(u, isCurrent)
+          : createUserMarker(u, isCurrent);
+        entry = { marker: marker.setLngLat(lngLat).addTo(map), look };
+        placed.current.set(u.id, entry);
+      }
+      if (isDriver) {
+        entry.marker.getElement().querySelector("img")!.style.transform =
+          `rotate(${driverHeading || 0}deg)`;
+      }
+      seen.add(u.id);
+    }
 
-    // Auto-center map if only current user is visible
+    for (const [id, { marker }] of placed.current) {
+      if (!seen.has(id)) {
+        marker.remove();
+        placed.current.delete(id);
+      }
+    }
+
+    // Alone on the map: keep yourself in view
     if (
-      visibleUsers.length === 1 &&
-      visibleUsers[0].id === user?.id &&
-      user.location &&
+      visible.length === 1 &&
+      visible[0].id === user?.id &&
       !map
         .getBounds()
-        ?.contains([user.location.longitude, user.location.latitude])
+        ?.contains([user.location!.longitude, user.location!.latitude])
     ) {
-      centerOnLocation(user.location);
+      centerOnLocation(user.location!);
     }
+  }, [map, user, members, driverId, driverHeading]);
 
-    // Create markers for all visible users
-    visibleUsers.forEach((u) => {
-      const marker = createUserMarker(u, u.id === user?.id);
-      const addedMarker = addMarkerToMap(marker, u);
-      if (addedMarker) {
-        userMarkersRef.current.push(addedMarker);
-      }
-    });
-  }, [
-    map,
-    user,
-    group?.members,
-    group?.driver?.id,
-    getVisibleUsers,
-    addMarkerToMap,
-    clearUserMarkers,
-  ]);
-
-  // Handle driver marker separately
+  // Remove all markers on unmount
   useEffect(() => {
-    if (!map) return;
-
-    clearDriverMarker();
-
-    if (group?.driver?.location) {
-      const isCurrentUserDriver = user?.id === group?.driver?.id;
-      const driverMarker = createDriverMarker(
-        group.driver,
-        driverHeading,
-        isCurrentUserDriver
-      );
-      const addedMarker = addMarkerToMap(driverMarker, group.driver);
-      if (addedMarker) {
-        driverMarkerRef.current = addedMarker;
-      }
-    }
-  }, [
-    map,
-    group?.driver,
-    driverHeading,
-    user?.id,
-    addMarkerToMap,
-    clearDriverMarker,
-  ]);
-
-  // Cleanup all markers on unmount
-  useEffect(() => {
-    return () => clearAllMarkers();
-  }, [clearAllMarkers]);
+    const markers = placed.current;
+    return () => {
+      markers.forEach(({ marker }) => marker.remove());
+      markers.clear();
+    };
+  }, []);
 };
 
 // Create custom DOM element marker for users. Names and avatars come from
@@ -198,16 +144,15 @@ const createPersonIcon = () => {
   });
   svg.append(
     svgElement("path", { d: "M18 20a6 6 0 0 0-12 0" }),
-    svgElement("circle", { cx: "12", cy: "10", r: "4" })
+    svgElement("circle", { cx: "12", cy: "10", r: "4" }),
   );
   return svg;
 };
 
-// Create custom DOM element marker for driver
+// Create custom DOM element marker for driver; useUserMarkers turns the car
 const createDriverMarker = (
   driver: User,
-  heading: number | null,
-  isCurrentUser: boolean = false
+  isCurrentUser: boolean,
 ): mapboxgl.Marker => {
   const el = document.createElement("div");
   el.className =
@@ -216,7 +161,6 @@ const createDriverMarker = (
   const carImg = document.createElement("img");
   carImg.src = "/car.png";
   carImg.style.width = "50px";
-  carImg.style.transform = `rotate(${heading || 0}deg)`;
   carImg.style.transformOrigin = "center";
   carImg.alt = `${driver.name || "Driver"}'s car marker`;
 

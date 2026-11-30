@@ -37,7 +37,7 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   }
 
   return (
-    <div className="flex flex-col justify-between items-center h-screen">
+    <div className="flex flex-col justify-between items-center h-dvh">
       <Header />
       {children}
     </div>

@@ -3,13 +3,11 @@ import Map from "@/components/Map";
 import { useGroupStore } from "@/stores/GroupStore";
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { useUserStore } from "@/stores/UserStore";
 import PassengerControls from "./Controls/PassengerControls";
 import DriverControls from "./Controls/DriverControls";
-import Head from "next/head";
-import Header from "@/components/Header";
 import { useLeaveGroup } from "@/components/LeaveGroupDialog";
 
 export default function GroupPage() {
@@ -17,14 +15,15 @@ export default function GroupPage() {
   const { group, loadingGroup } = useGroupStore();
   const { leave, dialog } = useLeaveGroup();
   const router = useRouter();
+  const { id } = useParams<{ id: string }>();
   const isDriver = group?.driver?.id === user?.id;
 
   useEffect(() => {
-    if (!group && !loadingGroup) {
-      router.push("/home");
-      return;
-    }
-  }, [group, loadingGroup, router]);
+    if (loadingGroup) return;
+    if (!group) router.push("/home");
+    // A user is in one group at a time, so any other id in the URL is stale
+    else if (group.id !== id) router.replace(`/group/${group.id}`);
+  }, [group, loadingGroup, router, id]);
 
   if (loadingGroup) {
     return <LoadingSpinner text="Loading group information..." />;
@@ -36,14 +35,13 @@ export default function GroupPage() {
 
   return (
     <>
-      <div className="relative w-full h-screen">
+      {/* Fills what the header leaves of the screen */}
+      <div className="relative w-full flex-1 min-h-0">
         {/* Control Panel */}
-        {/* <MobileParticipants> */}
         {isDriver ? <DriverControls /> : <PassengerControls />}
-        {/* </MobileParticipants> */}
 
         {/* Leave group button */}
-        <div className="absolute right-8 top-8 z-20">
+        <div className="absolute right-4 top-4 z-20 md:right-8 md:top-8">
           <button
             aria-label="Leave group"
             className="h-fit aspect-square p-2 bg-white rounded-full shadow-md hover:bg-gray-100 transition"

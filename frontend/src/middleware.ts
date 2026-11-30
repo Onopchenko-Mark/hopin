@@ -2,36 +2,39 @@ import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { STRIPE_ENABLED } from "@/lib/flags";
 
-const validateTokenServer = async (accessToken: string) => {
-    try {
-      const baseURL =
-        typeof window === "undefined"
-          ? process.env.SERVER_INTERNAL_URI || "http://backend:8080"
-          : process.env.NEXT_PUBLIC_SERVER_URI || "http://localhost:8080";
+const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
 
-      const response = await fetch(`${baseURL}/api/auth/validate-token`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
+// "invalid" only when the backend rejects the token itself (401). An outage
+// or a rate limit says nothing about the token, so those let the user through.
+const checkToken = async (accessToken: string) => {
+  try {
+    const response = await fetch(`${BACKEND_URI}/api/auth/validate-token`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    return response.status === 401 ? "invalid" : "unknown";
+  } catch (error) {
+    console.error("Token validation error:", error);
+    return "unknown";
+  }
+};
+
+// Deletes every NextAuth cookie the request carried. Over https their names
+// start with __Secure- (__Host- for the CSRF token), and a browser ignores a
+// deletion of such a cookie unless it is marked Secure. A large session
+// cookie is also split into .0, .1, ... chunks.
+const clearSession = (req: NextRequest, res: NextResponse) => {
+  for (const { name } of req.cookies.getAll()) {
+    if (/^(__Secure-|__Host-)?next-auth\./.test(name)) {
+      res.cookies.set(name, "", {
+        path: "/",
+        maxAge: 0,
+        secure: name.startsWith("__"),
       });
-
-      if (!response.ok) {
-        return { valid: false, error: `HTTP ${response.status}` };
-      }
-
-      const result = await response.json();
-      return { valid: result.valid, user: result.user };
-    } catch (error) {
-      console.error("Server token validation error:", error);
-      return {
-        valid: false,
-        error: error instanceof Error ? error.message : "Unknown error",
-      };
     }
   }
-
+  return res;
+};
 
 // Checking subscription status directly from the backend
 const checkSubscriptionStatus = async (
@@ -39,9 +42,8 @@ const checkSubscriptionStatus = async (
   accessToken: string,
 ): Promise<string> => {
   try {
-    const baseURL = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
     const res = await fetch(
-      `${baseURL}/api/users/${userId}/subscription-status`,
+      `${BACKEND_URI}/api/users/${userId}/subscription-status`,
       {
         method: "GET",
         headers: {
@@ -89,27 +91,19 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(new URL("/", req.url));
     }
 
-    // Check token's validity on the backend
-    if (token?.accessToken) {
-      try {
-        const validationResult = await validateTokenServer(
-          token.accessToken as string,
-        );
-
-        if (!validationResult.valid) {
-          console.log(
-            "Token invalid, redirecting to login:",
-            validationResult.error,
-          );
-          const response = NextResponse.redirect(new URL("/", req.url));
-          response.cookies.delete("next-auth.session-token");
-          response.cookies.delete("next-auth.csrf-token");
-          return response;
-        }
-      } catch (error) {
-        console.error("Token validation failed in middleware:", error);
-        // Continue without blocking the request if validation fails
-      }
+    // The backend token can expire or be revoked while the session lives on.
+    // There is no refresh, so end the session and say why on the sign-in
+    // page. Only protected pages redirect, so "/" never redirects to itself.
+    if (
+      token?.accessToken &&
+      (await checkToken(token.accessToken as string)) === "invalid"
+    ) {
+      return clearSession(
+        req,
+        requiresSubscription || requiresAuth
+          ? NextResponse.redirect(new URL("/?expired=1", req.url))
+          : NextResponse.next(),
+      );
     }
 
     // Logged in users trying to visit public pages
