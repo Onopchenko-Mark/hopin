@@ -186,3 +186,7 @@ Polish and monetize the application.
 - Alpha: Automatic cost calculation (dependent on distance, fuel efficiency, and gas price) and sharing of the expense. Display owing balance. Also, track transactions (e.g., payment history, outstanding balances).
 - Beta: Enable drivers to log additional fees.
 - Final: In-app peer-to-peer payments.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
