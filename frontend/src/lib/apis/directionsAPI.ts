@@ -7,7 +7,9 @@ const hasLocation = (p: Locatable): p is Checkpoint =>
 // Routes from start through the stops that have a location, in order. Every
 // such stop is a checkpoint, also when the start (the driver) has no location
 // and the route begins at the first stop. The full-detail path comes back as
-// a polyline6 string, about 4 bytes per point.
+// a polyline6 string, about 4 bytes per point. legs has the meters between
+// consecutive coordinates: one per checkpoint, or one fewer when the route
+// begins at the first stop.
 export const fetchRoute = async ([
   start,
   ...stops
@@ -34,6 +36,7 @@ export const fetchRoute = async ([
     geometry: route.geometry,
     distance: route.distance,
     duration: route.duration,
+    legs: route.legs.map((leg: { distance: number }) => leg.distance),
     checkpoints,
   };
 };

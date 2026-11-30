@@ -15,5 +15,8 @@ export type Route = {
   geometry: string; // The path as a polyline6 string (Mapbox Directions)
   distance: number; // Total distance of the route (all legs) in meters
   duration: number; // Total duration of the route (all legs) in seconds
+  // Meters between consecutive coordinates of the route. Missing on a route
+  // saved before legs were kept, which must be regenerated to start a trip.
+  legs?: number[];
   checkpoints: Checkpoint[]; // Every stop after the start
 };

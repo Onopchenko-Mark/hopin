@@ -101,6 +101,7 @@ const route = {
   ]),
   distance: 1200,
   duration: 300,
+  legs: [1200],
   checkpoints: [
     {
       id: "p1",
@@ -305,6 +306,7 @@ describe("route", () => {
     }));
     const extra = await putRoute(b, groupId, {
       ...route,
+      legs: Array(24).fill(50),
       checkpoints: stops.map((stop) => ({
         ...stop,
         email: "someone@example.com",
@@ -313,7 +315,11 @@ describe("route", () => {
       junk: "x".repeat(100),
     });
     expect(extra.status).toBe(200);
-    expect(extra.body.route).toEqual({ ...route, checkpoints: stops });
+    expect(extra.body.route).toEqual({
+      ...route,
+      legs: Array(24).fill(50),
+      checkpoints: stops,
+    });
     const cleared = await putRoute(b, groupId, {});
     expect(cleared.status).toBe(200);
     expect(cleared.body.route).toBeNull();
@@ -351,6 +357,20 @@ describe("route", () => {
       "too many checkpoints",
       { ...route, checkpoints: Array(25).fill(route.checkpoints[0]) },
     ],
+    ["no legs", { ...route, legs: undefined }],
+    ["a negative leg", { ...route, legs: [-1] }],
+    ["a leg that is not a number", { ...route, legs: ["1200"] }],
+    // It would not fit the trip's 32-bit meters and cents
+    ["a leg longer than 20,000 km", { ...route, legs: [20_000_001] }],
+    ["more legs than checkpoints", { ...route, legs: [600, 600] }],
+    [
+      "two fewer legs than checkpoints",
+      {
+        ...route,
+        legs: [100],
+        checkpoints: Array(3).fill(route.checkpoints[0]),
+      },
+    ],
   ])("a route with %s is a 400", async (_, body) => {
     const [a] = await users(1);
     const groupId = await makeGroup(a);
@@ -364,8 +384,10 @@ describe("route", () => {
     const groupId = await makeGroup(a);
     expect((await becomeDriver(a, groupId)).status).toBe(200);
     const [stop] = route.checkpoints;
+    // A driver without a location: the route starts at the first stop
     const res = await putRoute(a, groupId, {
       ...route,
+      legs: [1, 2],
       checkpoints: [
         { ...stop, id: "p1", name: "  CN Tower \n" },
         { ...stop, id: "p2", name: "   " },

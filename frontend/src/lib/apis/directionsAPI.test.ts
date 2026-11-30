@@ -9,16 +9,28 @@ const at = (id: string, longitude?: number): Locatable => ({
   ...(longitude != null && { location: { latitude: 43.6, longitude } }),
 });
 
-// Answers like the Directions API and returns the coordinates it was asked for
+const coordinatesOf = (url: string) =>
+  new URL(url).pathname.split("/").pop()!.split(";");
+
+// Answers like the Directions API, with legs of 1000, 2000, ... meters
+// between the coordinates, and returns the coordinates it was asked for
 const mockDirections = () => {
-  const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () =>
+  const fetchMock = vi.fn<(url: string) => Promise<Response>>(async (url) =>
     Response.json({
-      routes: [{ geometry: "_ibE_ibE", distance: 1, duration: 2 }],
+      routes: [
+        {
+          geometry: "_ibE_ibE",
+          distance: 1,
+          duration: 2,
+          legs: coordinatesOf(url)
+            .slice(1)
+            .map((_, i) => ({ distance: 1000 * (i + 1), duration: 60 })),
+        },
+      ],
     }),
   );
   vi.stubGlobal("fetch", fetchMock);
-  return () =>
-    new URL(fetchMock.mock.calls[0][0]).pathname.split("/").pop()!.split(";");
+  return () => coordinatesOf(fetchMock.mock.calls[0][0]);
 };
 
 afterEach(() => {
@@ -35,6 +47,8 @@ describe("fetchRoute", () => {
     ]);
     expect(coords()).toEqual(["-79.1,43.6", "-79.2,43.6", "-79.3,43.6"]);
     expect(route.checkpoints.map((c) => c.id)).toEqual(["a", "b"]);
+    // One leg to each checkpoint
+    expect(route.legs).toEqual([1000, 2000]);
   });
 
   test("keeps the first stop when the driver has no location", async () => {
@@ -42,6 +56,8 @@ describe("fetchRoute", () => {
     const route = await fetchRoute([at("d"), at("a", -79.2), at("b", -79.3)]);
     expect(coords()).toEqual(["-79.2,43.6", "-79.3,43.6"]);
     expect(route.checkpoints.map((c) => c.id)).toEqual(["a", "b"]);
+    // The route starts at the first checkpoint: one leg fewer
+    expect(route.legs).toEqual([1000]);
   });
 
   test("skips stops without a location", async () => {

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
@@ -11,6 +12,18 @@ import {
   unbecomeDriver,
   updateGroupRoute,
 } from "../controllers/group-controller.js";
+import {
+  cancelTrip,
+  finishTrip,
+  previewTrip,
+  startTrip,
+} from "../controllers/trip-controller.js";
+import {
+  checkContentType,
+  validateRequestSchema,
+} from "../middleware/validate-request-schema.js";
+import { MAX_GROUP_SIZE } from "../lib/groups.js";
+import { text } from "../utils/validateInput.js";
 
 const groupRouter = Router();
 
@@ -37,5 +50,56 @@ groupRouter.post("/", authenticateToken, createGroup);
 groupRouter.get("/:id", authenticateToken, getGroup);
 
 groupRouter.put("/:id/route", authenticateToken, updateGroupRoute);
+
+// The driver starts a trip from the stored route, and cancels or finishes it
+groupRouter.post("/:id/trip", authenticateToken, startTrip);
+groupRouter.delete("/:id/trip", authenticateToken, cancelTrip);
+
+// At most the given number of decimals, as the database stores them
+const decimals = (places) => (value) =>
+  Math.abs(value * 10 ** places - Math.round(value * 10 ** places)) < 1e-6;
+const finishBody = validateRequestSchema({
+  body: z.strictObject({
+    // CAD per litre
+    gasPrice: z
+      .number()
+      .min(0)
+      .max(10)
+      .refine(decimals(3), "must have at most 3 decimals"),
+    // L/100km
+    fuelEfficiency: z
+      .number()
+      .min(0)
+      .max(100)
+      .refine(decimals(2), "must have at most 2 decimals"),
+    // Tolls, parking, ...
+    extras: z
+      .array(
+        z.strictObject({
+          label: text().trim().min(1, "is required").max(60),
+          amountCents: z.int().min(1).max(100_000),
+        }),
+      )
+      .max(10)
+      .default([]),
+    // Riders who did not come
+    removeParticipantIds: z.array(z.string()).max(MAX_GROUP_SIZE).default([]),
+    overrideTotalCents: z.int().min(0).max(1_000_000).nullish(),
+  }),
+});
+groupRouter.post(
+  "/:id/trip/preview",
+  authenticateToken,
+  checkContentType(),
+  finishBody,
+  previewTrip,
+);
+groupRouter.post(
+  "/:id/trip/finish",
+  authenticateToken,
+  checkContentType(),
+  finishBody,
+  finishTrip,
+);
 
 export default groupRouter;

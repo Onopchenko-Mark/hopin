@@ -11,6 +11,7 @@ import {
   newGroupCode,
   removeMember,
 } from "../lib/groups.js";
+import { announceCancelledTrip, cancelActiveTrip } from "../lib/trips.js";
 import { checkRateLimit } from "../middleware/rate-limit.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
@@ -28,10 +29,11 @@ async function enterGroup(tx, userId, groupId) {
   }
 }
 
-// 404 if the group is gone, otherwise the given error
-async function missingOr(groupId, error) {
-  const exists = await prisma.group.count({ where: { id: groupId } });
-  return exists ? error : new HttpError(404, "Group not found");
+// Locks the group inside tx (see lockGroup) and checks that userId drives it
+async function lockAsDriver(tx, groupId, userId, message) {
+  const group = await lockGroup(tx, groupId);
+  if (!group) throw new HttpError(404, "Group not found");
+  if (group.driverId !== userId) throw new HttpError(403, message);
 }
 
 export const createGroup = async (req, res) => {
@@ -148,23 +150,33 @@ export const becomeDriver = async (req, res) => {
   }
 };
 
-// The route belongs to the driver, so it goes with them
+// The route belongs to the driver, so it goes with them, and so does the trip
+// in progress
 export const unbecomeDriver = async (req, res) => {
   const { id: groupId } = req.params;
   const userId = req.user.id;
   try {
-    const { count } = await prisma.group.updateMany({
-      where: { id: groupId, driverId: userId },
-      data: { driverId: null, route: Prisma.DbNull },
-    });
-    if (count === 0) {
-      throw await missingOr(
+    const cancelledTrip = await prisma.$transaction(async (tx) => {
+      await lockAsDriver(
+        tx,
         groupId,
-        new HttpError(403, "You are not the driver of this group"),
+        userId,
+        "You are not the driver of this group",
       );
-    }
+      await tx.group.update({
+        where: { id: groupId },
+        data: { driverId: null, route: Prisma.DbNull },
+      });
+      return cancelActiveTrip(tx, groupId);
+    });
     const group = await findGroup(groupId);
     const name = group.members.find((m) => m.id === userId)?.name;
+    if (cancelledTrip) {
+      announceCancelledTrip(
+        cancelledTrip,
+        `The trip was cancelled because ${name} is no longer the driver`,
+      );
+    }
     io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: null,
       message: `${name} is no longer the driver`,
@@ -181,6 +193,10 @@ const isCoordinate = (value, limit) =>
 const isLength = (value) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isText = (value) => typeof value === "string" && value.length > 0;
+// No road leg is longer than half the earth's circumference. The cap keeps a
+// trip's meters and fuel cost in cents within the database's 32-bit integers.
+const MAX_LEG_METERS = 20_000_000;
+const isLeg = (value) => isLength(value) && value <= MAX_LEG_METERS;
 // An encoded polyline uses only the characters "?" to "~", and each value ends
 // with one from "?" to "^". Two points take at least four of them.
 const POLYLINE = /^[?-~]{3,}[?-^]$/;
@@ -190,7 +206,7 @@ const routeError = (route) => {
   if (typeof route !== "object" || Array.isArray(route)) {
     return "The route must be an object";
   }
-  const { geometry, distance, duration, checkpoints } = route;
+  const { geometry, distance, duration, checkpoints, legs } = route;
   if (typeof geometry !== "string" || !POLYLINE.test(geometry)) {
     return "geometry must be an encoded polyline";
   }
@@ -213,15 +229,26 @@ const routeError = (route) => {
   ) {
     return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id, name (at most 500 characters), color and location`;
   }
+  // Leg i ends at checkpoint i, and the first one starts at the driver. A
+  // driver without a location starts at the first checkpoint: one leg fewer.
+  if (
+    !Array.isArray(legs) ||
+    !legs.every(isLeg) ||
+    (legs.length !== checkpoints.length &&
+      legs.length !== checkpoints.length - 1)
+  ) {
+    return `legs must be the distance in meters (at most ${MAX_LEG_METERS}) of each leg: one per checkpoint, or one fewer when the route starts at the first checkpoint`;
+  }
   return null;
 };
 
 // Only what clients read is stored. A stop's name is only a label, so a
 // blank one (a place saved without a name) is kept rather than refused.
-const slimRoute = ({ geometry, distance, duration, checkpoints }) => ({
+const slimRoute = ({ geometry, distance, duration, checkpoints, legs }) => ({
   geometry,
   distance,
   duration,
+  legs,
   checkpoints: checkpoints.map(({ id, name, color, location }) => ({
     id,
     name: name.trim(),
@@ -230,8 +257,10 @@ const slimRoute = ({ geometry, distance, duration, checkpoints }) => ({
   })),
 });
 
-// Sets the route, or clears it when the body is empty. Only the driver may.
-// geometry is the polyline6 string from the Mapbox Directions API.
+// Sets the route, or clears it when the body is empty. Only the driver may,
+// and not while a trip is in progress: the trip was started from it.
+// geometry is the polyline6 string from the Mapbox Directions API, legs the
+// meters of each of its legs.
 export const updateGroupRoute = async (req, res) => {
   const { id: groupId } = req.params;
   const body = req.body ?? {};
@@ -240,18 +269,27 @@ export const updateGroupRoute = async (req, res) => {
     const error = route && routeError(route);
     if (error) throw new HttpError(400, error);
 
-    const { count } = await prisma.group.updateMany({
-      where: { id: groupId, driverId: req.user.id },
-      data: {
-        route: route ? slimRoute(route) : Prisma.DbNull,
-      },
-    });
-    if (count === 0) {
-      throw await missingOr(
+    await prisma.$transaction(async (tx) => {
+      await lockAsDriver(
+        tx,
         groupId,
-        new HttpError(403, "Only the driver can change the route"),
+        req.user.id,
+        "Only the driver can change the route",
       );
-    }
+      const tripCount = await tx.trip.count({
+        where: { groupId, status: "in_progress" },
+      });
+      if (tripCount > 0) {
+        throw new HttpError(
+          409,
+          "The route cannot change while a trip is in progress. Finish or cancel the trip first.",
+        );
+      }
+      await tx.group.update({
+        where: { id: groupId },
+        data: { route: route ? slimRoute(route) : Prisma.DbNull },
+      });
+    });
     const group = await findGroup(groupId);
     io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: group.route });
     res.status(200).json(group);

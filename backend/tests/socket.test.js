@@ -209,6 +209,7 @@ describe("group rooms", () => {
       geometry: "??_ibE_ibE",
       distance: 1,
       duration: 1,
+      legs: [],
       checkpoints: [],
     });
     expect(route.status).toBe(200);

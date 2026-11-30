@@ -7,6 +7,7 @@ import { donationRouter } from "./routes/donation-router.js";
 import { webhookRouter } from "./routes/webhook-router.js";
 import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
+import { tripRouter } from "./routes/trip-router.js";
 import { STRIPE_ENABLED } from "./lib/stripe.js";
 import { AVATAR_DIR, AVATAR_URL_PATH } from "./lib/avatars.js";
 import { errorHandler, notFound } from "./middleware/error-handler.js";
@@ -121,6 +122,7 @@ export function createApp() {
   );
 
   app.use("/api/groups", groupRouter);
+  app.use("/api/trips", tripRouter);
   app.use("/api/auth", authRouter);
   app.use("/api/users", userRouter);
   if (STRIPE_ENABLED) app.use("/api/donations", donationRouter);

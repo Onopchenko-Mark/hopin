@@ -53,6 +53,7 @@ const longRoute = (length = 10_000) => {
     geometry: encodePolyline6(points),
     distance: 612345.6,
     duration: 23456.7,
+    legs: checkpoints.map(() => 25514.4),
     checkpoints,
   };
 };

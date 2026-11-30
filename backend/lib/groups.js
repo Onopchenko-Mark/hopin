@@ -5,6 +5,12 @@ import { closeGroupRoom, io, setGroupRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";
 import { logger } from "./logger.js";
+import {
+  activeTripSelect,
+  announceCancelledTrip,
+  cancelActiveTrip,
+  formatActiveTrip,
+} from "./trips.js";
 
 // Mapbox's driving profile routes through at most 25 coordinates. Every
 // member adds up to two (where they are and where they are going), so 12
@@ -19,11 +25,20 @@ export const groupInclude = {
   members: { select: memberSelect, orderBy: memberOrder },
   owner: { select: memberSelect },
   driver: { select: memberSelect },
+  trips: { where: { status: "in_progress" }, select: activeTripSelect },
 };
 
-// The group as clients see it. Null if it does not exist.
-export const findGroup = (id) =>
-  prisma.group.findUnique({ where: { id }, include: groupInclude });
+// The group as clients see it, with its trip in progress as activeTrip (or
+// null). Null if the group does not exist.
+export async function findGroup(id) {
+  const group = await prisma.group.findUnique({
+    where: { id },
+    include: groupInclude,
+  });
+  if (!group) return null;
+  const { trips, ...rest } = group;
+  return { ...rest, activeTrip: formatActiveTrip(trips[0] ?? null) };
+}
 
 // 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
 // 10^12 codes. A collision fails the create with a 409 and the user retries.
@@ -41,7 +56,8 @@ export async function lockGroup(tx, groupId) {
 }
 
 // Takes userId out of groupId inside tx and clears their destination. A driver
-// who leaves takes the route with them. The last member leaving deletes the
+// who leaves takes the route with them and cancels the trip in progress; a
+// rider who leaves stays on it. The last member leaving deletes the
 // group. An owner leaving other members behind must choose
 // { action: "delete" } (everybody is removed) or
 // { action: "transfer", newOwnerId }; choice "auto" hands the group to the
@@ -92,6 +108,8 @@ export async function removeMember(tx, groupId, userId, choice) {
   });
 
   const wasDriver = group.driverId === userId;
+  const cancelledTrip =
+    wasDriver || deleted ? await cancelActiveTrip(tx, groupId) : null;
   if (deleted) {
     await tx.group.delete({ where: { id: groupId } });
   } else if (wasDriver || newOwnerId) {
@@ -103,13 +121,29 @@ export async function removeMember(tx, groupId, userId, choice) {
       },
     });
   }
-  return { groupId, userId, name: leaver.name, deleted, wasDriver, newOwnerId };
+  return {
+    groupId,
+    userId,
+    name: leaver.name,
+    deleted,
+    wasDriver,
+    newOwnerId,
+    cancelledTrip,
+  };
 }
 
 // Broadcasts a committed removeMember. The leaver's own sockets are still in
 // the room, so their other tabs hear it too.
 export async function announceRemoval(removal) {
   const { groupId, userId, name, deleted, wasDriver, newOwnerId } = removal;
+  if (removal.cancelledTrip) {
+    announceCancelledTrip(
+      removal.cancelledTrip,
+      deleted
+        ? "The trip was cancelled because the group was deleted"
+        : `The trip was cancelled because ${name} is no longer the driver`,
+    );
+  }
   if (deleted) {
     io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
       message: "The group was deleted",

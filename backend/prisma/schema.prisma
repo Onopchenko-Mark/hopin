@@ -39,6 +39,11 @@ model User {
 
   // One-to-one: User is a driver of a group
   drivenGroup Group? @relation("GroupDriver")
+
+  // The driver's car, in L/100km: the default for the next trip they finish
+  fuelEfficiency Decimal?          @db.Decimal(5, 2)
+  drivenTrips    Trip[]
+  trips          TripParticipant[]
 }
 
 model Place {
@@ -66,6 +71,8 @@ model Group {
 
   // One-to-many: Group has many members
   members User[] @relation("GroupMembers")
+
+  trips Trip[]
 }
 
 // A one-time donation through Stripe Checkout, recorded once Stripe reports
@@ -80,5 +87,78 @@ model Donation {
   userId          String?
   createdAt       DateTime @default(now())
 
+  @@index([userId])
+}
+
+enum TripStatus {
+  in_progress
+  finished
+}
+
+enum ShareStatus {
+  unpaid
+  marked_paid
+  confirmed
+}
+
+// A drive the group's driver started from the stored route. Starting freezes
+// the stops, leg distances and participants, so the fare can be split however
+// the group changes meanwhile; finishing records the fuel inputs and the
+// split. Trips outlive the group and the accounts of the people on them.
+// Money is in integer cents (CAD).
+model Trip {
+  id        String     @id @default(uuid())
+  status    TripStatus @default(in_progress)
+  groupId   String?
+  group     Group?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  driverId  String?
+  driver    User?      @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  startedAt DateTime   @default(now())
+
+  // The route's stops in order, each { participantId, kind, name }: kind is
+  // "pickup" or "dropoff" for a participant's stop, and null (like
+  // participantId) for one that is not a participant's. name is the place's
+  // name; a pickup's label comes from the participant instead.
+  stops       Json
+  // Meters of each leg. One per stop when the route starts at the driver's
+  // location, otherwise one fewer: the route starts at the first stop.
+  legMeters   Int[]
+  totalMeters Int
+
+  // Set when finished
+  finishedAt         DateTime?
+  // CAD per litre
+  gasPrice           Decimal?  @db.Decimal(6, 3)
+  // L/100km
+  fuelEfficiency     Decimal?  @db.Decimal(5, 2)
+  // [{ label, amountCents }]: tolls, parking, ...
+  extras             Json?
+  // One per leg: { meters, costCents, aboard: [participant ids] }
+  legs               Json?
+  computedTotalCents Int?
+  // The override if the driver gave one, else the computed total
+  totalCents         Int?
+
+  participants TripParticipant[]
+
+  @@index([groupId, status])
+  @@index([driverId, finishedAt])
+}
+
+// The driver, or a member who had a stop on the route when the trip started.
+// A rider's share is set when the trip finishes, if it is at least a cent.
+model TripParticipant {
+  id          String       @id @default(uuid())
+  tripId      String
+  trip        Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isDriver    Boolean      @default(false)
+  // Did not come: aboard nowhere and owes nothing
+  removed     Boolean      @default(false)
+  shareCents  Int?
+  shareStatus ShareStatus?
+
+  @@unique([tripId, userId])
   @@index([userId])
 }

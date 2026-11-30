@@ -10,6 +10,12 @@ export const SocketEvents = {
   DRIVER_CHANGED: "driver_changed",
   ROUTE_UPDATED: "route_updated",
   DRIVER_HEADING_UPDATED: "driver_heading_updated",
+  // Server to the group room and the trip's participants
+  TRIP_STARTED: "trip_started",
+  TRIP_CANCELLED: "trip_cancelled",
+  TRIP_FINISHED: "trip_finished",
+  // Server to the rider and the driver of a share
+  SHARE_UPDATED: "share_updated",
   // Client to server
   UPDATE_HEADING: "update_heading",
 } as const;
