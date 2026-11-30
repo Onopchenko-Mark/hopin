@@ -72,7 +72,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
             setResults([]);
           }
         }, 300),
-      []
+      [],
     );
 
     useEffect(() => {
@@ -155,7 +155,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
         )}
       </div>
     );
-  }
+  },
 );
 
 LocationInput.displayName = "LocationInput";

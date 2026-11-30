@@ -6,17 +6,17 @@ import multer from "multer";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { createLock } from "../middleware/lock.js";
 import {
-    checkContentType,
-    validateRequestSchema,
+  checkContentType,
+  validateRequestSchema,
 } from "../middleware/validate-request-schema.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 import {
-    deleteUser,
-    getSubscriptionstatus,
-    updatePostion,
-    updateProfile,
-    updateDestination,
-    getUserGroup,
+  deleteUser,
+  getSubscriptionstatus,
+  updatePostion,
+  updateProfile,
+  updateDestination,
+  getUserGroup,
 } from "../controllers/user-controller.js";
 import { MAX_AVATAR_BYTES } from "../lib/avatars.js";
 import { nameSchema } from "../utils/validateInput.js";
@@ -27,21 +27,21 @@ export const userRouter = Router();
 // The only text fields are name and the current avatar path, so text is
 // capped too, or many large fields could fill memory.
 const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: {
-        fileSize: MAX_AVATAR_BYTES,
-        files: 1,
-        fields: 2,
-        fieldSize: 1024,
-    },
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_AVATAR_BYTES,
+    files: 1,
+    fields: 2,
+    fieldSize: 1024,
+  },
 }).single("avatar");
 
 function parseUpload(req, res, next) {
-    upload(req, res, (error) => {
-        if (!error) return next();
-        const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-        res.status(status).json({ error: error.message });
-    });
+  upload(req, res, (error) => {
+    if (!error) return next();
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    res.status(status).json({ error: error.message });
+  });
 }
 
 // Every /:id route is only for the signed-in user's own account, and checks
@@ -55,77 +55,77 @@ const coordinate = (limit) => z.number().min(-limit).max(limit);
 // once would otherwise each delete only the avatar they replaced and leave
 // one file behind.
 userRouter.patch(
-    "/:id",
-    authenticateToken,
-    requireSelf,
-    checkContentType("multipart/form-data"),
-    parseUpload,
-    validateRequestSchema({
-        body: z.strictObject({
-            name: nameSchema.optional(),
-            avatar: z.string().optional(),
-        }),
+  "/:id",
+  authenticateToken,
+  requireSelf,
+  checkContentType("multipart/form-data"),
+  parseUpload,
+  validateRequestSchema({
+    body: z.strictObject({
+      name: nameSchema.optional(),
+      avatar: z.string().optional(),
     }),
-    handleMiddlewareErrors,
-    createLock("updateProfileLock"),
-    updateProfile,
+  }),
+  handleMiddlewareErrors,
+  createLock("updateProfileLock"),
+  updateProfile,
 );
 
 userRouter.get(
-    "/:id/subscription-status",
-    authenticateToken,
-    createRateLimiter("getSubscriptionStatusRL", {
-        maxAttemptsIP: 100,
-        durationIP: 60,
-        maxAttemptsUserIP: 50,
-    }),
-    requireSelf,
-    handleMiddlewareErrors,
-    getSubscriptionstatus,
+  "/:id/subscription-status",
+  authenticateToken,
+  createRateLimiter("getSubscriptionStatusRL", {
+    maxAttemptsIP: 100,
+    durationIP: 60,
+    maxAttemptsUserIP: 50,
+  }),
+  requireSelf,
+  handleMiddlewareErrors,
+  getSubscriptionstatus,
 );
 
 // A single UPDATE, so concurrent calls need no lock: the last one wins
 userRouter.patch(
-    "/:id/position",
-    authenticateToken,
-    requireSelf,
-    requireSubscription,
-    checkContentType("application/json"),
-    validateRequestSchema({
-        query: z.object({ field: z.literal("location") }),
-        body: z.object({
-            latitude: coordinate(90),
-            longitude: coordinate(180),
-        }),
+  "/:id/position",
+  authenticateToken,
+  requireSelf,
+  requireSubscription,
+  checkContentType("application/json"),
+  validateRequestSchema({
+    query: z.object({ field: z.literal("location") }),
+    body: z.object({
+      latitude: coordinate(90),
+      longitude: coordinate(180),
     }),
-    updatePostion,
+  }),
+  updatePostion,
 );
 
 // updateDestination locks the user's row, so concurrent calls run one after
 // another without a Redis lock
 userRouter.patch(
-    "/:id/destination",
-    authenticateToken,
-    requireSelf,
-    checkContentType("application/json"),
-    updateDestination,
+  "/:id/destination",
+  authenticateToken,
+  requireSelf,
+  checkContentType("application/json"),
+  updateDestination,
 );
 
 userRouter.delete(
-    "/:id/destination",
-    authenticateToken,
-    requireSelf,
-    updateDestination,
+  "/:id/destination",
+  authenticateToken,
+  requireSelf,
+  updateDestination,
 );
 
 userRouter.delete(
-    "/:id",
-    authenticateToken,
-    createRateLimiter("deleteUserRL"),
-    requireSelf,
-    handleMiddlewareErrors,
-    createLock("deleteUserLock"),
-    deleteUser,
+  "/:id",
+  authenticateToken,
+  createRateLimiter("deleteUserRL"),
+  requireSelf,
+  handleMiddlewareErrors,
+  createLock("deleteUserLock"),
+  deleteUser,
 );
 
 userRouter.get("/me/group", authenticateToken, getUserGroup);

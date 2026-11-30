@@ -100,39 +100,39 @@ export default function SignIn() {
               <p className="text-red-500 text-sm text-center">{errorMessage}</p>
             )}
 
-              <button
-                className="border-1 border-gray-600 rounded-sm p-2 mt-8"
-                type="submit"
-              >
-                Sign In
-              </button>
-            </form>
-            {googleEnabled && (
-              <button
-                className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
-                onClick={handleGoogleSignIn}
-              >
-                <img className="w-1/9" src="google.png" alt="Google Logo" />
-                <span>Sign in with Google</span>
-              </button>
-            )}
-            <div className="flex justify-center items-center gap-4 mt-4">
-              <p>New member?</p>
-              <Link href="/signup" className="font-bold hover:underline">
-                Sign Up
-              </Link>
-            </div>
-          </div>
-          <div className="flex items-center justify-center flex-col gap-12 w-full max-w-md">
-            <p className="text-2xl md:text-3xl font-bold">Welcome Back!</p>
-            <img
-              className="w-2/3"
-              src="destination.png"
-              alt="Destination Image"
-            />
-            <p>Sign in to access features.</p>
+            <button
+              className="border-1 border-gray-600 rounded-sm p-2 mt-8"
+              type="submit"
+            >
+              Sign In
+            </button>
+          </form>
+          {googleEnabled && (
+            <button
+              className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
+              onClick={handleGoogleSignIn}
+            >
+              <img className="w-1/9" src="google.png" alt="Google Logo" />
+              <span>Sign in with Google</span>
+            </button>
+          )}
+          <div className="flex justify-center items-center gap-4 mt-4">
+            <p>New member?</p>
+            <Link href="/signup" className="font-bold hover:underline">
+              Sign Up
+            </Link>
           </div>
         </div>
-      </main>
+        <div className="flex items-center justify-center flex-col gap-12 w-full max-w-md">
+          <p className="text-2xl md:text-3xl font-bold">Welcome Back!</p>
+          <img
+            className="w-2/3"
+            src="destination.png"
+            alt="Destination Image"
+          />
+          <p>Sign in to access features.</p>
+        </div>
+      </div>
+    </main>
   );
 }

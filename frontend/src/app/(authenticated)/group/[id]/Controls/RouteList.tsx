@@ -81,7 +81,7 @@ const RouteList = () => {
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
-    })
+    }),
   );
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -90,7 +90,7 @@ const RouteList = () => {
     if (over && active.id !== over.id) {
       setItems((currentItems) => {
         const oldIndex = currentItems.findIndex(
-          (item) => item.id === active.id
+          (item) => item.id === active.id,
         );
         const newIndex = currentItems.findIndex((item) => item.id === over.id);
 

@@ -168,8 +168,8 @@ function SubscriptionDetail() {
               Let&apos;s get you started.
             </h1>
             <p className="text-gray-600">
-              You don&apos;t have an active subscription yet. Subscribe to unlock
-              HopIn.
+              You don&apos;t have an active subscription yet. Subscribe to
+              unlock HopIn.
             </p>
           </div>
 

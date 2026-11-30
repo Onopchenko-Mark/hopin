@@ -59,11 +59,13 @@ export default function SignUp() {
       // authApi.signup rethrows the server's message, e.g. that the email is
       // taken or which rule the password breaks
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to sign up. Please try again.",
+        err instanceof Error
+          ? err.message
+          : "Failed to sign up. Please try again.",
       );
     }
   };
-///
+  ///
   return (
     <>
       <div className="flex flex-col gap-8 md:flex-row md:gap-20 justify-center items-center flex-1 m-4 md:m-18">

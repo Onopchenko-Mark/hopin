@@ -5,7 +5,9 @@ import { Checkpoint, Route } from "@/types/route";
 // path comes back as a polyline6 string, about 4 bytes per point.
 export const fetchRoute = async (points: Locatable[]): Promise<Route> => {
   const checkpoints = points
-    .filter((p) => p.location?.latitude != null && p.location?.longitude != null)
+    .filter(
+      (p) => p.location?.latitude != null && p.location?.longitude != null,
+    )
     .map(({ id, name, color, location }) => ({ id, name, color, location }));
 
   const routeStr = checkpoints

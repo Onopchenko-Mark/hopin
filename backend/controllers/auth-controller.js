@@ -4,26 +4,26 @@ import { blacklistToken } from "../middleware/auth.js";
 import { disconnectToken } from "../lib/socket.js";
 import bcrypt from "bcrypt";
 import {
-    consumeFailedAttempts,
-    resetFailAttempts,
-    checkRateLimit,
+  consumeFailedAttempts,
+  resetFailAttempts,
+  checkRateLimit,
 } from "../middleware/rate-limit.js";
 import {
-    emailSchema,
-    nameSchema,
-    toNameChars,
+  emailSchema,
+  nameSchema,
+  toNameChars,
 } from "../utils/validateInput.js";
 import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
 
 const generateUserColor = (seed) => {
-    let hash = 0;
-    for (let i = 0; i < seed.length; i++) {
-        hash = (hash << 5) - hash + seed.charCodeAt(i);
-        hash = hash & hash;
-    }
-    const hue = Math.abs(hash % 360);
-    return `hsl(${hue}, 80%, 50%)`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash << 5) - hash + seed.charCodeAt(i);
+    hash = hash & hash;
+  }
+  const hue = Math.abs(hash % 360);
+  return `hsl(${hue}, 80%, 50%)`;
 };
 
 const googleClient = new OAuth2Client();
@@ -31,8 +31,8 @@ const googleClient = new OAuth2Client();
 // A Google name may hold any character, so keep those a name may have and,
 // if none are left, fall back to the email's local part
 const nameFromGoogle = (name, email) => {
-    const usable = (value) => nameSchema.safeParse(toNameChars(value)).data;
-    return usable(name) ?? usable(email.split("@")[0]) ?? "HopIn user";
+  const usable = (value) => nameSchema.safeParse(toNameChars(value)).data;
+  return usable(name) ?? usable(email.split("@")[0]) ?? "HopIn user";
 };
 
 // Google authentication. The NextAuth server forwards the ID token Google
@@ -40,215 +40,209 @@ const nameFromGoogle = (name, email) => {
 // request body. A verified Google email signs in to (links) an existing
 // account with that email, or creates one.
 export async function googleAuth(req, res, next) {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) {
-        return res
-            .status(401)
-            .json({ error: "Google sign-in is not configured" });
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    return res.status(401).json({ error: "Google sign-in is not configured" });
+  }
+
+  let payload;
+  try {
+    // Without an audience verifyIdToken would accept any Google client's token
+    const ticket = await googleClient.verifyIdToken({
+      idToken: req.body?.idToken,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+    if (payload?.email_verified !== true) throw new Error("Email not verified");
+  } catch {
+    await consumeFailedAttempts(req);
+    return res.status(401).json({ error: "Invalid Google ID token" });
+  }
+
+  try {
+    const email = emailSchema.safeParse(payload.email).data;
+    if (!email) {
+      return res
+        .status(400)
+        .json({ error: "The Google account has no usable email" });
     }
+    const name = nameFromGoogle(payload.name, email);
 
-    let payload;
-    try {
-        // Without an audience verifyIdToken would accept any Google client's token
-        const ticket = await googleClient.verifyIdToken({
-            idToken: req.body?.idToken,
-            audience: clientId,
-        });
-        payload = ticket.getPayload();
-        if (payload?.email_verified !== true)
-            throw new Error("Email not verified");
-    } catch {
-        await consumeFailedAttempts(req);
-        return res.status(401).json({ error: "Invalid Google ID token" });
-    }
+    const id = uuidv4(); // Generate a unique ID for the user
 
-    try {
-        const email = emailSchema.safeParse(payload.email).data;
-        if (!email) {
-            return res
-                .status(400)
-                .json({ error: "The Google account has no usable email" });
-        }
-        const name = nameFromGoogle(payload.name, email);
+    // Keep the name of an existing account
+    const user = await prisma.user.upsert({
+      where: { email },
+      create: { id, email, name, color: generateUserColor(id) },
+      update: {},
+      select: { id: true, email: true },
+    });
 
-        const id = uuidv4(); // Generate a unique ID for the user
+    // Generate a JWT token for the user
+    const token = await signJWT(user.id, user.email);
 
-        // Keep the name of an existing account
-        const user = await prisma.user.upsert({
-            where: { email },
-            create: { id, email, name, color: generateUserColor(id) },
-            update: {},
-            select: { id: true, email: true },
-        });
+    await resetFailAttempts(req);
 
-        // Generate a JWT token for the user
-        const token = await signJWT(user.id, user.email);
-
-        await resetFailAttempts(req);
-
-        res.status(200).json({
-            id: user.id,
-            accessToken: token,
-        });
-    } catch (error) {
-        await consumeFailedAttempts(req);
-        console.error("Error in Google authentication:", error);
-        return res.status(500).json({ error: "Internal server error" });
-    }
+    res.status(200).json({
+      id: user.id,
+      accessToken: token,
+    });
+  } catch (error) {
+    await consumeFailedAttempts(req);
+    console.error("Error in Google authentication:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 }
 
 // User signup. The route has validated and normalized the body.
 export async function signup(req, res) {
-    try {
-        const { name, email, password } = req.body;
+  try {
+    const { name, email, password } = req.body;
 
-        const existingUser = await prisma.user.findUnique({ where: { email } });
-        if (existingUser) {
-            return res
-                .status(409)
-                .json({ error: "An account with this email already exists" });
-        }
-
-        const hashedPassword = await bcrypt.hash(password, 10);
-        const id = uuidv4();
-        await prisma.user.create({
-            data: {
-                id,
-                email,
-                password: hashedPassword,
-                name,
-                color: generateUserColor(id),
-            },
-        });
-
-        // Do not generate the token here, as the user is not logged in yet.
-        // Instead, the user will log in immediately after signing up.
-
-        await resetFailAttempts(req);
-
-        res.status(201).json({
-            message: "User created successfully",
-            user: { email, name },
-        });
-    } catch (error) {
-        // Two sign-ups with the same email at once: the second one hits the
-        // unique index
-        if (error?.code === "P2002") {
-            return res
-                .status(409)
-                .json({ error: "An account with this email already exists" });
-        }
-        console.error("Signup error:", error);
-        return res.status(500).json({ error: "Internal server error" });
+    const existingUser = await prisma.user.findUnique({ where: { email } });
+    if (existingUser) {
+      return res
+        .status(409)
+        .json({ error: "An account with this email already exists" });
     }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const id = uuidv4();
+    await prisma.user.create({
+      data: {
+        id,
+        email,
+        password: hashedPassword,
+        name,
+        color: generateUserColor(id),
+      },
+    });
+
+    // Do not generate the token here, as the user is not logged in yet.
+    // Instead, the user will log in immediately after signing up.
+
+    await resetFailAttempts(req);
+
+    res.status(201).json({
+      message: "User created successfully",
+      user: { email, name },
+    });
+  } catch (error) {
+    // Two sign-ups with the same email at once: the second one hits the
+    // unique index
+    if (error?.code === "P2002") {
+      return res
+        .status(409)
+        .json({ error: "An account with this email already exists" });
+    }
+    console.error("Signup error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 }
 
 // User signin. The route has validated the body and lowercased the email.
 export async function signin(req, res) {
-    const { email, password } = req.body;
+  const { email, password } = req.body;
 
-    try {
-        const user = await prisma.user.findUnique({
-            where: { email },
-            select: { id: true, email: true, password: true },
-        });
-        if (
-            !user?.password ||
-            !(await bcrypt.compare(password, user.password))
-        ) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(401).json({ error: "Invalid email or password" });
-        }
-
-        // Invalidate old token (rotate jti on login)
-        const oldToken = req.headers["authorization"]?.split(" ")[1];
-        if (oldToken) {
-            await invalidateJWT(oldToken);
-            await disconnectToken(oldToken);
-        }
-
-        const token = await signJWT(user.id, user.email);
-
-        await resetFailAttempts(req);
-
-        return res.json({
-            id: user.id,
-            accessToken: token,
-        });
-    } catch (error) {
-        console.error("Signin error:", error);
-        return res.status(500).json({ error: "Internal server error" });
+  try {
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, password: true },
+    });
+    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+      if (await checkRateLimit(req, res)) return;
+      return res.status(401).json({ error: "Invalid email or password" });
     }
+
+    // Invalidate old token (rotate jti on login)
+    const oldToken = req.headers["authorization"]?.split(" ")[1];
+    if (oldToken) {
+      await invalidateJWT(oldToken);
+      await disconnectToken(oldToken);
+    }
+
+    const token = await signJWT(user.id, user.email);
+
+    await resetFailAttempts(req);
+
+    return res.json({
+      id: user.id,
+      accessToken: token,
+    });
+  } catch (error) {
+    console.error("Signin error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 }
 
 // Get current user info (authenticated)
 export async function getCurrentUser(req, res, next) {
-    const userId = req.user.id;
+  const userId = req.user.id;
 
-    try {
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: {
-                id: true,
-                email: true,
-                name: true,
-                avatar: true,
-            },
-        });
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        avatar: true,
+      },
+    });
 
-        if (!user) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(404).json({ error: "User not found" });
-        }
-
-        await resetFailAttempts(req);
-
-        return res.json(user);
-    } catch (err) {
-        console.error("Error fetching user:", err);
-        await consumeFailedAttempts(req);
-        return res.status(500).json({ error: "Internal server error" });
+    if (!user) {
+      if (await checkRateLimit(req, res)) return;
+      return res.status(404).json({ error: "User not found" });
     }
+
+    await resetFailAttempts(req);
+
+    return res.json(user);
+  } catch (err) {
+    console.error("Error fetching user:", err);
+    await consumeFailedAttempts(req);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 }
 
 // User signout
 export async function signout(req, res, next) {
-    try {
-        // Get the JWT token from the request
-        const token = req.headers.authorization?.split(" ")[1];
+  try {
+    // Get the JWT token from the request
+    const token = req.headers.authorization?.split(" ")[1];
 
-        if (token) {
-            await invalidateJWT(token);
-            // Add token to blacklist using the shared function
-            await blacklistToken.add(token);
-            await disconnectToken(token);
-            console.log("Token blacklisted:", token.substring(0, 20) + "...");
-        }
-
-        // Set cache control headers to prevent caching of authenticated pages
-        res.set({
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            Pragma: "no-cache",
-            Expires: "0",
-        });
-
-        await resetFailAttempts(req);
-
-        return res.json({
-            message: "Signed out successfully",
-            timestamp: new Date().toISOString(),
-        });
-    } catch (error) {
-        console.error("Signout error:", error);
-        await consumeFailedAttempts(req);
-        return res.status(500).json({
-            error: "Failed to process signout",
-        });
+    if (token) {
+      await invalidateJWT(token);
+      // Add token to blacklist using the shared function
+      await blacklistToken.add(token);
+      await disconnectToken(token);
+      console.log("Token blacklisted:", token.substring(0, 20) + "...");
     }
+
+    // Set cache control headers to prevent caching of authenticated pages
+    res.set({
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+      Pragma: "no-cache",
+      Expires: "0",
+    });
+
+    await resetFailAttempts(req);
+
+    return res.json({
+      message: "Signed out successfully",
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Signout error:", error);
+    await consumeFailedAttempts(req);
+    return res.status(500).json({
+      error: "Failed to process signout",
+    });
+  }
 }
 
 // Validate token
 export async function validateToken(req, res, next) {
-    await resetFailAttempts(req);
-    return res.json({ valid: true, user: req.user });
+  await resetFailAttempts(req);
+  return res.json({ valid: true, user: req.user });
 }

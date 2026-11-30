@@ -2,20 +2,20 @@ import { Router } from "express";
 import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
 import {
-    googleAuth,
-    signup,
-    signin,
-    getCurrentUser,
-    signout,
-    validateToken,
+  googleAuth,
+  signup,
+  signin,
+  getCurrentUser,
+  signout,
+  validateToken,
 } from "../controllers/auth-controller.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { validateRequestSchema } from "../middleware/validate-request-schema.js";
 import {
-    emailSchema,
-    nameSchema,
-    newPasswordSchema,
-    text,
+  emailSchema,
+  nameSchema,
+  newPasswordSchema,
+  text,
 } from "../utils/validateInput.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 
@@ -30,97 +30,97 @@ export const authRouter = Router();
 
 // Google authentication
 authRouter.post(
-    "/google",
-    createRateLimiter("googleAuthRL", {
-        maxAttemptsIP: 10,
-        durationIP: 60 * 5,
-        maxAttemptsUserIP: 5,
-        durationUserIP: 60 * 5,
-    }),
-    validateRequestSchema({
-        body: z.object({ idToken: text().min(1) }),
-    }),
-    handleMiddlewareErrors,
-    googleAuth,
+  "/google",
+  createRateLimiter("googleAuthRL", {
+    maxAttemptsIP: 10,
+    durationIP: 60 * 5,
+    maxAttemptsUserIP: 5,
+    durationUserIP: 60 * 5,
+  }),
+  validateRequestSchema({
+    body: z.object({ idToken: text().min(1) }),
+  }),
+  handleMiddlewareErrors,
+  googleAuth,
 );
 
 // User signup
 authRouter.post(
-    "/signup",
-    createRateLimiter("signupRL", {
-        maxAttemptsIP: 20,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 10,
-        durationUserIP: 60 * 10,
+  "/signup",
+  createRateLimiter("signupRL", {
+    maxAttemptsIP: 20,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 10,
+    durationUserIP: 60 * 10,
+  }),
+  validateRequestSchema({
+    body: z.object({
+      name: nameSchema,
+      email: emailSchema,
+      password: newPasswordSchema,
     }),
-    validateRequestSchema({
-        body: z.object({
-            name: nameSchema,
-            email: emailSchema,
-            password: newPasswordSchema,
-        }),
-    }),
-    handleMiddlewareErrors,
-    signup,
+  }),
+  handleMiddlewareErrors,
+  signup,
 );
 
 // User signin
 authRouter.post(
-    "/signin",
-    createRateLimiter("signinRL", {
-        maxAttemptsIP: 30,
-        durationIP: 60 * 15,
-        maxAttemptsUserIP: 5,
-        durationUserIP: 60 * 15,
+  "/signin",
+  createRateLimiter("signinRL", {
+    maxAttemptsIP: 30,
+    durationIP: 60 * 15,
+    maxAttemptsUserIP: 5,
+    durationUserIP: 60 * 15,
+  }),
+  validateRequestSchema({
+    body: z.object({
+      email: emailSchema,
+      password: text().min(1, "is required"),
     }),
-    validateRequestSchema({
-        body: z.object({
-            email: emailSchema,
-            password: text().min(1, "is required"),
-        }),
-    }),
-    handleMiddlewareErrors,
-    signin,
+  }),
+  handleMiddlewareErrors,
+  signin,
 );
 
 // Get current user info (authenticated)
 authRouter.get(
-    "/me",
-    authenticateToken,
-    createRateLimiter("getCurrentUserRL", {
-        maxAttemptsIP: 100,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 20,
-        durationUserIP: 60,
-    }),
-    handleMiddlewareErrors,
-    getCurrentUser,
+  "/me",
+  authenticateToken,
+  createRateLimiter("getCurrentUserRL", {
+    maxAttemptsIP: 100,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 20,
+    durationUserIP: 60,
+  }),
+  handleMiddlewareErrors,
+  getCurrentUser,
 );
 
 // User signout
 authRouter.post(
-    "/signout",
-    authenticateToken,
-    createRateLimiter("signoutRL", {
-        maxAttemptsIP: 100,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 20,
-        durationUserIP: 60,
-    }),
-    handleMiddlewareErrors,
-    signout,
+  "/signout",
+  authenticateToken,
+  createRateLimiter("signoutRL", {
+    maxAttemptsIP: 100,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 20,
+    durationUserIP: 60,
+  }),
+  handleMiddlewareErrors,
+  signout,
 );
 
 // Validate token
 authRouter.post(
-    "/validate-token",
-    authenticateToken,
-    createRateLimiter("validateTokenRL", {
-        maxAttemptsIP: 50,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 5,
-        durationUserIP: 60,
-    }),
-    handleMiddlewareErrors,
-    validateToken,
+  "/validate-token",
+  authenticateToken,
+  createRateLimiter("validateTokenRL", {
+    maxAttemptsIP: 50,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 5,
+    durationUserIP: 60,
+  }),
+  handleMiddlewareErrors,
+  validateToken,
 );
