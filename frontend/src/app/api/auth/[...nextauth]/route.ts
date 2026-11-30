@@ -8,11 +8,12 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? "";
 const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
 
-// The backend limits failed sign-ins per client address, which it takes from
-// the last X-Forwarded-For entry. Sign-ins reach it from this server, so pass
-// on the header the proxy in front of this server set (Next.js fills it in
-// when there is none); otherwise every user would share this server's address
-// and one limit.
+// The backend limits failed sign-ins per client address, which behind a proxy
+// (TRUST_PROXY) it takes from the last X-Forwarded-For entry. Sign-ins reach
+// it from this server, so pass on the header the proxy in front of this
+// server set (Next.js fills it in when there is none); otherwise every user
+// would share this server's address and one limit. Without TRUST_PROXY, as in
+// local development, the backend ignores the header.
 const backendHeaders = async () => {
   const forwardedFor = (await headers()).get("x-forwarded-for");
   return {

@@ -191,6 +191,22 @@ describe("creating and joining", () => {
     expect((await as(b).post("/api/groups")).status).toBe(201);
   });
 
+  test("a code is matched in any case", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a);
+    const joined = await as(b).post(
+      `/api/groups/${groupId.toLowerCase()}/join`,
+    );
+    expect(joined.status).toBe(200);
+    expect(joined.body.id).toBe(groupId);
+    expect((await userRow(b)).groupId).toBe(groupId);
+    // Codes from before they were uppercase
+    await prisma.group.create({ data: { id: "ab3-042", ownerId: c.user.id } });
+    const old = await as(c).post("/api/groups/AB3-042/join");
+    expect(old.status).toBe(200);
+    expect((await userRow(c)).groupId).toBe("ab3-042");
+  });
+
   test("an unknown code is a 404 and guessing codes gets rate limited", async () => {
     const [a] = await users(1);
     const guesses = [];
@@ -330,7 +346,11 @@ describe("route", () => {
     ],
     [
       "a checkpoint without a name",
-      { ...route, checkpoints: [{ ...route.checkpoints[0], name: "" }] },
+      { ...route, checkpoints: [{ ...route.checkpoints[0], name: undefined }] },
+    ],
+    [
+      "a checkpoint with a name that is not text",
+      { ...route, checkpoints: [{ ...route.checkpoints[0], name: 5 }] },
     ],
     [
       "too many checkpoints",
@@ -342,6 +362,28 @@ describe("route", () => {
     expect((await becomeDriver(a, groupId)).status).toBe(200);
     expect((await putRoute(a, groupId, body)).status).toBe(400);
     expect((await groupRow(groupId)).route).toBeNull();
+  });
+
+  test("checkpoint names are trimmed, and a blank one is still saved", async () => {
+    const [a] = await users(1);
+    const groupId = await makeGroup(a);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    const [stop] = route.checkpoints;
+    const res = await putRoute(a, groupId, {
+      ...route,
+      checkpoints: [
+        { ...stop, id: "p1", name: "  CN Tower \n" },
+        { ...stop, id: "p2", name: "   " },
+        { ...stop, id: "p3", name: "" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.route.checkpoints.map((c) => c.name)).toEqual([
+      "CN Tower",
+      "",
+      "",
+    ]);
+    expect((await groupRow(groupId)).route).toEqual(res.body.route);
   });
 });
 

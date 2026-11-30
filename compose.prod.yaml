@@ -73,6 +73,8 @@ services:
       - NODE_ENV=production
       - STRIPE_ENABLED=true
       - CLIENT_URI=https://hop-in.dev
+      # One proxy (nginx-proxy) in front, which sets X-Forwarded-For
+      - TRUST_PROXY=1
       - VIRTUAL_HOST=api.hop-in.dev
       - LETSENCRYPT_HOST=api.hop-in.dev
       - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-}

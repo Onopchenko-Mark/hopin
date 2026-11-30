@@ -33,6 +33,12 @@ export const useSocketStore = create<SocketState>((set, get) => ({
 
     socket.on("disconnect", (reason) => {
       console.log("WebSocket disconnected:", reason);
+      // The server closes the socket when its token ends: expired, or revoked
+      // because the account was deleted on another device. If so, this
+      // request's 401 signs the user out.
+      if (reason === "io server disconnect") {
+        authApi.getCurrentUser().catch(() => {});
+      }
     });
 
     socket.on("connect_error", (err) => {

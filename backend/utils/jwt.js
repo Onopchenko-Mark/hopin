@@ -18,10 +18,31 @@ const signJWT = async (userId, email, isRefresh = false) => {
 
   const token = jwt.sign(payload, process.env.JWT_SECRET, options);
 
+  // The jti is also listed under the user, scored by when it expires, so
+  // revokeUserTokens can end every session of the account. Entries that have
+  // expired are dropped here, so the list of an account in use stays short.
   const expireAfter = isRefresh ? 7 * 24 * 60 * 60 : 60 * 60;
-  await redisClient.set(`jti:${jti}`, "1", { EX: expireAfter });
+  const now = Math.floor(Date.now() / 1000);
+  await redisClient
+    .multi()
+    .set(`jti:${jti}`, "1", { EX: expireAfter })
+    .zRemRangeByScore(userTokensKey(userId), "-inf", now)
+    .zAdd(userTokensKey(userId), { score: now + expireAfter, value: jti })
+    .expire(userTokensKey(userId), 7 * 24 * 60 * 60)
+    .exec();
 
   return token;
+};
+
+const userTokensKey = (userId) => `user-tokens:${userId}`;
+
+// Invalidates every token issued to the user, on every device
+const revokeUserTokens = async (userId) => {
+  const jtis = await redisClient.zRange(userTokensKey(userId), 0, -1);
+  await redisClient.del([
+    ...jtis.map((jti) => `jti:${jti}`),
+    userTokensKey(userId),
+  ]);
 };
 
 // Verify JWT token
@@ -60,4 +81,4 @@ const invalidateJWT = async (token) => {
   }
 };
 
-export { signJWT, verifyJWT, invalidateJWT };
+export { signJWT, verifyJWT, invalidateJWT, revokeUserTokens };

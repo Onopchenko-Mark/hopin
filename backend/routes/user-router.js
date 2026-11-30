@@ -20,6 +20,7 @@ import {
 } from "../controllers/user-controller.js";
 import { MAX_AVATAR_BYTES } from "../lib/avatars.js";
 import { nameSchema } from "../utils/validateInput.js";
+import { HttpError } from "../utils/httpError.js";
 
 export const userRouter = Router();
 
@@ -40,7 +41,7 @@ function parseUpload(req, res, next) {
   upload(req, res, (error) => {
     if (!error) return next();
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    res.status(status).json({ error: error.message });
+    next(new HttpError(status, error.message));
   });
 }
 
@@ -50,13 +51,19 @@ function parseUpload(req, res, next) {
 
 const coordinate = (limit) => z.number().min(-limit).max(limit);
 
-// Update the user's name and avatar. The lock is taken last, so a request
-// rejected before the controller runs does not wait on it. Two uploads at
-// once would otherwise each delete only the avatar they replaced and leave
-// one file behind.
+// Update the user's name and avatar. Invalid names and files count as
+// failures. The lock is taken last, so a request rejected before the
+// controller runs does not wait on it. Two uploads at once would otherwise
+// each delete only the avatar they replaced and leave one file behind.
 userRouter.patch(
   "/:id",
   authenticateToken,
+  createRateLimiter("updateProfileRL", {
+    maxAttemptsIP: 50,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 10,
+    durationUserIP: 60 * 10,
+  }),
   requireSelf,
   checkContentType("multipart/form-data"),
   parseUpload,

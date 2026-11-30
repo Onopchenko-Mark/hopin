@@ -17,11 +17,17 @@ import { errorHandler, notFound } from "./middleware/error-handler.js";
 export function createApp() {
   const app = express();
 
-  // In production the API sits behind exactly one reverse proxy (nginx), so
-  // req.ip is the client address from the X-Forwarded-For entry that proxy
-  // appended. Without this every client shares the proxy's IP and its rate
-  // limits. Trusting more hops would let clients pick their own address.
-  app.set("trust proxy", 1);
+  // Behind a reverse proxy (nginx in production, TRUST_PROXY=1) req.ip is the
+  // client address from the X-Forwarded-For entry the proxy appended, or
+  // every client would share the proxy's IP and its rate limits. Without a
+  // proxy the header is ignored: a client could put any address in it.
+  const trustProxy = process.env.TRUST_PROXY;
+  if (trustProxy) {
+    app.set(
+      "trust proxy",
+      /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy,
+    );
+  }
 
   // Security headers with Helmet
   app.use(

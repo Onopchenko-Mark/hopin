@@ -1,5 +1,14 @@
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
+import { createApp } from "../app.js";
 import { TEST_PASSWORD, createUser, startServer } from "./helpers.js";
 
 let srv;
@@ -8,8 +17,8 @@ beforeAll(async () => {
 });
 afterAll(() => srv.close());
 
-// The app trusts one proxy hop, so X-Forwarded-For stands in for the client
-// address nginx would append
+// The tests set TRUST_PROXY=1 as production does, so X-Forwarded-For stands
+// in for the client address nginx would append
 const signin = (email, password, ip = "203.0.113.1") =>
   request(srv.server)
     .post("/api/auth/signin")
@@ -94,5 +103,58 @@ describe("sign-in rate limit", () => {
     expect((await signin("victim99@example.com", "wrong", ip)).status).toBe(
       429,
     );
+  });
+});
+
+describe("client address", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("without TRUST_PROXY a client cannot pick its address", async () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    const app = createApp();
+    await createUser({ email: "a@example.com" });
+    for (let i = 0; i < 5; i++) {
+      const res = await request(app)
+        .post("/api/auth/signin")
+        .set("X-Forwarded-For", `203.0.113.${i}`)
+        .send({ email: "a@example.com", password: "wrong" });
+      expect(res.status).toBe(401);
+    }
+    const res = await request(app)
+      .post("/api/auth/signin")
+      .set("X-Forwarded-For", "203.0.113.99")
+      .send({ email: "a@example.com", password: TEST_PASSWORD });
+    expect(res.status).toBe(429);
+  });
+});
+
+describe("profile update rate limit", () => {
+  const patchName = (u, name, id = u.user.id) =>
+    request(srv.server)
+      .patch(`/api/users/${id}`)
+      .set("Authorization", `Bearer ${u.token}`)
+      .field("name", name);
+
+  test("ten rejected updates block the next for that account", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    for (let i = 0; i < 9; i++) {
+      expect((await patchName(a, "<b>bold</b>")).status).toBe(400);
+    }
+    // Someone else's account counts as well
+    expect((await patchName(a, "Fine", b.user.id)).status).toBe(403);
+    const blocked = await patchName(a, "Fine");
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+    expect((await patchName(b, "Fine")).status).toBe(200);
+  });
+
+  test("a successful update clears the account's failures", async () => {
+    const a = await createUser();
+    for (let i = 0; i < 9; i++) await patchName(a, "<b>bold</b>");
+    expect((await patchName(a, "Fine")).status).toBe(200);
+    for (let i = 0; i < 9; i++) {
+      expect((await patchName(a, "<b>bold</b>")).status).toBe(400);
+    }
   });
 });

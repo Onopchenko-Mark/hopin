@@ -92,6 +92,21 @@ describe("CORS", () => {
     expect(res.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
+  test("another origin's preflight is refused quietly", async () => {
+    const logged = vi.spyOn(console, "error");
+    const res = await request(srv.server)
+      .options("/api/auth/signin")
+      .set("Origin", "https://evil.example.com")
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "content-type");
+    // Express answers OPTIONS itself; without CORS headers the browser
+    // refuses to send the request
+    expect(res.status).toBeLessThan(400);
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(res.headers["access-control-allow-methods"]).toBeUndefined();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   test("the frontend's origin is allowed", async () => {
     const res = await request(srv.server)
       .get("/api/health")

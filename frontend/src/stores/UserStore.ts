@@ -4,6 +4,7 @@ import { Coordinates } from "@/types/location";
 import toast from "react-hot-toast";
 import { userApi } from "@/lib/apis/userAPI";
 import { authApi } from "@/lib/apis/authAPI";
+import { useSocketStore } from "@/stores/SocketStore";
 import { signOut as nextAuthSignOut } from "next-auth/react";
 import { ApiError } from "@/utils/apiUtils";
 
@@ -64,8 +65,11 @@ export const useUserStore = create<UserState>((set, get) => ({
 
   // The user is not cleared here: the page reload that ends the sign-out
   // resets the store, and clearing it first flashes the signed-out screen
-  // with a "You must be logged in" error
+  // with a "You must be logged in" error. The socket is closed first: the
+  // server closing it for this sign-out would otherwise look like an ended
+  // session and start a second sign-out to "/?expired=1".
   signOut: async () => {
+    useSocketStore.getState().disconnectSocket();
     try {
       await authApi.signOut();
     } catch (error) {
@@ -75,17 +79,19 @@ export const useUserStore = create<UserState>((set, get) => ({
     }
   },
 
-  // The caller signs out next, which also leaves the page. Navigating here
-  // as well would abort that sign-out midway, which strands the user on
-  // NextAuth's sign-out confirmation page.
+  // Deleting the account revokes its tokens, so only the NextAuth session is
+  // left to end. The socket is closed first, as for signOut.
   deleteAccount: async () => {
+    useSocketStore.getState().disconnectSocket();
     try {
       await userApi.deleteUser();
-      toast.success("Account deleted successfully");
     } catch (error: unknown) {
+      useSocketStore.getState().connectSocket();
       console.error("Error deleting account:", error);
       toast.error("Failed to delete account. Please try again.");
       throw error;
     }
+    toast.success("Account deleted successfully");
+    await nextAuthSignOut({ callbackUrl: "/" });
   },
 }));

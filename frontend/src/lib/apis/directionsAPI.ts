@@ -1,17 +1,24 @@
 import { Locatable } from "@/types/location";
 import { Checkpoint, Route } from "@/types/route";
 
-// Routes through the points that have a location, in order. The full-detail
-// path comes back as a polyline6 string, about 4 bytes per point.
-export const fetchRoute = async (points: Locatable[]): Promise<Route> => {
-  const checkpoints = points
-    .filter(
-      (p) => p.location?.latitude != null && p.location?.longitude != null,
-    )
+const hasLocation = (p: Locatable): p is Checkpoint =>
+  p.location?.latitude != null && p.location?.longitude != null;
+
+// Routes from start through the stops that have a location, in order. Every
+// such stop is a checkpoint, also when the start (the driver) has no location
+// and the route begins at the first stop. The full-detail path comes back as
+// a polyline6 string, about 4 bytes per point.
+export const fetchRoute = async ([
+  start,
+  ...stops
+]: Locatable[]): Promise<Route> => {
+  const checkpoints = stops
+    .filter(hasLocation)
     .map(({ id, name, color, location }) => ({ id, name, color, location }));
 
-  const routeStr = checkpoints
-    .map(({ location }) => `${location!.longitude},${location!.latitude}`)
+  const routeStr = [start, ...checkpoints]
+    .filter(hasLocation)
+    .map(({ location }) => `${location.longitude},${location.latitude}`)
     .join(";");
 
   const res = await fetch(
@@ -27,6 +34,6 @@ export const fetchRoute = async (points: Locatable[]): Promise<Route> => {
     geometry: route.geometry,
     distance: route.distance,
     duration: route.duration,
-    checkpoints: checkpoints.slice(1) as Checkpoint[],
+    checkpoints,
   };
 };

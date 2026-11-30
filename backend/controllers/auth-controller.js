@@ -140,6 +140,9 @@ export async function signup(req, res) {
   }
 }
 
+// Same cost as the hashes signup stores
+const DUMMY_HASH = bcrypt.hashSync("no account has this password", 10);
+
 // User signin. The route has validated the body and lowercased the email.
 export async function signin(req, res) {
   const { email, password } = req.body;
@@ -149,7 +152,14 @@ export async function signin(req, res) {
       where: { email },
       select: { id: true, email: true, password: true },
     });
-    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+    // An unknown email (or a Google-only account) is compared with a dummy
+    // hash, so the answer takes as long as for a wrong password and its
+    // timing does not tell which emails have an account
+    const matches = await bcrypt.compare(
+      password,
+      user?.password ?? DUMMY_HASH,
+    );
+    if (!user?.password || !matches) {
       if (await checkRateLimit(req, res)) return;
       return res.status(401).json({ error: "Invalid email or password" });
     }

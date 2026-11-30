@@ -14,4 +14,7 @@ export const testEnv = {
   CLIENT_URI: "http://localhost:3000",
   GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
   STRIPE_ENABLED: "false",
+  // As in production, so tests can pick a client address with
+  // X-Forwarded-For
+  TRUST_PROXY: "1",
 };

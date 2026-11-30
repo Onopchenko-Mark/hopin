@@ -15,7 +15,7 @@ interface FormData {
 }
 
 function UserAccount() {
-  const { user, updateProfile, signOut, deleteAccount } = useUserStore();
+  const { user, updateProfile, deleteAccount } = useUserStore();
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<FormData>({
     name: "",
@@ -128,16 +128,6 @@ function UserAccount() {
     setIsEditing(!isEditing);
   }, [isEditing, initializeFormData, resetFileInput]);
 
-  // Handle sign out with confirmation
-  const handleSignOut = useCallback(async () => {
-    try {
-      await signOut();
-    } catch (error) {
-      // Error handling is done in UserContext
-      console.error("Sign out failed:", error);
-    }
-  }, [signOut]);
-
   // Handle account deletion with confirmation
   const handleDeleteAccount = useCallback(async () => {
     const confirmed = window.confirm(
@@ -148,12 +138,11 @@ function UserAccount() {
 
     try {
       await deleteAccount();
-      handleSignOut();
     } catch (error) {
       // Error handling is done in UserContext
       console.error("Account deletion failed:", error);
     }
-  }, [deleteAccount, handleSignOut]);
+  }, [deleteAccount]);
 
   // Loading state
   // if (loading && !currentUser) {

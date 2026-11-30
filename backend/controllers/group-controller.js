@@ -54,17 +54,20 @@ export const createGroup = async (req, res) => {
 };
 
 export const joinGroup = async (req, res) => {
-  const { id: groupId } = req.params;
   const userId = req.user.id;
   try {
-    await prisma.$transaction(async (tx) => {
-      if (!(await lockGroup(tx, groupId))) {
-        throw new HttpError(404, "Group not found");
-      }
-      if ((await tx.user.count({ where: { groupId } })) >= MAX_GROUP_SIZE) {
+    const groupId = await prisma.$transaction(async (tx) => {
+      // People type codes in any case. Locks the row like lockGroup.
+      const [group] = await tx.$queryRaw`
+        SELECT id FROM "Group" WHERE upper(id) = upper(${req.params.id})
+        FOR UPDATE`;
+      if (!group) throw new HttpError(404, "Group not found");
+      const members = await tx.user.count({ where: { groupId: group.id } });
+      if (members >= MAX_GROUP_SIZE) {
         throw new HttpError(409, "This group is full");
       }
-      await enterGroup(tx, userId, groupId);
+      await enterGroup(tx, userId, group.id);
+      return group.id;
     });
     const group = await findGroup(groupId);
     // Tell the existing members, then move the joiner's sockets into the room
@@ -204,25 +207,27 @@ const routeError = (route) => {
     !checkpoints.every(
       (c) =>
         isText(c?.id) &&
-        isText(c.name) &&
+        typeof c.name === "string" &&
+        c.name.length <= 500 &&
         isText(c.color) &&
         isCoordinate(c.location?.latitude, 90) &&
         isCoordinate(c.location?.longitude, 180),
     )
   ) {
-    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id, name, color and location`;
+    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id, name (at most 500 characters), color and location`;
   }
   return null;
 };
 
-// Only what clients read is stored
+// Only what clients read is stored. A stop's name is only a label, so a
+// blank one (a place saved without a name) is kept rather than refused.
 const slimRoute = ({ geometry, distance, duration, checkpoints }) => ({
   geometry,
   distance,
   duration,
   checkpoints: checkpoints.map(({ id, name, color, location }) => ({
     id,
-    name,
+    name: name.trim(),
     color,
     location: { latitude: location.latitude, longitude: location.longitude },
   })),

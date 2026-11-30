@@ -9,6 +9,7 @@ import { disconnectUser, io } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
+import { revokeUserTokens } from "../utils/jwt.js";
 
 // Sends the user's public fields (no email) to the rest of their group
 const broadcastUserUpdate = async (userId, updateType = "update") => {
@@ -223,6 +224,8 @@ export async function deleteUser(req, res) {
       return removal;
     });
     if (removal) await announceRemoval(removal);
+    // Signed in elsewhere too: those tokens now get a 401, which signs out
+    await revokeUserTokens(userId);
     disconnectUser(userId);
     await removeAvatar(user.avatar);
 
