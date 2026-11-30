@@ -7,8 +7,10 @@
         "seed": "node prisma/seed.js"
     },
     "scripts": {
-        "test": "npm run test:security",
-        "test:security": "npm --prefix tests/security install --no-audit --no-fund && node tests/security/run-updated-security-tests.js",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "test:db": "docker compose -f ../compose.yaml up -d --wait postgres cache",
+        "test:legacy": "npm --prefix tests/security install --no-audit --no-fund && node tests/security/run-updated-security-tests.js",
         "build": "prisma generate && next build",
         "start": "node server",
         "dev": "nodemon server"
@@ -42,6 +44,9 @@
         "@types/uuid": "^10.0.0",
         "nodemon": "^3.1.10",
         "prettier": "^3.5.3",
-        "ts-node": "^10.9.2"
+        "socket.io-client": "^4.8.4",
+        "supertest": "^7.3.2",
+        "ts-node": "^10.9.2",
+        "vitest": "^5.1.0"
     }
 }

@@ -34,14 +34,17 @@ Open http://localhost:3000 and sign up with an email and password. Every other s
 
 ## Running the Tests
 
-The security test suite runs against a live backend (default `http://localhost:8080`, override with `TEST_BASE_URL`). Start the stack with Docker Compose, then:
+The backend suite (Vitest, Supertest and socket.io-client) starts the app in-process on an ephemeral port and runs against real Postgres and Redis. With the backend dependencies installed (see above):
 
 ```bash
 cd backend
-npm test
+npm run test:db   # docker compose up -d --wait postgres cache
+npm test          # or npm run test:watch
 ```
 
-The subscription checks only run when `STRIPE_ENABLED=true` is set for the test run, matching the server under test.
+Every run drops and recreates the `hopin_test` database from the migrations, and every test starts with empty tables and a flushed Redis database 1, so development data (database `hopin`, Redis database 0) is left alone. If the databases are elsewhere, for example on a changed `POSTGRES_PORT` or `REDIS_PORT`, set `TEST_DATABASE_URL` (its database name must end in `_test`) and `TEST_REDIS_URL`; they default to `postgresql://hopin:hopin@localhost:5432/hopin_test` and `redis://localhost:6379/1`. Helpers for a signed-in user, the test server and a socket connection are in `backend/tests/helpers.js`.
+
+The older security scripts still run with `npm run test:legacy` against a live backend on `http://localhost:8080` (the runner's health check ignores `TEST_BASE_URL`); their subscription checks only run when `STRIPE_ENABLED=true` is set for the run, matching the server under test.
 
 ## Stripe (optional)
 

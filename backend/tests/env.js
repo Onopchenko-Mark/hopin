@@ -1,0 +1,14 @@
+// Environment for the Vitest suite. The databases come from TEST_DATABASE_URL
+// and TEST_REDIS_URL; the defaults match `docker compose up -d postgres cache`.
+// The test database is dropped and recreated on every run and Redis is
+// flushed between tests, so never point these at data you want to keep.
+export const testEnv = {
+  NODE_ENV: "test",
+  DATABASE_URL:
+    process.env.TEST_DATABASE_URL ||
+    "postgresql://hopin:hopin@localhost:5432/hopin_test",
+  REDIS_URL: process.env.TEST_REDIS_URL || "redis://localhost:6379/1",
+  JWT_SECRET: "test-secret",
+  CLIENT_URI: "http://localhost:3000",
+  STRIPE_ENABLED: "false",
+};

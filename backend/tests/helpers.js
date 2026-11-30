@@ -1,0 +1,68 @@
+import http from "node:http";
+import bcrypt from "bcrypt";
+import { vi } from "vitest";
+import { io as ioClient } from "socket.io-client";
+import { createApp } from "../app.js";
+import { setupSocketServer } from "../lib/socket.js";
+import { prisma } from "../lib/prisma.js";
+import { signJWT } from "../utils/jwt.js";
+
+export const TEST_PASSWORD = "Password123!";
+
+let userCount = 0;
+
+// Inserts a user and issues an access token the same way signin does.
+export async function createUser({ name = "Test User", email } = {}) {
+  userCount += 1;
+  const user = await prisma.user.create({
+    data: {
+      name,
+      email: email ?? `user${userCount}@example.com`,
+      password: await bcrypt.hash(TEST_PASSWORD, 4),
+      color: "#3366ff",
+    },
+  });
+  const token = await signJWT(user.id, user.email);
+  return { user, token };
+}
+
+// Starts the app with Socket.IO on an ephemeral port. Pass `server` to
+// Supertest and the whole result to connectSocket; call close() in afterAll.
+export async function startServer() {
+  const server = http.createServer(createApp());
+  const io = setupSocketServer(server);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return {
+    server,
+    io,
+    url,
+    close: () => new Promise((resolve) => io.close(resolve)),
+  };
+}
+
+// Connects like the frontend's SocketStore. Resolves once the server's async
+// connection handler has finished (it registers "disconnect" last), so no
+// handler is still querying the database when the next test truncates it.
+// Rejects with the server's error if the handshake is refused.
+export async function connectSocket({ url, io }, token) {
+  const socket = ioClient(url, {
+    auth: token ? { token } : {},
+    transports: ["websocket"],
+    reconnection: false,
+    forceNew: true,
+  });
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("connect_error", (err) => {
+      socket.close();
+      reject(err);
+    });
+  });
+  await vi.waitFor(() => {
+    if (!io.sockets.sockets.get(socket.id)?.listenerCount("disconnect")) {
+      throw new Error("connection handler still running");
+    }
+  });
+  return socket;
+}

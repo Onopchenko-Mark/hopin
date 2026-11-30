@@ -3,8 +3,11 @@ import jwt from "jsonwebtoken";
 import redisClient from "./redis.js";
 import { prisma, userSafeSelect } from "../lib/prisma.js";
 
+// Set by setupSocketServer; controllers emit through it.
 export let io;
 
+// Attaches Socket.IO to an http server (the real one in server.js, an
+// ephemeral one in tests) and returns it.
 export const setupSocketServer = (server) => {
   io = new SocketServer(server, {
     cors: {
@@ -102,4 +105,6 @@ export const setupSocketServer = (server) => {
       console.log("User disconnected:", socket.id);
     });
   });
+
+  return io;
 };
