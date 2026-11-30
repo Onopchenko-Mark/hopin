@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -21,18 +21,24 @@ import {
   EllipsisVerticalIcon as DragIcon,
   MapPin,
 } from "lucide-react";
-import { isUser, User } from "@/types/user";
 import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
 import UserInfo, { LocationButton } from "../MemberOverview/UserInfo";
-import { RouteCheckpoint } from "@/types/route";
-import { Place } from "@/types/location";
+import { RouteStop } from "@/types/route";
 import Button from "@/components/buttons/Button";
-import { randomUUID } from "crypto";
+import { routeStops, stopLocation } from "@/lib/routeStops";
 
-// Main component for the reorderable route list
-const RouteList = ({ initialUsers }: { initialUsers: User[] }) => {
+// What makes the driver's route out of date: the stops and where drop-offs are
+const stopsKey = (stops: RouteStop[]) =>
+  JSON.stringify(
+    stops.map((s) => [s.id, s.kind === "dropoff" ? s.place.id : null]),
+  );
+
+// Main component for the reorderable route list. The driver starts the route
+// and is not in the list, but their drop-off is.
+const RouteList = () => {
+  const members = useGroupStore((s) => s.group?.members);
   const driver = useGroupStore((s) => s.group?.driver);
-  const [items, setItems] = useState<RouteCheckpoint[]>([]);
+  const [items, setItems] = useState<RouteStop[]>([]);
   const [hasChanged, setHasChanged] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
   const isRouteUpToDate = useGroupStore((s) => s.isRouteUpToDate);
@@ -40,90 +46,25 @@ const RouteList = ({ initialUsers }: { initialUsers: User[] }) => {
   // Only show regenerate button after initialization and when there are actual changes
   const canRegenerate = isInitialized && (hasChanged || !isRouteUpToDate);
 
-  // Create route items from users and their destinations
-  const createRouteItems = useCallback((users: User[]): RouteCheckpoint[] => {
-    const routeItems: RouteCheckpoint[] = [];
-
-    users.forEach((user) => {
-      routeItems.push(user);
-
-      // Add destination item if user has one
-      if (user.destination) {
-        const destinationItem: Place = {
-          ...user.destination,
-          location: user.destination.location || {
-            latitude: 0,
-            longitude: 0,
-          },
-          id: user.id,
-          name: user.name,
-          color: user.color, // Use user's color for destination
-        };
-        routeItems.push(destinationItem);
-      }
-    });
-
-    return routeItems;
-  }, []);
-
-  // Synchronize items with initialUsers while preserving order
-  const synchronizeItems = useCallback(
-    (newUsers: User[], currentItems: RouteCheckpoint[]): RouteCheckpoint[] => {
-      const newRouteItems = createRouteItems(newUsers);
-
-      // Create maps for quick lookup
-      const newItemsMap = new Map<string, RouteCheckpoint>();
-      newRouteItems.forEach((item) => {
-        newItemsMap.set(item.id, item);
-      });
-
-      // Update existing items with new data and preserve order
-      const updatedItems = currentItems
-        .map((currentItem) => {
-          const newItem = newItemsMap.get(currentItem.id);
-          if (newItem) {
-            // Item exists in new data - update it with fresh data
-            newItemsMap.delete(currentItem.id); // Mark as processed
-            return newItem;
-          }
-          return null; // Item no longer exists
-        })
-        .filter(Boolean) as RouteCheckpoint[];
-
-      // Add any remaining new items that weren't in the current list
-      const remainingNewItems = Array.from(newItemsMap.values());
-
-      return [...updatedItems, ...remainingNewItems];
-    },
-    [createRouteItems]
-  );
-
-  // Update items when initialUsers change
+  // Keeps the driver's order for stops that are still there and appends new
+  // ones, with fresh member data
   useEffect(() => {
     setItems((currentItems) => {
-      const synchronizedItems = synchronizeItems(initialUsers, currentItems);
-
-      // Compare the actual content of items to detect changes
-      const currentItemsString = JSON.stringify(
-        currentItems.map((item) => ({
-          id: item.id,
-          name: item.name,
-          type: isUser(item) ? "user" : "destination",
-          destination: isUser(item) ? item.destination?.id : undefined,
-        }))
+      const fresh = new Map(
+        routeStops(members ?? [], driver?.id).map((stop) => [stop.id, stop]),
       );
-
-      const synchronizedItemsString = JSON.stringify(
-        synchronizedItems.map((item) => ({
-          id: item.id,
-          name: item.name,
-          type: isUser(item) ? "user" : "destination",
-          destination: isUser(item) ? item.destination?.id : undefined,
-        }))
-      );
+      const kept = currentItems.flatMap((item) => {
+        const stop = fresh.get(item.id);
+        fresh.delete(item.id);
+        return stop ? [stop] : [];
+      });
+      const synchronizedItems = [...kept, ...fresh.values()];
 
       // Only set hasChanged if component is already initialized
-      if (isInitialized && currentItemsString !== synchronizedItemsString) {
+      if (
+        isInitialized &&
+        stopsKey(currentItems) !== stopsKey(synchronizedItems)
+      ) {
         setHasChanged(true);
       }
 
@@ -134,7 +75,7 @@ const RouteList = ({ initialUsers }: { initialUsers: User[] }) => {
 
       return synchronizedItems;
     });
-  }, [initialUsers, synchronizeItems, isInitialized]);
+  }, [members, driver?.id, isInitialized]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -167,7 +108,7 @@ const RouteList = ({ initialUsers }: { initialUsers: User[] }) => {
   const handleRegenerate = async () => {
     if (canRegenerate) {
       setHasChanged(false);
-      await createGroupRoute([driver!, ...items]);
+      await createGroupRoute([driver!, ...items.map(stopLocation)]);
     }
   };
 
@@ -201,7 +142,7 @@ const RouteList = ({ initialUsers }: { initialUsers: User[] }) => {
 export default RouteList;
 
 // Component for a single sortable route item
-const SortableRouteItem = ({ item }: { item: RouteCheckpoint }) => {
+const SortableRouteItem = ({ item }: { item: RouteStop }) => {
   const {
     attributes,
     listeners,
@@ -214,8 +155,8 @@ const SortableRouteItem = ({ item }: { item: RouteCheckpoint }) => {
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    outlineColor: item.color, // Use item's color for outline
-    backgroundColor: `${item.color}1A`, // Same hex color with 10% opacity (1A in hex = ~10% alpha)
+    outlineColor: item.user.color, // Use the member's color for outline
+    backgroundColor: `${item.user.color}1A`, // Same hex color with 10% opacity (1A in hex = ~10% alpha)
   };
 
   return (
@@ -238,37 +179,40 @@ const SortableRouteItem = ({ item }: { item: RouteCheckpoint }) => {
   );
 };
 
-// Component to render the content of a route item (user or destination)
-const RouteItemContent = ({ item }: { item: RouteCheckpoint }) => {
-  // Use more explicit type checking - Users have email, Places have address
-  const itemIsUser = isUser(item);
-
-  return itemIsUser ? (
-    <UserInfo user={item} />
+// Component to render the content of a route item
+const RouteItemContent = ({ item }: { item: RouteStop }) =>
+  item.kind === "pickup" ? (
+    <UserInfo user={item.user} />
   ) : (
-    <DestinationInfo item={item as Place} />
+    <DropoffInfo item={item} />
   );
-};
 
-// Component for displaying destination information
-const DestinationInfo = ({ item }: { item: Place }) => {
+// Component for displaying where a member is dropped off
+const DropoffInfo = ({
+  item: { user, place },
+}: {
+  item: Extract<RouteStop, { kind: "dropoff" }>;
+}) => {
   return (
     <div className="w-full flex justify-between items-center rounded-md overflow-hidden gap-2">
       <div className="flex gap-3 items-center min-w-0 flex-1">
         <div className="flex-shrink-0">
-          <MapPin className="w-6 h-6" style={{ color: item.color }} />
+          <MapPin className="w-6 h-6" style={{ color: user.color }} />
         </div>
         <div className="flex flex-col gap-0 items-start min-w-0 flex-1">
           <div className="text-base text-gray-800 font-medium truncate w-full">
-            {item.name}
+            {place.name}
           </div>
-          <div className="label text-gray-500 truncate w-full">
-            {item.address}
+          <div
+            className="label text-gray-500 truncate w-full"
+            title={place.address}
+          >
+            Drop off {user.name}
           </div>
         </div>
       </div>
       <div className="flex-shrink-0">
-        <LocationButton location={item.location} />
+        <LocationButton location={place.location} />
       </div>
     </div>
   );

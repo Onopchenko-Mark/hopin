@@ -94,15 +94,10 @@ const PageButton = ({
 };
 
 const RouteOverview = () => {
-    // Filter out the driver from the members list
-    const members = useGroupStore((s) => s.group?.members || []);
-    const driver = useGroupStore((s) => s.group?.driver);
-    const filteredMembers = members.filter((m) => m.id !== driver?.id);
-
     return (
         <>
             <div className="h-full w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
-                <RouteList initialUsers={filteredMembers} />
+                <RouteList />
                 <RouteInfo />
             </div>
         </>

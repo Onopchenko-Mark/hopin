@@ -178,10 +178,12 @@ export const unbecomeDriver = async (req, res) => {
 
 const isCoordinate = (value, limit) =>
   typeof value === "number" && Math.abs(value) <= limit;
-const isLngLat = (p) =>
-  Array.isArray(p) && isCoordinate(p[0], 180) && isCoordinate(p[1], 90);
 const isLength = (value) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
+const isText = (value) => typeof value === "string" && value.length > 0;
+// An encoded polyline uses only the characters "?" to "~", and each value ends
+// with one from "?" to "^". Two points take at least four of them.
+const POLYLINE = /^[?-~]{3,}[?-^]$/;
 
 // Why a route body is unusable, or null. Checks only what clients read.
 const routeError = (route) => {
@@ -189,13 +191,8 @@ const routeError = (route) => {
     return "The route must be an object";
   }
   const { geometry, distance, duration, checkpoints } = route;
-  if (
-    geometry?.type !== "LineString" ||
-    !Array.isArray(geometry.coordinates) ||
-    geometry.coordinates.length < 2 ||
-    !geometry.coordinates.every(isLngLat)
-  ) {
-    return "geometry must be a GeoJSON LineString";
+  if (typeof geometry !== "string" || !POLYLINE.test(geometry)) {
+    return "geometry must be an encoded polyline";
   }
   if (!isLength(distance) || !isLength(duration)) {
     return "distance and duration must be non-negative numbers";
@@ -206,16 +203,33 @@ const routeError = (route) => {
     checkpoints.length >= MAX_ROUTE_COORDINATES ||
     !checkpoints.every(
       (c) =>
-        isCoordinate(c?.location?.latitude, 90) &&
-        isCoordinate(c?.location?.longitude, 180),
+        isText(c?.id) &&
+        isText(c.name) &&
+        isText(c.color) &&
+        isCoordinate(c.location?.latitude, 90) &&
+        isCoordinate(c.location?.longitude, 180),
     )
   ) {
-    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with a location`;
+    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id, name, color and location`;
   }
   return null;
 };
 
+// Only what clients read is stored
+const slimRoute = ({ geometry, distance, duration, checkpoints }) => ({
+  geometry,
+  distance,
+  duration,
+  checkpoints: checkpoints.map(({ id, name, color, location }) => ({
+    id,
+    name,
+    color,
+    location: { latitude: location.latitude, longitude: location.longitude },
+  })),
+});
+
 // Sets the route, or clears it when the body is empty. Only the driver may.
+// geometry is the polyline6 string from the Mapbox Directions API.
 export const updateGroupRoute = async (req, res) => {
   const { id: groupId } = req.params;
   const body = req.body ?? {};
@@ -224,14 +238,10 @@ export const updateGroupRoute = async (req, res) => {
     const error = route && routeError(route);
     if (error) throw new HttpError(400, error);
 
-    // Only what clients read is stored
-    const { geometry, distance, duration, checkpoints } = route ?? {};
     const { count } = await prisma.group.updateMany({
       where: { id: groupId, driverId: req.user.id },
       data: {
-        route: route
-          ? { geometry, distance, duration, checkpoints }
-          : Prisma.DbNull,
+        route: route ? slimRoute(route) : Prisma.DbNull,
       },
     });
     if (count === 0) {

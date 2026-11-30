@@ -1,16 +1,19 @@
-import { Place } from "./location";
+import { Locatable, Place } from "./location";
 import { User } from "./user";
 
-export type RouteCheckpoint = User | Place;
+// A stop the driver makes: picking a member up where they are, or dropping
+// them off at their destination
+export type RouteStop =
+  | { kind: "pickup"; id: string; user: User }
+  | { kind: "dropoff"; id: string; user: User; place: Place };
+
+// A stop as the route stores it
+export type Checkpoint = Required<Locatable>;
 
 // The full route from start to end
-export type MapBoxRoute = {
-  geometry: GeoJSON.LineString; // The full route geometry (used to draw the path on the map)
-
+export type Route = {
+  geometry: string; // The path as a polyline6 string (Mapbox Directions)
   distance: number; // Total distance of the route (all legs) in meters
   duration: number; // Total duration of the route (all legs) in seconds
-};
-
-export type Route = MapBoxRoute & {
-  checkpoints: Place[]; // List of checkpoints along the route
+  checkpoints: Checkpoint[]; // Every stop after the start
 };

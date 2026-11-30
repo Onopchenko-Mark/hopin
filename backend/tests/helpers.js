@@ -59,3 +59,22 @@ export async function connectSocket({ url }, token) {
   });
   return socket;
 }
+
+// Encodes [lng, lat] points like the Mapbox Directions API does with
+// geometries=polyline6
+export function encodePolyline6(points) {
+  let out = "";
+  let prev = [0, 0];
+  for (const [lng, lat] of points) {
+    const cur = [Math.round(lat * 1e6), Math.round(lng * 1e6)];
+    for (const delta of [cur[0] - prev[0], cur[1] - prev[1]]) {
+      let value = delta < 0 ? ~(delta << 1) : delta << 1;
+      for (; value >= 0x20; value >>= 5) {
+        out += String.fromCharCode((0x20 | (value & 0x1f)) + 63);
+      }
+      out += String.fromCharCode(value + 63);
+    }
+    prev = cur;
+  }
+  return out;
+}

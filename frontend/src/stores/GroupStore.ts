@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
 import { Route } from "@/types/route";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
+import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -115,20 +116,17 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
 
     try {
       const updated = await groupApi.becomeDriver(group.id);
+      if (!updated?.driver) throw new Error("Failed to become driver");
       const { setGroup } = get();
       clearRoute("user");
       setGroup(updated);
       toast.success("You are now the driver of the group!");
-      const allLocations = [
-        ...group?.members,
-        ...(group?.members
-          .map((m) =>
-            m.destination ? { ...m.destination, color: m.color, id: m.id, name: m.name } : undefined
-          )
-          .filter(Boolean) as Locatable[]),
-      ];
-
-      await createGroupRoute(allLocations as Locatable[]);
+      // The driver starts where they are
+      const { driver, members } = updated;
+      await createGroupRoute([
+        driver,
+        ...routeStops(members, driver.id).map(stopLocation),
+      ]);
       return true;
     } catch (error: unknown) {
       console.error("Failed to become driver:", error);
@@ -177,26 +175,14 @@ export const addGroupMember = (user: User) => {
 export const updateGroupMember = (user: User) => {
   useGroupStore.setState((state) => {
     if (!state.group) return state;
-
-    // Handle case where user is the driver
-    if (user.id === state.group.driver?.id) {
-      return {
-        group: {
-          ...state.group,
-          driver: user,
-        },
-      };
-    }
-
-    // Update member's data in the group
-    const updatedMembers = state.group.members.map((m) =>
-      m.id === user.id ? { ...m, ...user } : m,
-    );
-
+    // The driver is also a member, so both copies are kept current
+    const { members, driver } = state.group;
+    const merge = (m: User) => (m.id === user.id ? { ...m, ...user } : m);
     return {
       group: {
         ...state.group,
-        members: updatedMembers,
+        members: members.map(merge),
+        driver: driver && merge(driver),
       },
     };
   });

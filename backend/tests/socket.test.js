@@ -202,7 +202,7 @@ describe("group rooms", () => {
     const route = await as(b.token)
       .put(`/api/groups/${groupId}/route`)
       .send({
-        geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] },
+        geometry: "??_ibE_ibE",
         distance: 1,
         duration: 1,
         checkpoints: [],

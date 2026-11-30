@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { Coordinates } from "@/types/location";
 import "mapbox-gl/dist/mapbox-gl.css";
 import mapboxgl from "mapbox-gl";
+import polyline from "@mapbox/polyline";
 import { Route } from "@/types/route";
 
 type RouteTypes = "group" | "user";
@@ -57,7 +58,7 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
 
   const geojson = {
     type: "Feature" as const,
-    geometry: route.geometry,
+    geometry: polyline.toGeoJSON(route.geometry, 6),
     properties: {},
   };
 

@@ -6,24 +6,11 @@ export type User = Locatable & {
   email: string;
   avatar?: string;
   location?: Coordinates;
-  destination?: Place; // Where the user is going (if known)
+  destination?: Place | null; // Where the user is going (if known)
   subscriptionStatus?: string;
   joinedGroupAt?: string;
   createdAt?: Date;
   updatedAt?: Date;
-};
-
-export const isUser = (item: any): item is User => {
-  return (
-    item &&
-    typeof item.id === "string" &&
-    typeof item.name === "string" &&
-    typeof item.email === "string" &&
-    (item.destination === undefined ||
-      (item.destination &&
-        typeof item.destination.id === "string" &&
-        typeof item.destination.name === "string"))
-  );
 };
 
 // What an owner leaving other members behind chooses

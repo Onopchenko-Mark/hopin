@@ -4,7 +4,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { MAX_GROUP_SIZE, removeMember } from "../lib/groups.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
-import { connectSocket, createUser, startServer } from "./helpers.js";
+import {
+  connectSocket,
+  createUser,
+  encodePolyline6,
+  startServer,
+} from "./helpers.js";
 
 let srv;
 const open = [];
@@ -73,13 +78,10 @@ const groupRow = (id) => prisma.group.findUnique({ where: { id } });
 const userRow = (u) => prisma.user.findUnique({ where: { id: u.user.id } });
 
 const route = {
-  geometry: {
-    type: "LineString",
-    coordinates: [
-      [-79.39, 43.66],
-      [-79.3871, 43.6426],
-    ],
-  },
+  geometry: encodePolyline6([
+    [-79.39, 43.66],
+    [-79.3871, 43.6426],
+  ]),
   distance: 1200,
   duration: 300,
   checkpoints: [
@@ -252,17 +254,22 @@ describe("route", () => {
     const set = await putRoute(b, groupId, route);
     expect(set.status).toBe(200);
     expect(set.body.route).toEqual(route);
-    // Only the fields clients read are stored
-    const full = {
-      ...route,
-      checkpoints: Array(24).fill(route.checkpoints[0]),
-    };
+    // Only the fields clients read are stored, in the order the driver chose
+    const stops = Array.from({ length: 24 }, (_, i) => ({
+      ...route.checkpoints[0],
+      id: `p${i}`,
+    }));
     const extra = await putRoute(b, groupId, {
-      ...full,
+      ...route,
+      checkpoints: stops.map((stop) => ({
+        ...stop,
+        email: "someone@example.com",
+        location: { ...stop.location, accuracy: 5 },
+      })),
       junk: "x".repeat(100),
     });
     expect(extra.status).toBe(200);
-    expect(extra.body.route).toEqual(full);
+    expect(extra.body.route).toEqual({ ...route, checkpoints: stops });
     const cleared = await putRoute(b, groupId, {});
     expect(cleared.status).toBe(200);
     expect(cleared.body.route).toBeNull();
@@ -272,28 +279,25 @@ describe("route", () => {
     ["an array", [1, 2]],
     ["no geometry", { ...route, geometry: undefined }],
     [
-      "a non-LineString",
-      { ...route, geometry: { type: "Point", coordinates: [0, 0] } },
+      "a GeoJSON geometry",
+      { ...route, geometry: { type: "LineString", coordinates: [] } },
     ],
+    ["a geometry that is not a polyline", { ...route, geometry: "ab cd" }],
+    ["a geometry too short for two points", { ...route, geometry: "??" }],
     [
-      "a bad coordinate",
-      {
-        ...route,
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [0, 0],
-            [0, 91],
-          ],
-        },
-      },
+      "a geometry cut off mid-value",
+      { ...route, geometry: route.geometry.slice(0, -1) },
     ],
     ["a string distance", { ...route, distance: "far" }],
     ["a negative duration", { ...route, duration: -1 }],
     ["checkpoints that are not a list", { ...route, checkpoints: "x" }],
     [
       "a checkpoint without a location",
-      { ...route, checkpoints: [{ id: "p" }] },
+      { ...route, checkpoints: [{ id: "p", name: "P", color: "#000" }] },
+    ],
+    [
+      "a checkpoint without a name",
+      { ...route, checkpoints: [{ ...route.checkpoints[0], name: "" }] },
     ],
     [
       "too many checkpoints",

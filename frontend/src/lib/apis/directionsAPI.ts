@@ -1,30 +1,30 @@
-import { Locatable, Place } from "@/types/location";
-import { MapBoxRoute, Route } from "@/types/route";
+import { Locatable } from "@/types/location";
+import { Checkpoint, Route } from "@/types/route";
 
-export const fetchRoute = async (checkpoints: Locatable[]): Promise<Route> => {
-  const checkpointsWithLocation = checkpoints.filter(
-    (point) =>
-      point.location && point.location.latitude && point.location.longitude
-  );
+// Routes through the points that have a location, in order. The full-detail
+// path comes back as a polyline6 string, about 4 bytes per point.
+export const fetchRoute = async (points: Locatable[]): Promise<Route> => {
+  const checkpoints = points
+    .filter((p) => p.location?.latitude != null && p.location?.longitude != null)
+    .map(({ id, name, color, location }) => ({ id, name, color, location }));
 
-  // Map the coordinates to a string format for the API
-  const routeStr = checkpointsWithLocation
-    .map((point) => `${point.location!.longitude},${point.location!.latitude}`)
+  const routeStr = checkpoints
+    .map(({ location }) => `${location!.longitude},${location!.latitude}`)
     .join(";");
 
   const res = await fetch(
-    `https://api.mapbox.com/directions/v5/mapbox/driving/${routeStr}?steps=true&geometries=geojson&access_token=${process.env.NEXT_PUBLIC_MAPBOX_TOKEN}`
+    `https://api.mapbox.com/directions/v5/mapbox/driving/${routeStr}?overview=full&geometries=polyline6&access_token=${process.env.NEXT_PUBLIC_MAPBOX_TOKEN}`,
   );
 
   if (!res.ok) throw new Error("Failed to fetch directions");
-  let routeData = await res.json();
-  if (!routeData?.routes?.length) throw new Error("No route found");
-  routeData = routeData.routes[0] as MapBoxRoute;
+  const data = await res.json();
+  const route = data?.routes?.[0];
+  if (!route) throw new Error("No route found");
 
-  const createdRoute: Route = {
-    ...routeData,
-    checkpoints: checkpointsWithLocation.slice(1) as Place[],
+  return {
+    geometry: route.geometry,
+    distance: route.distance,
+    duration: route.duration,
+    checkpoints: checkpoints.slice(1) as Checkpoint[],
   };
-
-  return createdRoute;
 };
