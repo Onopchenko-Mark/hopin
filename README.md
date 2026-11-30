@@ -25,7 +25,7 @@ cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
 
-Open http://localhost:3000 and sign up with an email and password. Every other setting has a working local default, and each variable is described in the two `.env.example` files. Google sign-in (`GOOGLE_CLIENT_ID`) and Stripe (`STRIPE_ENABLED`) are optional and off by default.
+Open http://localhost:3000 and sign up with an email and password. Every other setting has a working local default, and each variable is described in the two `.env.example` files. Google sign-in (`GOOGLE_CLIENT_ID`) and Stripe donations (`STRIPE_ENABLED`) are optional and off by default.
 
 - Busy ports: set `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT` or `REDIS_PORT` (defaults 3000, 8080, 5432, 6379), for example `FRONTEND_PORT=13000 BACKEND_PORT=18080 docker compose up --build`. Compose derives the URLs the apps need from these, so the `.env` files stay as they are.
 - Hot reload: `docker compose up --build --watch` syncs edits in `backend/` and `frontend/` into the running containers.
@@ -66,28 +66,29 @@ The commits listed in `.git-blame-ignore-revs` only reformat code. To have `git 
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
-## Stripe (optional)
+## Stripe donations (optional)
 
-Stripe is off by default. The app runs without any Stripe keys and every feature is free: the `/api/subscriptions` and `/api/webhooks` routes are not mounted and the subscribe page is hidden.
+Every feature of HopIn is free for everyone, with or without Stripe. Stripe only adds an optional one-time donation of CAD $3, $5 or $10. It unlocks nothing: as a thank-you, the donor gets a crown above their marker on the map, next to their name in the group's member list, and on their account.
 
-With Stripe on, the core of the app stays free for everyone: signing up, creating and joining groups, live locations, destinations, routes and the driver's heading. A subscription lets the groups a user owns grow past `FREE_GROUP_SIZE` members (default 4) up to the maximum of 12. The owner's subscription decides: joining a full free group answers 402 with a message saying so, and the owner sees an upgrade prompt. All of this is decided in `backend/lib/entitlements.js`.
+Stripe is off by default: the `/api/donations` and `/api/webhooks` routes are not mounted and the "Support HopIn" page is hidden. Crowns of earlier supporters still show.
 
 To turn it on (for example in production, in test mode for a public demo):
 
-1. In the Stripe Dashboard, create a product with a monthly recurring price. Its id goes in `STRIPE_PRICE_STANDARD`; events for any other price are ignored.
-2. Save a Customer Portal configuration (Settings > Billing > Customer portal); the "Manage subscription" button opens it.
-3. Add a webhook endpoint at `https://<api-host>/api/webhooks` with API version `2025-07-30.basil` (the version of the backend's Stripe SDK; the handlers read the Basil payload shape), subscribed to `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed` and `customer.deleted`. Locally, `stripe listen --forward-to localhost:8080/api/webhooks` prints a signing secret instead.
-4. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key), `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret), `STRIPE_PRICE_STANDARD` (the price id, stored by `npx prisma db seed`) and optionally `FREE_GROUP_SIZE`. The server refuses to start if the first two are missing.
-5. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
+1. Nothing has to be created in the Stripe Dashboard first: each Checkout Session builds its line item from the chosen amount, and the server accepts only the preset amounts (`DONATION_AMOUNTS` in `backend/controllers/donation-controller.js`). No Stripe customer is created.
+2. Add a webhook endpoint at `https://<api-host>/api/webhooks`, subscribed to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Locally, `stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:8080/api/webhooks` prints a signing secret instead.
+3. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key) and `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret). The server refuses to start if either is missing.
+4. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
 
-Every subscription event is handled the same way: the backend reads the subscription's current state from Stripe and stores that, so events that arrive late, twice or out of order cannot roll it back. Events that can never apply (an unknown user, price or subscription, an expired checkout) are acknowledged so that Stripe stops retrying them; only failures worth a retry, such as the database or Stripe being unreachable, answer 500. After checkout Stripe sends the user back to the subscribe page, which waits up to 30 seconds for the webhook before showing the subscription.
+With a test mode key (`sk_test_...`), the donate page tells visitors that no real money moves and to pay with the test card 4242 4242 4242 4242.
+
+A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as a `Donation` (the Checkout Session id, the amount in cents and the currency) and makes the user a supporter for good; the rest of their group sees the crown right away. Unpaid sessions, such as a delayed payment that has not cleared or an expired checkout, record nothing, and neither do payments on the same Stripe account that the donate page did not start (they lack the donor's id in `metadata.userId`). Events are deduplicated by id in Redis and the session id is unique, so a redelivered event never records a donation twice; only failures worth a retry, such as the database being unreachable, answer 500. Clients only ever see whether a user is a supporter, never what they gave. Donations are kept when an account is deleted, without the link to it. After checkout Stripe sends the user back to the donate page, which thanks them and waits up to 30 seconds for the webhook to turn on the crown.
 
 ## Deploy to production
 
 Production is two Compose projects on one server, with nothing built there:
 
 - `deploy/proxy/compose.yaml`: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443, which routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion), which obtains and renews Let's Encrypt certificates. It creates the Docker network `proxy`. It belongs to no app, so other projects on the same server can sit behind it under their own host names.
-- `compose.prod.yaml`: HopIn itself. The frontend and backend images come from GHCR (`ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend`, version `IMAGE_TAG`), with Postgres 17 and Redis (password protected) in named volumes, and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` and the seed before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` lists and explains each one.
+- `compose.prod.yaml`: HopIn itself. The frontend and backend images come from GHCR (`ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend`, version `IMAGE_TAG`), with Postgres 17 and Redis (password protected) in named volumes, and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` lists and explains each one.
 
 ### Images
 
@@ -126,7 +127,7 @@ Build for the server's architecture (add `--platform linux/amd64` on an Apple si
 
    Certificates are issued within a minute or two of the containers starting.
 
-5. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs. With Stripe on (the default in `.env.prod.example`), follow "Stripe (optional)" above; the webhook endpoint is `https://<api-host>/api/webhooks`.
+5. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs. With Stripe on (the default in `.env.prod.example`), follow "Stripe donations (optional)" above; the webhook endpoint is `https://<api-host>/api/webhooks`.
 
 To deploy a new version, set `IMAGE_TAG` in `.env.prod` and run `docker compose -f compose.prod.yaml --env-file .env.prod pull`, then the same `up -d`; pending migrations run before the new backend starts.
 
@@ -148,7 +149,7 @@ Restore one with `docker compose -f compose.prod.yaml --env-file .env.prod exec 
 - Backend Framework: Express.js
 - Database: PostgreSQL
 - Authentication: Google OAuth
-- Payment: Stripe
+- Donations: Stripe
 - Real-Time Interaction: WebSockets
 - Deployment: AWS EC2
 

@@ -198,6 +198,7 @@ export async function getCurrentUser(req, res) {
         email: true,
         name: true,
         avatar: true,
+        isSupporter: true,
       },
     });
 

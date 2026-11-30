@@ -11,7 +11,6 @@ import {
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 import {
   deleteUser,
-  getSubscriptionstatus,
   updatePostion,
   updateProfile,
   updateDestination,
@@ -75,19 +74,6 @@ userRouter.patch(
   handleMiddlewareErrors,
   createLock("updateProfileLock"),
   updateProfile,
-);
-
-userRouter.get(
-  "/:id/subscription-status",
-  authenticateToken,
-  createRateLimiter("getSubscriptionStatusRL", {
-    maxAttemptsIP: 100,
-    durationIP: 60,
-    maxAttemptsUserIP: 50,
-  }),
-  requireSelf,
-  handleMiddlewareErrors,
-  getSubscriptionstatus,
 );
 
 // A single UPDATE, so concurrent calls need no lock: the last one wins

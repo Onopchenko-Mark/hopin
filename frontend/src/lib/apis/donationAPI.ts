@@ -1,0 +1,31 @@
+import { AxiosError } from "axios";
+import { handleApiError } from "@/utils/apiUtils";
+import { getApi, getAuthenticatedApi } from "./api";
+
+// What the backend allows: preset amounts in cents, and whether its Stripe
+// key is a test key
+export type DonationOptions = {
+  amounts: number[];
+  currency: string;
+  testMode: boolean;
+};
+
+export const donationApi = {
+  getOptions: async (): Promise<DonationOptions> => {
+    try {
+      return (await getApi().get("/donations/options")).data;
+    } catch (error) {
+      return handleApiError(error as AxiosError);
+    }
+  },
+
+  // Resolves to the Stripe Checkout page to send the user to
+  createCheckout: async (amount: number): Promise<{ url: string }> => {
+    try {
+      const api = await getAuthenticatedApi();
+      return (await api.post("/donations/checkout", { amount })).data;
+    } catch (error) {
+      return handleApiError(error as AxiosError);
+    }
+  },
+};

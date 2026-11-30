@@ -8,21 +8,17 @@ vi.mock("next-auth/jwt", () => ({ getToken: vi.fn() }));
 const flags = vi.hoisted(() => ({ STRIPE_ENABLED: false }));
 vi.mock("@/lib/flags", () => flags);
 
-// What the backend answers: validate-token, then subscription-status
+// What the backend answers to validate-token, the only call made
 let tokenStatus: number | "down";
-let subscriptionStatus: string;
 beforeEach(() => {
   tokenStatus = 200;
-  subscriptionStatus = "active";
   flags.STRIPE_ENABLED = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      if (url.endsWith("/api/auth/validate-token")) {
-        if (tokenStatus === "down") throw new TypeError("fetch failed");
-        return new Response(null, { status: tokenStatus });
-      }
-      return Response.json({ subscriptionStatus });
+      expect(url).toMatch(/\/api\/auth\/validate-token$/);
+      if (tokenStatus === "down") throw new TypeError("fetch failed");
+      return new Response(null, { status: tokenStatus });
     }),
   );
   vi.mocked(getToken).mockResolvedValue(null);
@@ -112,27 +108,19 @@ describe("signed in", () => {
   );
 });
 
-describe("subscriptions", () => {
-  test("without Stripe the subscribe page goes to the account page", async () => {
+describe("donations", () => {
+  test("without Stripe the donate page goes to the account page", async () => {
     signedIn();
-    expect(await target("/account/subscribe")).toBe("/account");
-    expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining("subscription-status"),
-      expect.anything(),
-    );
+    expect(await target("/account/donate")).toBe("/account");
+    expect(await target("/account/donate?donation=success")).toBe("/account");
   });
 
-  test("with Stripe, the map is open to users without a subscription", async () => {
+  test("with Stripe every page is open to everyone signed in", async () => {
     flags.STRIPE_ENABLED = true;
     signedIn();
-    subscriptionStatus = "inactive";
     expect(await target("/home")).toBeNull();
     expect(await target("/group/ABCD-EFGH")).toBeNull();
-    expect(await target("/account/subscribe")).toBeNull();
-    expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining("subscription-status"),
-      expect.anything(),
-    );
+    expect(await target("/account/donate")).toBeNull();
   });
 });
 
@@ -141,7 +129,7 @@ describe("scope", () => {
     ["/", true],
     ["/home", true],
     ["/group/ABCD-EFGH", true],
-    ["/account/subscribe", true],
+    ["/account/donate", true],
     // Files and images never cost a backend call
     ["/logo.png", false],
     ["/favicon.ico", false],

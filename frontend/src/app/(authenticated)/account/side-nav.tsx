@@ -8,7 +8,7 @@ import { STRIPE_ENABLED } from "@/lib/flags";
 const links = [
   { name: "Profile", href: "/account" },
   ...(STRIPE_ENABLED
-    ? [{ name: "Subscription", href: "/account/subscribe" }]
+    ? [{ name: "Support HopIn", href: "/account/donate" }]
     : []),
 ];
 

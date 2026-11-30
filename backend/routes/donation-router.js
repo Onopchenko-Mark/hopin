@@ -1,0 +1,40 @@
+import { Router } from "express";
+import { z } from "zod";
+import { authenticateToken } from "../middleware/auth.js";
+import { handleMiddlewareErrors } from "../middleware/error-handler.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
+import {
+  checkContentType,
+  validateRequestSchema,
+} from "../middleware/validate-request-schema.js";
+import {
+  DONATION_AMOUNTS,
+  createDonationCheckout,
+  getDonationOptions,
+} from "../controllers/donation-controller.js";
+
+export const donationRouter = Router();
+
+// The preset amounts, and whether Stripe runs in test mode
+donationRouter.get("/options", getDonationOptions);
+
+donationRouter.post(
+  "/checkout",
+  authenticateToken,
+  createRateLimiter("donationCheckoutRL", {
+    maxAttemptsIP: 10,
+    durationIP: 60 * 10,
+    maxAttemptsUserIP: 3,
+    durationUserIP: 60 * 15,
+  }),
+  checkContentType("application/json"),
+  validateRequestSchema({
+    body: z.strictObject({
+      amount: z.literal(DONATION_AMOUNTS, {
+        error: `must be one of ${DONATION_AMOUNTS.join(", ")} (cents)`,
+      }),
+    }),
+  }),
+  handleMiddlewareErrors,
+  createDonationCheckout,
+);

@@ -5,6 +5,7 @@ import { useGroupStore } from "@/stores/GroupStore";
 import { centerOnLocation, useMapStore } from "@/stores/MapStore";
 import { User } from "@/types/user";
 import { avatarSrc } from "@/lib/avatar";
+import { CROWN } from "@/lib/crown";
 
 // A marker and what its element was built from
 type Placed = { marker: mapboxgl.Marker; look: string };
@@ -37,7 +38,13 @@ export const useUserMarkers = () => {
     for (const u of visible) {
       const isCurrent = u.id === user?.id;
       const isDriver = u.id === driverId;
-      const look = JSON.stringify([isDriver, isCurrent, u.name, u.avatar]);
+      const look = JSON.stringify([
+        isDriver,
+        isCurrent,
+        u.name,
+        u.avatar,
+        !!u.isSupporter,
+      ]);
       const lngLat: [number, number] = [
         u.location!.longitude,
         u.location!.latitude,
@@ -134,7 +141,7 @@ const createUserMarker = (user: User, isCurrent: boolean): mapboxgl.Marker => {
   label.className = "label-sm bg-white text-gray-900 px-1 shadow-xs rounded";
   label.textContent = isCurrent ? "You" : user.name;
 
-  el.append(circle, label);
+  el.append(withCrown(circle, user), label);
   return new mapboxgl.Marker(el, {
     anchor: "center",
     offset: [0, 12], // Offset downward to center the avatar circle on the location
@@ -147,6 +154,36 @@ const svgElement = (tag: string, attributes: Record<string, string>) => {
     el.setAttribute(name, value);
   }
   return el;
+};
+
+// Puts a supporter's crown above the avatar or car, without moving it: the
+// marker's offset centres that on the user's location
+const withCrown = (figure: HTMLElement, user: User) => {
+  if (!user.isSupporter) return figure;
+  const wrapper = document.createElement("div");
+  wrapper.className = "relative";
+  const crown = svgElement("svg", {
+    role: "img",
+    "aria-label": CROWN.label,
+    viewBox: CROWN.viewBox,
+    fill: CROWN.fill,
+    stroke: CROWN.stroke,
+    "stroke-width": "1.5",
+    "stroke-linejoin": "round",
+    class:
+      "absolute left-1/2 -top-4 -translate-x-1/2 w-6 h-6 z-10 drop-shadow-sm pointer-events-none",
+  });
+  const title = svgElement("title", {});
+  title.textContent = CROWN.label;
+  crown.append(
+    title,
+    ...CROWN.paths.map((d) => svgElement("path", { d })),
+    ...CROWN.jewels.map(([cx, cy]) =>
+      svgElement("circle", { cx: `${cx}`, cy: `${cy}`, r: "1.75" }),
+    ),
+  );
+  wrapper.append(figure, crown);
+  return wrapper;
 };
 
 // A grey outline of a person, shown when a user has no avatar
@@ -187,8 +224,7 @@ const createDriverMarker = (
     ? "You (Driver)"
     : `${driver.name || "Driver"}`;
 
-  el.appendChild(carImg);
-  el.appendChild(nameLabel);
+  el.append(withCrown(carImg, driver), nameLabel);
 
   return new mapboxgl.Marker(el, {
     anchor: "center",

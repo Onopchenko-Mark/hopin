@@ -3,7 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { authRouter } from "./routes/auth-router.js";
 import { userRouter } from "./routes/user-router.js";
-import { subscriptionRouter } from "./routes/subscription-router.js";
+import { donationRouter } from "./routes/donation-router.js";
 import { webhookRouter } from "./routes/webhook-router.js";
 import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
@@ -123,7 +123,7 @@ export function createApp() {
   app.use("/api/groups", groupRouter);
   app.use("/api/auth", authRouter);
   app.use("/api/users", userRouter);
-  if (STRIPE_ENABLED) app.use("/api/subscriptions", subscriptionRouter);
+  if (STRIPE_ENABLED) app.use("/api/donations", donationRouter);
 
   app.use(notFound);
   app.use(errorHandler);

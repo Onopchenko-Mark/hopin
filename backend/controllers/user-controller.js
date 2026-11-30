@@ -1,66 +1,19 @@
-import { memberSelect, prisma, userSafeSelect } from "../lib/prisma.js";
-import { stripe } from "../lib/stripe.js";
-import { isSubscribed } from "../lib/entitlements.js";
+import { prisma, userSafeSelect } from "../lib/prisma.js";
 import {
   consumeFailedAttempts,
   checkRateLimit,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
-import { disconnectUser, io } from "../lib/socket.js";
-import { SocketEvents } from "../lib/socket-events.js";
-import { announceRemoval, findGroup, removeMember } from "../lib/groups.js";
+import { disconnectUser } from "../lib/socket.js";
+import {
+  announceRemoval,
+  broadcastUserUpdate,
+  findGroup,
+  removeMember,
+} from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
 import { revokeUserTokens } from "../utils/jwt.js";
 import { logger } from "../lib/logger.js";
-
-// Sends the user's public fields (no email) to the rest of their group
-const broadcastUserUpdate = async (userId, updateType = "update") => {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { ...memberSelect, groupId: true },
-    });
-
-    if (user && user.groupId) {
-      const { groupId, ...safeUser } = user;
-      io.to(groupId).emit(SocketEvents.MEMBER_UPDATED, {
-        user: safeUser,
-        updateType,
-        timestamp: new Date().toISOString(),
-      });
-    }
-  } catch (error) {
-    logger.error({ err: error }, "Error broadcasting user update");
-  }
-};
-
-// Get subscription status of a user
-export async function getSubscriptionstatus(req, res) {
-  try {
-    const userId = req.user.id;
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { subscription: { select: { status: true } } },
-    });
-    if (!user) {
-      if (await checkRateLimit(req, res)) return;
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    await resetFailAttempts(req);
-    // Stripe's status, and whether it unlocks the paid features (always true
-    // without Stripe, where everything is free)
-    const subscribed = await isSubscribed(userId);
-    return res.status(200).json({
-      subscriptionStatus: user.subscription?.status || "inactive",
-      subscribed,
-    });
-  } catch (error) {
-    logger.error({ err: error }, "Error getting subscription status");
-    await consumeFailedAttempts(req);
-    return res.status(500).json({ error: "Failed to get subscription status" });
-  }
-}
 
 // Update the user's name and avatar. The route has already checked that the
 // user is updating their own profile and validated the name.
@@ -202,7 +155,7 @@ export async function deleteUser(req, res) {
     const userId = req.user.id;
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: { subscription: true },
+      select: { avatar: true },
     });
 
     if (!user) {
@@ -211,8 +164,8 @@ export async function deleteUser(req, res) {
     }
 
     // Leave the group first (the longest-standing member inherits it, or it
-    // is deleted if nobody is left), then delete the user; the subscription
-    // goes with it by cascade. The destination Place has no cascade.
+    // is deleted if nobody is left), then delete the user. Their donations
+    // stay on record without them. The destination Place has no cascade.
     const removal = await prisma.$transaction(async (tx) => {
       const { groupId, destinationId } = await tx.user.findUniqueOrThrow({
         where: { id: userId },
@@ -231,18 +184,6 @@ export async function deleteUser(req, res) {
     await revokeUserTokens(userId);
     disconnectUser(userId);
     await removeAvatar(user.avatar);
-
-    // Best effort: the account is already gone, so a Stripe failure must not
-    // fail the request
-    const customerId = user.subscription?.customerId;
-    if (stripe && customerId) {
-      await stripe.customers.del(customerId).catch((error) => {
-        logger.error(
-          { err: error, customerId },
-          "Failed to delete Stripe customer",
-        );
-      });
-    }
 
     await resetFailAttempts(req);
     return res.status(204).end();

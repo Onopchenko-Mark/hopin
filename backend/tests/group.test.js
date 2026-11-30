@@ -3,7 +3,7 @@ import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { removeMember } from "../lib/groups.js";
-import { MAX_GROUP_SIZE } from "../lib/entitlements.js";
+import { MAX_GROUP_SIZE } from "../lib/groups.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import {
   connectSocket,
@@ -110,12 +110,6 @@ const route = {
     },
   ],
 };
-
-// FarePayment rows block deleting their group unless the foreign key lets go
-const addFarePayment = (groupId) =>
-  prisma.$executeRaw`
-    INSERT INTO "FarePayment" (id, "groupId", "updatedAt")
-    VALUES (${randomUUID()}, ${groupId}, now())`;
 
 describe("creating and joining", () => {
   test("a new group has a long random code and the creator as owner", async () => {
@@ -231,23 +225,6 @@ describe("creating and joining", () => {
     expect(await prisma.user.count({ where: { groupId } })).toBe(
       MAX_GROUP_SIZE,
     );
-  });
-
-  test("without Stripe every group may grow to the maximum", async () => {
-    const [owner] = await users(1);
-    const groupId = await makeGroup(owner);
-    const group = await as(owner).get(`/api/groups/${groupId}`);
-    expect(group.body).toMatchObject({
-      capacity: MAX_GROUP_SIZE,
-      canUpgrade: false,
-    });
-    const status = await as(owner).get(
-      `/api/users/${owner.user.id}/subscription-status`,
-    );
-    expect(status.body).toEqual({
-      subscriptionStatus: "inactive",
-      subscribed: true,
-    });
   });
 });
 
@@ -509,7 +486,6 @@ describe("leaving", () => {
     const groupId = await makeGroup(a, b, c);
     expect((await setDestination(b)).status).toBe(200);
     expect((await becomeDriver(c, groupId)).status).toBe(200);
-    await addFarePayment(groupId);
     const member = await connect(b);
     const got = record(member);
 
@@ -524,10 +500,6 @@ describe("leaving", () => {
       });
     }
     expect(await prisma.place.count()).toBe(0);
-    // Payment history outlives the group
-    const [payment] =
-      await prisma.$queryRaw`SELECT "groupId" FROM "FarePayment"`;
-    expect(payment.groupId).toBeNull();
 
     await settle();
     expect(got.map((e) => e.event)).toEqual([E.GROUP_DELETED]);
@@ -540,7 +512,6 @@ describe("leaving", () => {
     const [a, b] = await users(2);
     const groupId = await makeGroup(a, b);
     expect((await leave(b, groupId)).status).toBe(200);
-    await addFarePayment(groupId);
     const res = await leave(a, groupId);
     expect(res.status).toBe(200);
     expect(res.body.groupDeleted).toBe(true);
@@ -603,11 +574,10 @@ describe("deleting an account", () => {
     ]);
   });
 
-  test("deletes the group when nobody else is in it, even with payments", async () => {
+  test("deletes the group when nobody else is in it", async () => {
     const [a] = await users(1);
     const groupId = await makeGroup(a);
     expect((await setDestination(a)).status).toBe(200);
-    await addFarePayment(groupId);
 
     expect((await deleteAccount(a)).status).toBe(204);
     expect(await groupRow(groupId)).toBeNull();

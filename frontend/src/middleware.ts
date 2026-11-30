@@ -87,12 +87,10 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
     // Match a path and everything below it, but not "/groupX" for "/group"
     const under = (p: string) => pathname === p || pathname.startsWith(p + "/");
     const isPublic = ["/", "/signup"].includes(pathname); // Also blocked for already signed in users
-    // The map is free for everyone; only some features need a subscription,
-    // and the backend checks those itself
     const requiresAuth = ["/home", "/group", "/account"].some(under);
 
-    // Without Stripe there is nothing to subscribe to
-    if (!STRIPE_ENABLED && under("/account/subscribe")) {
+    // Without Stripe there is no way to donate
+    if (!STRIPE_ENABLED && under("/account/donate")) {
       return NextResponse.redirect(new URL("/account", req.url));
     }
 

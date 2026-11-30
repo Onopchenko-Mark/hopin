@@ -54,8 +54,8 @@ describe("http", () => {
   test("Stripe routes are not mounted while Stripe is off", async () => {
     const { token } = await createUser();
     for (const [method, path] of [
-      ["post", "/api/subscriptions/checkout-subscription"],
-      ["post", "/api/subscriptions/create-portal-session"],
+      ["get", "/api/donations/options"],
+      ["post", "/api/donations/checkout"],
       ["post", "/api/webhooks"],
     ]) {
       const res = await request(srv.server)
@@ -71,7 +71,13 @@ describe("http", () => {
       .get("/api/auth/me")
       .set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ id: user.id, name: "Alice" });
+    expect(res.body).toEqual({
+      id: user.id,
+      email: user.email,
+      name: "Alice",
+      avatar: null,
+      isSupporter: false,
+    });
   });
 
   // The group routes are listed in group.test.js
@@ -81,7 +87,6 @@ describe("http", () => {
     ["post", "/api/auth/validate-token"],
     ["patch", "/api/users/u1"],
     ["delete", "/api/users/u1"],
-    ["get", "/api/users/u1/subscription-status"],
     ["patch", "/api/users/u1/position?field=location"],
     ["patch", "/api/users/u1/destination"],
     ["delete", "/api/users/u1/destination"],

@@ -96,24 +96,4 @@ export const userApi = {
       handleApiError(error as AxiosError);
     }
   },
-
-  // Stripe's status, and whether it unlocks the paid features (always true
-  // when Stripe is off)
-  getSubscriptionStatus: async (): Promise<{
-    subscriptionStatus: string;
-    subscribed: boolean;
-  }> => {
-    try {
-      const session = await getCachedSession();
-      if (!session?.accessToken || !session?.userId) {
-        throw new Error("Authentication required. Please sign in again.");
-      }
-      const response = await getAuthenticatedApi().then((api) =>
-        api.get(`/users/${session.userId}/subscription-status`),
-      );
-      return response.data;
-    } catch (error) {
-      return handleApiError(error as AxiosError);
-    }
-  },
 };

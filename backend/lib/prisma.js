@@ -24,13 +24,15 @@ export const prisma = globalForPrisma.prisma || createClient();
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 // What group members see of each other, in REST responses and socket
-// broadcasts alike: no email or account timestamps
+// broadcasts alike: no email or account timestamps, and of donations only
+// whether there was one
 export const memberSelect = {
   id: true,
   name: true,
   avatar: true,
   location: true,
   color: true,
+  isSupporter: true,
   destination: {
     select: {
       id: true,

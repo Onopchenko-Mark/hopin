@@ -19,7 +19,6 @@ test.each([
   ["patch", "/position?field=location", { latitude: 1, longitude: 1 }],
   ["patch", "/destination", place],
   ["delete", "/destination"],
-  ["get", "/subscription-status"],
   ["delete", ""],
 ])("%s /api/users/:other%s is 403", async (method, path, body) => {
   const a = await createUser();

@@ -14,7 +14,7 @@ export default [
     },
   },
   {
-    files: ["prisma/seed.js", "tests/**"],
+    files: ["tests/**"],
     rules: { "no-console": "off" },
   },
 ];

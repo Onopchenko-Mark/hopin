@@ -7,6 +7,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { centerOnLocation } from "@/stores/MapStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
+import SupporterCrown from "@/components/SupporterCrown";
 
 const UserInfo = ({ user }: { user: User | null }) => {
   const curUser = useUserStore((s) => s.user);
@@ -32,7 +33,10 @@ const UserInfo = ({ user }: { user: User | null }) => {
         ) : (
           <UserCircle2 className="w-8 h-8 text-gray-500" />
         )}
-        <div className="text-base text-gray-800">{displayName}</div>
+        <div className="flex items-center gap-1.5 text-base text-gray-800">
+          {displayName}
+          {user.isSupporter && <SupporterCrown />}
+        </div>
       </div>
       <LocationButton location={user.location} name={displayName} />
     </div>

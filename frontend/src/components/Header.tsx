@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
+import SupporterCrown from "./SupporterCrown";
 
 const menuItem =
   "block w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100";
@@ -73,6 +74,7 @@ export default function Header() {
             <span className="whitespace-nowrap hidden md:block">
               {user?.name}
             </span>
+            {user?.isSupporter && <SupporterCrown className="w-5 h-5 -ml-3" />}
             <span className="sr-only">Account menu</span>
           </button>
 

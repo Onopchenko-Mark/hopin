@@ -7,6 +7,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { useGroupStore } from "@/stores/GroupStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
+import SupporterCrown from "@/components/SupporterCrown";
 
 const DriverSection = ({ driver }: { driver: User | null }) => {
   const user = useUserStore((s) => s.user);
@@ -51,8 +52,9 @@ const DriverInfo = ({
         ) : (
           <UserCircle2 className="w-8 h-8 text-gray-500" />
         )}
-        <div className="text-base text-gray-800">
+        <div className="flex items-center gap-1.5 text-base text-gray-800">
           {isCurrentUser ? "You" : driver.name}
+          {driver.isSupporter && <SupporterCrown />}
         </div>
       </div>
       {/* Interaction Buttons */}

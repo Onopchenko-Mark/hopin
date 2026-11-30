@@ -7,6 +7,7 @@ import { validateName } from "@/utils/sanitize";
 import { useUserStore } from "@/stores/UserStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
+import SupporterCrown from "@/components/SupporterCrown";
 
 interface FormData {
   name: string;
@@ -353,8 +354,9 @@ function UserAccount() {
             ) : (
               /* View Mode */
               <div className="flex flex-col items-center md:items-start">
-                <h1 className="text-2xl font-bold mb-4">
+                <h1 className="flex items-center gap-2 text-2xl font-bold mb-4">
                   {user.name || "User"}
+                  {user.isSupporter && <SupporterCrown className="w-6 h-6" />}
                 </h1>
                 <div className="space-y-2 mb-6 text-center">
                   <p className="text-gray-600">

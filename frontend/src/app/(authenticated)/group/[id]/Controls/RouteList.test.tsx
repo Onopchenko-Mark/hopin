@@ -44,8 +44,6 @@ const setGroup = (members: User[]) =>
         driver: dan,
         members,
         route: null,
-        capacity: 12,
-        canUpgrade: false,
       },
     }),
   );

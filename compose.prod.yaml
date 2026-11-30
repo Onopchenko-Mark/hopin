@@ -26,16 +26,14 @@ x-backend-env: &backend-env
   STRIPE_ENABLED: ${STRIPE_ENABLED:-true}
   STRIPE_SKEY: ${STRIPE_SKEY:-}
   STRIPE_WEBHOOK_SIGNING_SECRET: ${STRIPE_WEBHOOK_SIGNING_SECRET:-}
-  STRIPE_PRICE_STANDARD: ${STRIPE_PRICE_STANDARD:-}
-  FREE_GROUP_SIZE: ${FREE_GROUP_SIZE:-4}
 
 services:
-  # Applies new migrations and stores the Stripe price (both idempotent), then
-  # exits; the backend starts only after it succeeds
+  # Applies new migrations, then exits; the backend starts only after it
+  # succeeds
   migrate:
     image: &backend-image ghcr.io/onopchenko-mark/hopin-backend:${IMAGE_TAG:-latest}
     environment: *backend-env
-    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    command: ["npx", "prisma", "migrate", "deploy"]
     restart: "no"
     depends_on:
       postgres:

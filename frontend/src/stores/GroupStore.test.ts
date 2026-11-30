@@ -23,8 +23,6 @@ describe("updateGroupMember", () => {
         driver,
         members: [driver, member("a")],
         route: null,
-        capacity: 12,
-        canUpgrade: false,
       },
     });
   });

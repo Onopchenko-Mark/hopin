@@ -21,7 +21,11 @@ model User {
   // Unique color for each user
   // This is used to differentiate users visually in the UI when in a group
   color      String
-  subscription Subscription?
+
+  // Set once the user's first donation is paid, and never cleared: a
+  // supporter gets a crown and nothing else
+  isSupporter Boolean    @default(false)
+  donations   Donation[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
@@ -35,12 +39,6 @@ model User {
 
   // One-to-one: User is a driver of a group
   drivenGroup Group? @relation("GroupDriver")
-
-  // Many-to-many: User participates in multiple fare payments
-  userFarePayments UserFarePayment[]
-
-  // One-to-one: User has one Connect account
-  connectAccount ConnectAccount?
 }
 
 model Place {
@@ -49,35 +47,6 @@ model Place {
   address      String
   location     Json
   destinationOf User?
-}
-
-model Plan {
-  id     String @id @default(uuid())
-  name   String @unique
-  planId String @unique
-
-  // One-to-many
-  subscriptions Subscription[]
-}
-
-model Subscription {
-  id String @id @default(uuid())
-
-  // One-to-one: Only one subscription per user
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String? @unique
-
-  customerId     String? @unique
-  subscriptionId String? @unique
-
-  plan   Plan?   @relation(fields: [planId], references: [id])
-  planId String?
-
-  status    String?
-  startDate DateTime?
-  endDate   DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
 }
 
 model Group {
@@ -97,88 +66,19 @@ model Group {
 
   // One-to-many: Group has many members
   members User[] @relation("GroupMembers")
-
-  // One-to-many: A group has multiple fares listed
-  fares Fare[]
-
-  // One-to-many: A group has multiple payments made
-  farePayments FarePayment[]
 }
 
-// Fares listed for a ride
-model Fare {
-  id String @id @default(uuid())
+// A one-time donation through Stripe Checkout, recorded once Stripe reports
+// it paid. The row outlives the donor's account, as a record of the payment.
+model Donation {
+  id              String   @id @default(uuid())
+  stripeSessionId String   @unique
+  // In the currency's smallest unit (cents)
+  amount          Int
+  currency        String
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId          String?
+  createdAt       DateTime @default(now())
 
-  // One-to-many: A group has multiple fares listed
-  group   Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  groupId String
-
-  category String
-  amount   Decimal
-  details  String?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-// History of fare payments 
-model FarePayment {
-  id String @id @default(uuid())
-
-  // One-to-many: A group has multiple payments made
-  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
-  groupId String?
-
-  status          String?
-
-  paymentIntentId String?
-
-  transferId     String?
-  transferAmount Decimal?
-  
-  transferStatus String?
-
-  // Many-to-many: Multiple users can participate in one fare payment
-  userFarePayments UserFarePayment[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-// Junction table many-to-many relationship
-// between User and FarePayment
-model UserFarePayment {
-  id String @id @default(uuid())
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
-
-  farePayment   FarePayment @relation(fields: [farePaymentId], references: [id], onDelete: Cascade)
-  farePaymentId String
-
-  // User-specific payment details
-  amountOwed    Decimal?
-  amountPaid    Decimal?
-  paymentStatus String? // pending, paid, failed
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([userId, farePaymentId])
-}
-
-model ConnectAccount {
-  id String @id @default(uuid())
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String @unique
-
-  // Account ID on Stripe Connect
-  accountId        String?  @unique
-  payoutEnabled    Boolean? @default(false)
-  detailsSubmitted Boolean? @default(false)
-  chargesEnabled   Boolean? @default(false)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  @@index([userId])
 }

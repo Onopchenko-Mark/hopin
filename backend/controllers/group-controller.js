@@ -3,16 +3,14 @@ import { io, setGroupRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { prisma } from "../lib/prisma.js";
 import {
+  MAX_GROUP_SIZE,
+  MAX_ROUTE_COORDINATES,
   announceRemoval,
   findGroup,
   lockGroup,
   newGroupCode,
   removeMember,
 } from "../lib/groups.js";
-import {
-  MAX_ROUTE_COORDINATES,
-  assertRoomToJoin,
-} from "../lib/entitlements.js";
 import { checkRateLimit } from "../middleware/rate-limit.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
@@ -58,11 +56,13 @@ export const joinGroup = async (req, res) => {
     const groupId = await prisma.$transaction(async (tx) => {
       // People type codes in any case. Locks the row like lockGroup.
       const [group] = await tx.$queryRaw`
-        SELECT id, "ownerId" FROM "Group" WHERE upper(id) = upper(${req.params.id})
+        SELECT id FROM "Group" WHERE upper(id) = upper(${req.params.id})
         FOR UPDATE`;
       if (!group) throw new HttpError(404, "Group not found");
       const members = await tx.user.count({ where: { groupId: group.id } });
-      await assertRoomToJoin(group.ownerId, members, tx);
+      if (members >= MAX_GROUP_SIZE) {
+        throw new HttpError(409, "This group is full");
+      }
       await enterGroup(tx, userId, group.id);
       return group.id;
     });

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
-import { MAX_ROUTE_COORDINATES } from "../lib/entitlements.js";
+import { MAX_ROUTE_COORDINATES } from "../lib/groups.js";
 import { createUser, encodePolyline6, startServer } from "./helpers.js";
 
 let srv;

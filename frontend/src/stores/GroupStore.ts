@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { Group, GroupLimits, LeaveChoice, User } from "@/types/user";
+import { Group, LeaveChoice, User } from "@/types/user";
 import { groupApi } from "@/lib/apis/groupAPI";
 import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
@@ -7,7 +7,6 @@ import { Route } from "@/types/route";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
-import { ApiError } from "@/utils/apiUtils";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
@@ -84,12 +83,7 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       return joinedGroup.id;
     } catch (error: unknown) {
       console.error("Failed to join group:", error);
-      // A free group that is full: the message explains the upgrade, so
-      // leave it up long enough to read
-      toast.error(errorMessage(error, "Failed to join group."), {
-        duration:
-          error instanceof ApiError && error.status === 402 ? 8000 : undefined,
-      });
+      toast.error(errorMessage(error, "Failed to join group."));
     }
   },
 
@@ -213,10 +207,9 @@ export const removeGroupMember = (userId: string) => {
   });
 };
 
-// The new owner's subscription decides the group's limits
-export const setGroupOwner = (owner: User, limits: GroupLimits) => {
+export const setGroupOwner = (owner: User) => {
   useGroupStore.setState((state) =>
-    state.group ? { group: { ...state.group, owner, ...limits } } : state,
+    state.group ? { group: { ...state.group, owner } } : state,
   );
 };
 

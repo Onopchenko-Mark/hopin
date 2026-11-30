@@ -10,7 +10,7 @@ import {
 } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
-import { GroupLimits, User } from "@/types/user";
+import { User } from "@/types/user";
 import { SocketEvents } from "@/lib/socketEvents";
 
 export const initSocketHandlers = (socket: Socket) => {
@@ -44,12 +44,8 @@ export const initSocketHandlers = (socket: Socket) => {
 
   socket.on(
     SocketEvents.OWNER_CHANGED,
-    ({
-      owner,
-      message,
-      ...limits
-    }: { owner: User; message: string } & GroupLimits) => {
-      setGroupOwner(owner, limits);
+    ({ owner, message }: { owner: User; message: string }) => {
+      setGroupOwner(owner);
       toast(message);
     },
   );
