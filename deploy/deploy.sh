@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Runs on the server: deploys the HopIn images tagged IMAGE_TAG (a commit SHA
+# from the Release workflow, or "latest"). The workflow copies this script and
+# the compose files to /srv/hopin and runs it over SSH; it also works by hand
+# for a rollback:
+#
+#   /srv/hopin/deploy/deploy.sh <commit-sha>
+#
+# Starts or updates the shared proxy, records the tag in .env.prod (so a later
+# manual `docker compose ... up -d` runs the same version), pulls, recreates
+# what changed, and fails unless every service ends up healthy.
+set -euo pipefail
+
+tag=${1:?usage: deploy.sh IMAGE_TAG}
+[[ $tag =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Invalid image tag: $tag" >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+for f in .env.prod deploy/proxy/.env; do
+  [[ -f $f ]] || { echo "$PWD/$f is missing; see 'Deploy to production' in README.md" >&2; exit 1; }
+done
+
+docker compose -f deploy/proxy/compose.yaml up -d --wait
+
+compose() { docker compose -f compose.prod.yaml --env-file .env.prod "$@"; }
+# Not the default table: the cache's command line holds the Redis password
+status() { compose ps -a --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'; }
+# The tag is recorded only once its images are here: a failed pull leaves
+# .env.prod naming the version that is still running
+IMAGE_TAG=$tag compose pull --quiet
+if grep -q '^IMAGE_TAG=' .env.prod; then
+  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env.prod
+else
+  echo "IMAGE_TAG=$tag" >>.env.prod
+fi
+# --wait also fails when the one-shot migrate service fails
+if ! compose up -d --remove-orphans --wait --wait-timeout 300; then
+  status
+  # Logs of each service that is neither healthy nor a finished one-shot
+  mapfile -t failed < <(compose ps -a --format '{{.Service}}:{{.State}}:{{.Health}}:{{.ExitCode}}' |
+    awk -F: '!($3 == "healthy" || ($2 == "exited" && $4 == 0)) { print $1 }')
+  [[ ${#failed[@]} -eq 0 ]] || compose logs --no-color --tail 50 "${failed[@]}"
+  exit 1
+fi
+status
+
+# Images that no container uses: older HopIn versions (they stay on GHCR for
+# rollbacks) and untagged leftovers such as a replaced postgres:17
+docker image prune -af --filter "label=org.opencontainers.image.source=https://github.com/Onopchenko-Mark/hopin" >/dev/null
+docker image prune -f >/dev/null
+echo "Deployed $tag"

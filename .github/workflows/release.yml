@@ -1,0 +1,166 @@
+# Builds both production images, pushes them to GHCR tagged with the commit
+# SHA and "latest", then deploys that SHA to the production server over SSH.
+# Run it from the Actions tab, or push a v* tag. See "Deploy to production" in
+# README.md for the repository variables and the production environment's
+# secrets it needs.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy to the production server after building
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io/onopchenko-mark
+  SOURCE: https://github.com/Onopchenko-Mark/hopin
+
+jobs:
+  # Fails in seconds, before CI runs, when the frontend build variables are
+  # missing or malformed
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the frontend build variables
+        env:
+          NEXT_PUBLIC_SERVER_URI: ${{ vars.NEXT_PUBLIC_SERVER_URI }}
+          NEXT_PUBLIC_MAPBOX_TOKEN: ${{ vars.NEXT_PUBLIC_MAPBOX_TOKEN }}
+          NEXT_PUBLIC_STRIPE_ENABLED: ${{ vars.NEXT_PUBLIC_STRIPE_ENABLED }}
+        run: |
+          ok=true
+          for v in NEXT_PUBLIC_SERVER_URI NEXT_PUBLIC_MAPBOX_TOKEN NEXT_PUBLIC_STRIPE_ENABLED; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Repository variable $v is not set (Settings > Secrets and variables > Actions > Variables)"
+              ok=false
+            fi
+          done
+          if [[ -n $NEXT_PUBLIC_SERVER_URI && ! $NEXT_PUBLIC_SERVER_URI =~ ^https://[^/]+$ ]]; then
+            echo "::error::NEXT_PUBLIC_SERVER_URI must be the API's origin, https://<api-host> without a path or trailing slash"
+            ok=false
+          fi
+          if [[ -n $NEXT_PUBLIC_STRIPE_ENABLED && ! $NEXT_PUBLIC_STRIPE_ENABLED =~ ^(true|false)$ ]]; then
+            echo "::error::NEXT_PUBLIC_STRIPE_ENABLED must be true or false"
+            ok=false
+          fi
+          [ "$ok" = true ]
+
+  # The full CI run for this commit: nothing is published unless it passes
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/hopin-backend:${{ github.sha }}
+            ${{ env.REGISTRY }}/hopin-backend:latest
+          # The source label links the package to this repository; deploy.sh
+          # also uses it to find old HopIn images to prune
+          labels: |
+            org.opencontainers.image.source=${{ env.SOURCE }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/hopin-frontend:${{ github.sha }}
+            ${{ env.REGISTRY }}/hopin-frontend:latest
+          labels: |
+            org.opencontainers.image.source=${{ env.SOURCE }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Public by design: Next.js compiles them into the browser bundle
+          build-args: |
+            NEXT_PUBLIC_SERVER_URI=${{ vars.NEXT_PUBLIC_SERVER_URI }}
+            NEXT_PUBLIC_MAPBOX_TOKEN=${{ vars.NEXT_PUBLIC_MAPBOX_TOKEN }}
+            NEXT_PUBLIC_STRIPE_ENABLED=${{ vars.NEXT_PUBLIC_STRIPE_ENABLED }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' || inputs.deploy
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    # One deploy at a time; a running deploy is never cancelled
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The secrets reach this step only, not the actions
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Secret $v is not set in the production environment"
+              exit 1
+            fi
+          done
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >~/.ssh/known_hosts
+          # The host key must match DEPLOY_KNOWN_HOSTS; it is never trusted
+          # on first use
+          cat >~/.ssh/config <<EOF
+          Host server
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ConnectTimeout 20
+            ServerAliveInterval 30
+          EOF
+      # From the same commit as the images, so they always match
+      - name: Copy the compose files and the deploy script
+        run: |
+          ssh server mkdir -p /srv/hopin/deploy/proxy
+          scp compose.prod.yaml server:/srv/hopin/
+          scp deploy/deploy.sh server:/srv/hopin/deploy/
+          scp deploy/proxy/compose.yaml server:/srv/hopin/deploy/proxy/
+      - name: Deploy ${{ github.sha }}
+        run: |
+          # The SHA is meant to expand here, on the runner
+          # shellcheck disable=SC2029
+          ssh server bash /srv/hopin/deploy/deploy.sh "$GITHUB_SHA"

@@ -58,7 +58,7 @@ npm test                # or npm run test:watch
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. The Release workflow (see "Deploy to production") runs this same workflow before it publishes anything. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
 
 The commits listed in `.git-blame-ignore-revs` only reformat code. To have `git blame` skip them:
 
@@ -85,63 +85,83 @@ A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as 
 
 ## Deploy to production
 
-Production is two Compose projects on one server, with nothing built there:
+Production is one server running two Compose projects. Nothing is built there: GitHub Actions builds the images and the server pulls them.
 
-- `deploy/proxy/compose.yaml`: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443, which routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion), which obtains and renews Let's Encrypt certificates. It creates the Docker network `proxy`. It belongs to no app, so other projects on the same server can sit behind it under their own host names.
-- `compose.prod.yaml`: HopIn itself. The frontend and backend images come from GHCR (`ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend`, version `IMAGE_TAG`), with Postgres 17 and Redis (password protected) in named volumes, and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` lists and explains each one.
+- `deploy/proxy/compose.yaml`: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443, which routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion), which obtains and renews Let's Encrypt certificates. It creates the Docker network `proxy` and belongs to no app, so other projects on the server can sit behind it under their own host names.
+- `compose.prod.yaml`: HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
 
-### Images
+Both images are multi-stage builds that run as the unprivileged `node` user, with a Docker healthcheck. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments and a frontend image works only for the API host it was built with. Server secrets never go into an image; the containers get them at runtime.
 
-Both production images are multi-stage builds that run as the unprivileged `node` user with `NODE_ENV=production`, and both have a Docker healthcheck. The backend image holds only production dependencies and the generated Prisma client; the frontend image holds Next.js's standalone server. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments, and a frontend image works only for the API host it was built with:
+### How a release works
 
-```bash
-docker build -t ghcr.io/onopchenko-mark/hopin-backend:v1 backend
-docker build -t ghcr.io/onopchenko-mark/hopin-frontend:v1 \
-  --build-arg NEXT_PUBLIC_SERVER_URI=https://api.hopin.example.com \
-  --build-arg NEXT_PUBLIC_MAPBOX_TOKEN=pk... \
-  --build-arg NEXT_PUBLIC_STRIPE_ENABLED=true \
-  frontend
-docker push ghcr.io/onopchenko-mark/hopin-backend:v1
-docker push ghcr.io/onopchenko-mark/hopin-frontend:v1
-```
+`.github/workflows/release.yml` runs when started from the Actions tab or when a `v*` tag is pushed:
 
-Build for the server's architecture (add `--platform linux/amd64` on an Apple silicon machine for an x86 server). Server secrets (`JWT_SECRET`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_SECRET`, the Stripe keys) never go into an image; the containers get them at runtime.
+1. It checks the frontend build variables, then runs the whole CI workflow on the commit; nothing is published unless both pass.
+2. It builds both images for `linux/amd64` and pushes them to GHCR tagged with the commit SHA and `latest`.
+3. Unless "deploy" was unticked, it connects to the server over SSH as `deploy` (the host key is pinned), copies `compose.prod.yaml`, `deploy/proxy/compose.yaml` and `deploy/deploy.sh` from the same commit to `/srv/hopin`, and runs `deploy/deploy.sh <sha>` there. That script starts or updates the proxy, pulls, writes the SHA into `IMAGE_TAG` in `.env.prod`, runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
 
-### First deploy
+Only one deploy runs at a time, and a running deploy is never cancelled.
 
-1. Create the server with Docker installed (2 GB of RAM for HopIn alone), open ports 80 and 443, and point DNS A records for the app host and the API host (for example `hopin.example.com` and `api.hopin.example.com`) at it. Docker keeps container logs forever by default; to rotate them, put `{"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}` in `/etc/docker/daemon.json` and restart Docker.
-2. Copy `compose.prod.yaml`, `.env.prod.example` and `deploy/proxy/compose.yaml` to the server (or clone the repository). If the GHCR packages are private, run `docker login ghcr.io` with a token that has the `read:packages` scope.
-3. Start the proxy, once per server:
+### One-time setup
+
+1. **Server.** In Lightsail, create an Ubuntu 24.04 instance (x86, 2 GB of RAM or more), attach a static IP, and in its Networking tab add a rule for HTTPS (443) next to SSH and HTTP. Create DNS A records for the app host and the API host (for example `hopin.example.com` and `api.hopin.example.com`) pointing at the static IP, DNS only (not proxied through a CDN), so Let's Encrypt and WebSockets reach nginx-proxy directly.
+2. **Deploy key.** On your machine, create the key pair GitHub Actions will log in with:
 
    ```bash
+   ssh-keygen -t ed25519 -N '' -C hopin-deploy -f hopin-deploy
+   ```
+
+3. **Bootstrap.** Copy the script and the public key to the server and run it as `ubuntu` (with Lightsail's default key, add `-i LightsailDefaultKey-ca-central-1.pem`):
+
+   ```bash
+   scp deploy/bootstrap.sh hopin-deploy.pub ubuntu@<static-ip>:
+   ssh ubuntu@<static-ip> 'sudo bash bootstrap.sh "$(cat hopin-deploy.pub)"'
+   ```
+
+   It installs updates and unattended security upgrades, Docker Engine and the compose plugin from Docker's apt repository, rotates container logs (merged into `/etc/docker/daemon.json`), adds a 2 GB swapfile if there is no swap, creates the `deploy` user (in the `docker` group, logging in only with that key, without forwarding or a terminal), creates `/srv/hopin` and `/srv/hopin/backups`, installs the nightly backup, and turns off SSH password logins (key logins, including yours as `ubuntu`, keep working). It is safe to run again. It ends by printing the `known_hosts` line for the next step and the commands below.
+
+4. **Server settings.** As `deploy` (`sudo -iu deploy`), create `.env.prod` with fresh secrets, then fill in `APP_HOST`, `API_HOST` and the optional settings, and set the Let's Encrypt contact for the proxy:
+
+   ```bash
+   cd /srv/hopin
+   curl -fsSL https://raw.githubusercontent.com/Onopchenko-Mark/hopin/main/.env.prod.example -o .env.prod
+   chmod 600 .env.prod
+   for v in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET NEXTAUTH_SECRET; do
+     sed -i "s/^$v=$/$v=$(openssl rand -hex 32)/" .env.prod
+   done
+   nano .env.prod
    echo LETSENCRYPT_EMAIL=you@example.com > deploy/proxy/.env
-   docker compose -f deploy/proxy/compose.yaml up -d
    ```
 
-4. Configure and start HopIn:
+   The loop fills only empty values, so running it again never replaces a secret (changing `POSTGRES_PASSWORD` after the first start would lock the backend out of the existing database). Until Stripe is set up, set `STRIPE_ENABLED=false`: with it on, the backend refuses to start without the Stripe keys.
 
-   ```bash
-   cp .env.prod.example .env.prod   # fill in every value; see the comments
-   docker compose -f compose.prod.yaml --env-file .env.prod up -d
-   ```
+5. **GitHub.** In the repository settings:
+   - Under Secrets and variables > Actions > Variables, add the frontend build arguments: `NEXT_PUBLIC_SERVER_URI` (`https://<api-host>`, without a trailing slash), `NEXT_PUBLIC_MAPBOX_TOKEN` (best restricted to `https://<app-host>` in the Mapbox account) and `NEXT_PUBLIC_STRIPE_ENABLED` (`true` or `false`, the same as `STRIPE_ENABLED` in `.env.prod`). The release stops within seconds if one is missing or malformed.
+   - Under Environments, create `production` (optionally limited to the `main` branch and `v*` tags) with the secrets `DEPLOY_HOST` (the static IP), `DEPLOY_USER` (`deploy`), `DEPLOY_SSH_KEY` (the whole private key file `hopin-deploy`) and `DEPLOY_KNOWN_HOSTS` (the line the bootstrap printed, starting with the static IP). Then delete the private key from your machine; a new pair can always be added with the bootstrap.
+6. **First release.** Under Actions > Release > Run workflow, untick "deploy" and run it on `main`. That creates both GHCR packages, as private ones. Make each public (the package's settings > Change visibility); the images hold no secrets, since `NEXT_PUBLIC_*` values reach every browser anyway. To keep them private instead, log in once on the server as `deploy` with `docker login ghcr.io -u <github-user>` and a personal access token with the `read:packages` scope.
+7. **First deploy.** Run the workflow again with "deploy" ticked. Certificates are issued within a minute or two. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs; with Stripe, follow "Stripe donations (optional)" above (the webhook endpoint is `https://<api-host>/api/webhooks`).
 
-   Certificates are issued within a minute or two of the containers starting.
+### Deploying and rolling back
 
-5. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs. With Stripe on (the default in `.env.prod.example`), follow "Stripe donations (optional)" above; the webhook endpoint is `https://<api-host>/api/webhooks`.
+To deploy, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
 
-To deploy a new version, set `IMAGE_TAG` in `.env.prod` and run `docker compose -f compose.prod.yaml --env-file .env.prod pull`, then the same `up -d`; pending migrations run before the new backend starts.
+A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which copies that commit's compose files and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the compose files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone.
 
-Another app can share the proxy: join the external `proxy` network and set `VIRTUAL_HOST`, `VIRTUAL_PORT` and `LETSENCRYPT_HOST` on its public containers. Service names are visible to every project on that network, so the HopIn frontend reaches its backend through the alias `hopin-backend` instead of the name `backend`, and other apps should likewise not rely on generic names there.
+`IMAGE_TAG` in `.env.prod` always names the deployed version, so `docker compose -f compose.prod.yaml --env-file .env.prod <command>` in `/srv/hopin` works by hand too.
 
 ### Backups
 
-A nightly database dump from cron (`crontab -e`; `%` must be escaped there), keeping two weeks, with the stack in `/srv/hopin` and an existing `/srv/hopin/backups` directory:
+The bootstrap installs `/etc/cron.d/hopin-backup`, which dumps the database every night at 03:00 (server time, UTC on Lightsail) into `/srv/hopin/backups` and keeps two weeks. To restore one, as `deploy` in `/srv/hopin`:
 
-```cron
-0 3 * * * cd /srv/hopin && docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_dump -U hopin -Fc hopin > backups/hopin-$(date +\%F).dump && find backups -name '*.dump' -mtime +14 -delete
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U hopin -d hopin --clean --if-exists < backups/hopin-<date>.dump
 ```
 
-Restore one with `docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U hopin -d hopin --clean --if-exists < backups/hopin-<date>.dump`. Avatars live in the `hopin-prod_uploads` volume; `docker run --rm -v hopin-prod_uploads:/uploads:ro -v "$PWD/backups":/backups alpine tar czf /backups/uploads.tgz -C /uploads .` archives them. Copy backups off the server as well.
+Avatars live in the `hopin-prod_uploads` volume; `docker run --rm -v hopin-prod_uploads:/uploads:ro -v "$PWD/backups":/backups alpine tar czf /backups/uploads.tgz -C /uploads .` archives them. Copy backups off the server as well, or turn on Lightsail's automatic snapshots.
+
+### Sharing the proxy
+
+Another app can sit behind the same proxy: join the external `proxy` network and set `VIRTUAL_HOST`, `VIRTUAL_PORT` and `LETSENCRYPT_HOST` on its public containers. Service names are visible to every project on that network, so the HopIn frontend reaches its backend through the alias `hopin-backend` instead of the name `backend`, and other apps should likewise not rely on generic names there.
 
 ## Tech Stack
 
@@ -151,7 +171,7 @@ Restore one with `docker compose -f compose.prod.yaml --env-file .env.prod exec 
 - Authentication: Google OAuth
 - Donations: Stripe
 - Real-Time Interaction: WebSockets
-- Deployment: AWS EC2
+- Deployment: Docker Compose on AWS Lightsail, released by GitHub Actions through GHCR
 
 ## Additional Requirement
 
