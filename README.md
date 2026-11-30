@@ -1,7 +1,7 @@
 # HopIn
 
 Youtube link: https://youtu.be/3_uhRK9SMtQ
-By. Jane Low (jane.low@mail.utoronto.ca; lowjane), Mark Onopchenko (mark.onopchenko@mail.utoronto.ca; onopchen), Julia Park (ya.park@mail.utoronto.ca; parkyeah)
+By Jane Low, Mark Onopchenko, and Julia Park
 
 ## Project Description
 
@@ -11,6 +11,26 @@ Commuting across Toronto and the Greater Toronto Area (GTA) can be time-consumin
 ## Demo
 
 The app was deployed at hop-in.dev for the course term and is no longer hosted. The [demo video](https://youtu.be/3_uhRK9SMtQ) walks through the full application.
+
+## Run locally
+
+You need Docker with Compose 2.24 or later and a free [Mapbox access token](https://account.mapbox.com/access-tokens/).
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+# edit frontend/.env and set NEXT_PUBLIC_MAPBOX_TOKEN
+docker compose up --build
+```
+
+Open http://localhost:3000 and sign up with an email and password. Every other setting has a working local default, and each variable is described in the two `.env.example` files. Google sign-in (`GOOGLE_CLIENT_ID`) and Stripe (`STRIPE_ENABLED`) are optional and off by default.
+
+- Busy ports: set `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT` or `REDIS_PORT` (defaults 3000, 8080, 5432, 6379), for example `FRONTEND_PORT=13000 BACKEND_PORT=18080 docker compose up --build`. Compose derives the URLs the apps need from these, so the `.env` files stay as they are.
+- Hot reload: `docker compose up --build --watch` syncs edits in `backend/` and `frontend/` into the running containers.
+- Reset: `docker compose down -v` stops everything and deletes the database volume. Do this too if Postgres refuses to start because an older volume was created by a different major version.
+- Without Docker for the apps: start only the databases with `docker compose up -d postgres cache`, then run `npm ci` and `npm run dev` in `backend/` and `frontend/` (the backend also needs `npx prisma migrate deploy` once). npm 11 skips dependency install scripts, so after `npm ci` in `backend/` run `npm rebuild bcrypt @prisma/engines prisma @prisma/client`.
+
+`compose.prod.yaml` is the course deployment's overlay (nginx-proxy with Let's Encrypt), used as `docker compose -f compose.yaml -f compose.prod.yaml up -d`.
 
 ## Running the Tests
 

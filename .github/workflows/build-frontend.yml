@@ -27,12 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v2
 
-      - name: Create .env file for frontend
-        run: |
-          echo "${{ secrets.FRONTEND_ENV }}" > .env
-
+      # .env is not part of the build context; NEXT_PUBLIC_ values are inlined
+      # at build time, so pass them as build args
       - name: Build image
-        run: docker build . --file Dockerfile --tag $IMAGE_NAME
+        env:
+          FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
+        run: |
+          docker build . --file Dockerfile --tag $IMAGE_NAME \
+            $(printf '%s\n' "$FRONTEND_ENV" | grep '^NEXT_PUBLIC_' | sed 's/^/--build-arg /')
 
       - name: Log into GitHub Container Registry
         # TODO: Create a Personal Access Tokens (PAT) with `read:packages` and `write:packages` scopes and save it as an Actions secret `CR_PAT`

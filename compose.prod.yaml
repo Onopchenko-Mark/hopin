@@ -1,0 +1,108 @@
+# Production overlay from the course deployment (nginx-proxy with Let's
+# Encrypt in front of hop-in.dev). It extends compose.yaml:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d
+# Set LETSENCRYPT_EMAIL, POSTGRES_PASSWORD and NEXT_PUBLIC_MAPBOX_TOKEN (a
+# build arg) in the shell, and fill backend/.env and frontend/.env with
+# production values, including the Stripe keys (Stripe is on here).
+
+services:
+  nginx-proxy:
+    image: jwilder/nginx-proxy
+    container_name: nginx-proxy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/tmp/docker.sock:ro
+      - ./certs:/etc/nginx/certs:ro
+      - ./vhost:/etc/nginx/vhost.d
+      - ./html:/usr/share/nginx/html
+      - ./dhparam:/etc/nginx/dhparam
+    labels:
+      - com.github.nginx-proxy.nginx=true
+
+  nginx-proxy-acme:
+    image: nginxproxy/acme-companion
+    container_name: nginx-proxy-acme
+    depends_on:
+      - nginx-proxy
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./certs:/etc/nginx/certs
+      - ./vhost:/etc/nginx/vhost.d
+      - ./html:/usr/share/nginx/html
+      - ./acme:/etc/acme.sh
+    environment:
+      - DEFAULT_EMAIL=${LETSENCRYPT_EMAIL:-}
+
+  frontend:
+    image: ghcr.io/utsc-cscc09-programming-on-the-web/frontend-hopin:latest
+    container_name: frontend
+    build: !override
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SERVER_URI: https://api.hop-in.dev
+        NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+        NEXT_PUBLIC_STRIPE_ENABLED: "true"
+    restart: always
+    ports: !reset []
+    expose:
+      - "3000"
+    environment:
+      - NEXT_PUBLIC_SERVER_URI=https://api.hop-in.dev
+      - NEXTAUTH_URL=https://hop-in.dev
+      - VIRTUAL_HOST=hop-in.dev
+      - LETSENCRYPT_HOST=hop-in.dev
+      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-}
+
+  backend:
+    image: ghcr.io/utsc-cscc09-programming-on-the-web/backend-hopin:latest
+    container_name: backend
+    build: !override
+      context: ./backend
+      dockerfile: Dockerfile
+    command: !reset null
+    restart: always
+    ports: !reset []
+    expose:
+      - "8080"
+    environment:
+      - NODE_ENV=production
+      - STRIPE_ENABLED=true
+      - CLIENT_URI=https://hop-in.dev
+      - VIRTUAL_HOST=api.hop-in.dev
+      - LETSENCRYPT_HOST=api.hop-in.dev
+      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-}
+
+  postgres:
+    container_name: postgres
+    restart: always
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+
+  cache:
+    restart: always
+    ports: !reset []
+
+  # stripe-cli:
+  #   image: stripe/stripe-cli
+  #   container_name: stripe-cli
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - backend
+  #   env_file:
+  #     - ./backend/.env
+  #   environment:
+  #     - STRIPE_DEVICE_NAME=hopin-docker
+  #   command: >
+  #     sh -c "
+  #       stripe login --api-key $STRIPE_SKEY &&
+  #       stripe listen --forward-to backend:8080/api/webhooks"
+
+networks:
+  default:
+    name: hopin-net

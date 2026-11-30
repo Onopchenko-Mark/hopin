@@ -6,9 +6,11 @@ import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
+import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
+  const googleEnabled = useGoogleSignIn();
 
   const handleCredentialSignIn = async (formData: FormData) => {
     const rawEmail = formData.get("email") as string;
@@ -98,13 +100,15 @@ export default function SignIn() {
                 Sign In
               </button>
             </form>
-            <button
-              className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
-              onClick={handleGoogleSignIn}
-            >
-              <img className="w-1/9" src="google.png" alt="Google Logo" />
-              <span>Sign in with Google</span>
-            </button>
+            {googleEnabled && (
+              <button
+                className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
+                onClick={handleGoogleSignIn}
+              >
+                <img className="w-1/9" src="google.png" alt="Google Logo" />
+                <span>Sign in with Google</span>
+              </button>
+            )}
             <div className="flex justify-center items-center gap-4 mt-4">
               <p>New member?</p>
               <Link href="/signup" className="font-bold hover:underline">

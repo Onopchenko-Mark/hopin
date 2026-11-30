@@ -10,12 +10,14 @@ import {
   validatePassword,
 } from "@/utils/sanitize";
 import { STRIPE_ENABLED } from "@/lib/flags";
+import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 
 // New users go straight to the app unless there is a subscription to pick
 const afterSignUp = STRIPE_ENABLED ? "/account/subscribe" : "/home";
 
 export default function SignUp() {
   const [errorMessage, setErrorMessage] = useState("");
+  const googleEnabled = useGoogleSignIn();
 
   const handleSignUp = async (formData: FormData) => {
     const rawName = formData.get("name") as string;
@@ -114,18 +116,20 @@ export default function SignUp() {
               Sign Up
             </button>
           </form>
-          <button
-            className="border border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
-            onClick={() => {
-              signIn("google", {
-                redirect: true,
-                callbackUrl: afterSignUp,
-              });
-            }}
-          >
-            <img className="w-1/9" src="google.png" alt="Google Logo" />
-            <span>Sign up with Google</span>
-          </button>
+          {googleEnabled && (
+            <button
+              className="border border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
+              onClick={() => {
+                signIn("google", {
+                  redirect: true,
+                  callbackUrl: afterSignUp,
+                });
+              }}
+            >
+              <img className="w-1/9" src="google.png" alt="Google Logo" />
+              <span>Sign up with Google</span>
+            </button>
+          )}
           <div className="flex justify-center items-center gap-4 mt-4">
             <p>Already a member?</p>
             <Link href="/" className="font-bold hover:underline">

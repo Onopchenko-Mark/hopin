@@ -1,5 +1,4 @@
-import dotenv from "dotenv";
-dotenv.config({ path: "./.env.local" });
+import "dotenv/config";
 
 import { prisma } from "../lib/prisma.js";
 

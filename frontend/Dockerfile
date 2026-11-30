@@ -5,14 +5,14 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-COPY .env .env
 
-# NEXT_PUBLIC_ values are inlined at build time. Pass
-# --build-arg NEXT_PUBLIC_STRIPE_ENABLED=true to turn Stripe on; when the arg
-# is not given, the value from .env (or the default, off) is used.
+# Next.js inlines NEXT_PUBLIC_ values into the bundle at build time, so they
+# are build args. Server-side secrets (NEXTAUTH_SECRET, GOOGLE_CLIENT_SECRET,
+# ...) are read at runtime and must be passed to the container, not the build.
+ARG NEXT_PUBLIC_SERVER_URI
+ARG NEXT_PUBLIC_MAPBOX_TOKEN
 ARG NEXT_PUBLIC_STRIPE_ENABLED
 
-# Build the Next.js app.
 RUN npm run build
 ENV PORT=3000
 EXPOSE 3000

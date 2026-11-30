@@ -1,89 +1,105 @@
+# Local development stack. See "Run locally" in README.md:
+#   cp backend/.env.example backend/.env
+#   cp frontend/.env.example frontend/.env   # then set NEXT_PUBLIC_MAPBOX_TOKEN
+#   docker compose up --build
+#
+# Host ports can be changed with FRONTEND_PORT, BACKEND_PORT, POSTGRES_PORT and
+# REDIS_PORT (defaults 3000, 8080, 5432, 6379). Compose sets the container
+# addresses and the localhost URLs below, so the .env files need no edits when
+# a port changes.
 
 services:
-  nginx-proxy:
-    image: jwilder/nginx-proxy
-    container_name: nginx-proxy
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - /var/run/docker.sock:/tmp/docker.sock:ro
-      - ./certs:/etc/nginx/certs:ro
-      - ./vhost:/etc/nginx/vhost.d
-      - ./html:/usr/share/nginx/html
-      - ./dhparam:/etc/nginx/dhparam
-    labels:
-      - com.github.nginx-proxy.nginx=true
-
-  nginx-proxy-acme:
-    image: nginxproxy/acme-companion
-    container_name: nginx-proxy-acme
-    depends_on:
-      - nginx-proxy
-    restart: always
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./certs:/etc/nginx/certs
-      - ./vhost:/etc/nginx/vhost.d
-      - ./html:/usr/share/nginx/html
-      - ./acme:/etc/acme.sh
-    environment:
-      - DEFAULT_EMAIL=jane.low@mail.utoronto.ca
-
   frontend:
-    image: ghcr.io/utsc-cscc09-programming-on-the-web/frontend-hopin:latest
-    container_name: frontend
-    restart: always
-    expose:
-      - "3000"
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    env_file: ./frontend/.env
     environment:
-      - VIRTUAL_HOST=hop-in.dev
-      - LETSENCRYPT_HOST=hop-in.dev
-      - LETSENCRYPT_EMAIL=jane.low@mail.utoronto.ca
+      NEXT_PUBLIC_SERVER_URI: http://localhost:${BACKEND_PORT:-8080}
+      SERVER_INTERNAL_URI: http://backend:8080
+      NEXTAUTH_URL: http://localhost:${FRONTEND_PORT:-3000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/auth/providers"]
+      interval: 5s
+      timeout: 30s
+      retries: 30
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend
+          target: /app
+          ignore:
+            - node_modules/
+            - .next/
+        - action: rebuild
+          path: ./frontend/package.json
 
   backend:
-    image: ghcr.io/utsc-cscc09-programming-on-the-web/backend-hopin:latest
-    container_name: backend
-    restart: always
-    env_file:
-      - backend.env
-    expose:
-      - "8080"
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    env_file: ./backend/.env
     environment:
-      - VIRTUAL_HOST=api.hop-in.dev
-      - LETSENCRYPT_HOST=api.hop-in.dev
-      - LETSENCRYPT_EMAIL=jane.low@mail.utoronto.ca
+      PORT: 8080
+      DATABASE_URL: postgresql://hopin:${POSTGRES_PASSWORD:-hopin}@postgres:5432/hopin
+      REDIS_URL: redis://cache:6379
+      CLIENT_URI: http://localhost:${FRONTEND_PORT:-3000}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    develop:
+      watch:
+        - action: sync
+          path: ./backend
+          target: /app
+          ignore:
+            - node_modules/
+        - action: rebuild
+          path: ./backend/package.json
+    command: sh -c "npx prisma migrate deploy && npx prisma db seed && npm run dev"
 
   postgres:
-    image: postgres:latest
-    container_name: postgres
-    restart: always
+    image: postgres:17
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: hopinc09
-    expose:
-      - "5432"
+      POSTGRES_USER: hopin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hopin}
+      POSTGRES_DB: hopin
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first-boot init the entrypoint runs a temporary
+      # socket-only server, which a socket check would report as ready
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hopin", "-d", "hopin"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   cache:
-    image: redis:latest
-    restart: always
+    image: redis:8
+    command: ["redis-server", "--loglevel", "warning"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
-  # stripe-cli:
-  #   image: stripe/stripe-cli
-  #   container_name: stripe-cli
-  #   restart: unless-stopped
-  #   depends_on:
-  #     - backend
-  #   env_file:
-  #     - backend.env
-  #   environment:
-  #     - STRIPE_DEVICE_NAME=hopin-docker
-  #   command: >
-  #     sh -c "
-  #       stripe login --api-key $STRIPE_SKEY &&
-  #       stripe listen --forward-to backend:8080/api/webhooks"
-
-networks:
-  default:
-    name: hopin-net
+volumes:
+  postgres_data:

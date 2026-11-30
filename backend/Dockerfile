@@ -13,7 +13,6 @@ WORKDIR /app
 
 COPY --from=builder /app /app
 
-ENV HOST=0.0.0.0
 EXPOSE 8080
 
 CMD ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed && npm start"]

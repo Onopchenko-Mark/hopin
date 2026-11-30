@@ -1,4 +1,5 @@
 import "dotenv/config";
+import "./lib/env.js";
 import express from "express";
 import http from "http";
 import cors from "cors";

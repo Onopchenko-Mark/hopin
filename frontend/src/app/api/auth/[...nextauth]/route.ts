@@ -3,9 +3,9 @@ import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { JWT } from "next-auth/jwt";
 
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID!;
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET!;
-const BACKEND_URI = process.env.SERVER_INTERNAL_URI!;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? "";
+const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
 
 const authOptions = {
   session: {
@@ -52,10 +52,15 @@ const authOptions = {
       },
     }),
 
-    GoogleProvider({
-      clientId: GOOGLE_CLIENT_ID,
-      clientSecret: GOOGLE_CLIENT_SECRET,
-    }),
+    // Google sign-in is optional; email and password work without it
+    ...(GOOGLE_CLIENT_ID
+      ? [
+          GoogleProvider({
+            clientId: GOOGLE_CLIENT_ID,
+            clientSecret: GOOGLE_CLIENT_SECRET,
+          }),
+        ]
+      : []),
   ],
 
   callbacks: {

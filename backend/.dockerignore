@@ -1,0 +1,8 @@
+node_modules
+npm-debug.log*
+.env*
+Dockerfile*
+.dockerignore
+tests
+uploads/avatars/*
+!uploads/avatars/.gitkeep
