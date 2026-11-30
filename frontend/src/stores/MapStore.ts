@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { Coordinates } from "@/types/location";
 import "mapbox-gl/dist/mapbox-gl.css";
 import mapboxgl from "mapbox-gl";
-import polyline from "@mapbox/polyline";
 import { Route } from "@/types/route";
+import { routeLine } from "@/utils/mapUtils";
 
 type RouteTypes = "group" | "user";
 type RouteParams = {
@@ -56,12 +56,6 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
 
   const { id, color } = RouteStyles[type];
 
-  const geojson = {
-    type: "Feature" as const,
-    geometry: polyline.toGeoJSON(route.geometry, 6),
-    properties: {},
-  };
-
   clearRoute(type);
 
   // Initialize markers array for this route type if it doesn't exist
@@ -72,7 +66,7 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
   // Redraw the route on the map
   map.addSource(id, {
     type: "geojson",
-    data: geojson,
+    data: routeLine(route),
   });
 
   map.addLayer({

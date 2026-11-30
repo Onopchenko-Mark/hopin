@@ -1,7 +1,9 @@
 // Environment for the Vitest suite. The databases come from TEST_DATABASE_URL
 // and TEST_REDIS_URL; the defaults match `docker compose up -d postgres cache`.
 // The test database is dropped and recreated on every run and Redis is
-// flushed between tests, so never point these at data you want to keep.
+// flushed between tests, so never point these at data you want to keep:
+// global-setup.js refuses a database whose name does not end in _test and
+// Redis database 0.
 export const testEnv = {
   NODE_ENV: "test",
   DATABASE_URL:

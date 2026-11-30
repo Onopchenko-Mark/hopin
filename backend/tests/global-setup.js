@@ -2,14 +2,22 @@ import { spawnSync } from "node:child_process";
 import { createClient } from "redis";
 import { testEnv } from "./env.js";
 
-// Runs once per run: checks that Redis is reachable (the app's client would
-// retry forever and hang the run) and recreates the test database from the
-// migrations.
+// Runs once per run: refuses databases that may hold real data, checks that
+// Redis is reachable (the app's client would retry forever and hang the run)
+// and recreates the test database from the migrations.
 export default async function setup() {
   const dbName = new URL(testEnv.DATABASE_URL).pathname.slice(1);
   if (!dbName.endsWith("_test")) {
     throw new Error(
       `Refusing to reset database "${dbName}": the name must end in _test`,
+    );
+  }
+  // Every test flushes the Redis db, and the app uses db 0 by default
+  const redisDb = new URL(testEnv.REDIS_URL).pathname.slice(1) || "0";
+  if (!/^[1-9]\d*$/.test(redisDb)) {
+    throw new Error(
+      `Refusing to flush Redis database "${redisDb}": TEST_REDIS_URL must ` +
+        "name a database other than 0, such as redis://localhost:6379/1",
     );
   }
 

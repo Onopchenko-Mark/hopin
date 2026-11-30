@@ -125,6 +125,23 @@ describe("creating and joining", () => {
     expect(res.body.owner.id).toBe(a.user.id);
     expect(res.body.members.map((m) => m.id)).toEqual([a.user.id]);
     expect(res.body.members[0].joinedGroupAt).toBeTruthy();
+    expect((await userRow(a)).groupId).toBe(res.body.id);
+  });
+
+  test("only members can read a group", async () => {
+    const [a, b, outsider] = await users(3);
+    const groupId = await makeGroup(a, b);
+    const res = await as(b).get(`/api/groups/${groupId}`);
+    expect(res.status).toBe(200);
+    expect(res.body.members.map((m) => m.id)).toEqual(
+      [a, b].map((u) => u.user.id),
+    );
+    const denied = await as(outsider).get(`/api/groups/${groupId}`);
+    expect(denied.status).toBe(403);
+    expect(denied.body).toEqual({
+      error: "You are not a member of this group",
+    });
+    expect((await as(outsider).get("/api/groups/NOPE-NOPE")).status).toBe(404);
   });
 
   test("creating or joining while already in a group is a 409", async () => {

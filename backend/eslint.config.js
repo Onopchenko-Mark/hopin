@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
-  { ignores: ["generated/", "uploads/"] },
+  { ignores: ["generated/", "uploads/", "coverage/"] },
   js.configs.recommended,
   {
     languageOptions: { globals: globals.node },

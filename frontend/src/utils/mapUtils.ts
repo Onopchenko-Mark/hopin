@@ -1,5 +1,14 @@
+import polyline from "@mapbox/polyline";
+import { Feature, LineString, Position } from "geojson";
 import { Coordinates } from "../types/location";
-import { Position } from "geojson";
+import { Route } from "../types/route";
+
+// The route's path as a GeoJSON line; the geometry is a polyline6 string
+export const routeLine = (route: Route): Feature<LineString> => ({
+  type: "Feature",
+  geometry: polyline.toGeoJSON(route.geometry, 6),
+  properties: {},
+});
 
 // Find the closest index in an array of coordinates to a given position
 // using Haversine distance

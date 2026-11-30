@@ -3,6 +3,7 @@ import request from "supertest";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
+import { signJWT } from "../utils/jwt.js";
 import {
   TEST_PASSWORD,
   connectSocket,
@@ -39,6 +40,31 @@ describe("http", () => {
     expect(await redisClient.keys("jti:*")).toHaveLength(1);
   });
 
+  test("a wrong password is 401 and issues no token", async () => {
+    const { user } = await createUser();
+    const res = await request(srv.server)
+      .post("/api/auth/signin")
+      .send({ email: user.email, password: "Wrong-password1" });
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: expect.any(String) });
+    // Only the token createUser issued
+    expect(await redisClient.keys("jti:*")).toHaveLength(1);
+  });
+
+  test("Stripe routes are not mounted while Stripe is off", async () => {
+    const { token } = await createUser();
+    for (const [method, path] of [
+      ["post", "/api/subscriptions/checkout-subscription"],
+      ["post", "/api/subscriptions/create-portal-session"],
+      ["post", "/api/webhooks"],
+    ]) {
+      const res = await request(srv.server)
+        [method](path)
+        .set("Authorization", `Bearer ${token}`);
+      expect(res.status, path).toBe(404);
+    }
+  });
+
   test("an authenticated request returns the caller", async () => {
     const { user, token } = await createUser({ name: "Alice" });
     const res = await request(srv.server)
@@ -48,9 +74,21 @@ describe("http", () => {
     expect(res.body).toMatchObject({ id: user.id, name: "Alice" });
   });
 
-  test("the same request without a token is rejected", async () => {
-    const res = await request(srv.server).get("/api/auth/me");
+  // The group routes are listed in group.test.js
+  test.each([
+    ["get", "/api/auth/me"],
+    ["post", "/api/auth/signout"],
+    ["post", "/api/auth/validate-token"],
+    ["patch", "/api/users/u1"],
+    ["delete", "/api/users/u1"],
+    ["get", "/api/users/u1/subscription-status"],
+    ["patch", "/api/users/u1/position?field=location"],
+    ["patch", "/api/users/u1/destination"],
+    ["delete", "/api/users/u1/destination"],
+  ])("%s %s without a token is 401", async (method, path) => {
+    const res = await request(srv.server)[method](path);
     expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: "Authentication required" });
   });
 
   // The frontend signs the user out on a 401; a 403 would leave them stuck
@@ -77,6 +115,24 @@ describe("http", () => {
     [
       "forged",
       async () => jwt.sign({ id: "x", type: "access", jti: "x" }, "wrong"),
+    ],
+    [
+      "a refresh token",
+      async () => {
+        const { user } = await createUser();
+        return signJWT(user.id, user.email, true);
+      },
+    ],
+    [
+      "signed out",
+      async () => {
+        const { token } = await createUser();
+        const out = await request(srv.server)
+          .post("/api/auth/signout")
+          .set("Authorization", `Bearer ${token}`);
+        expect(out.status).toBe(200);
+        return token;
+      },
     ],
   ])("a token that is %s is 401", async (_, makeToken) => {
     const token = await makeToken();

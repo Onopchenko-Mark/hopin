@@ -9,8 +9,8 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "test:db": "docker compose -f ../compose.yaml up -d --wait postgres cache",
-    "test:legacy": "npm --prefix tests/security install --no-audit --no-fund && node tests/security/run-updated-security-tests.js",
     "build": "prisma generate && next build",
     "start": "node server",
     "dev": "nodemon server",
@@ -23,7 +23,6 @@
   "description": "",
   "dependencies": {
     "@prisma/client": "^6.10.0",
-    "axios": "^1.11.0",
     "bcrypt": "^6.0.0",
     "body-parser": "^2.2.0",
     "cookie-parser": "^1.4.7",
@@ -34,7 +33,6 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.1",
-    "node-fetch": "^3.3.2",
     "pg": "^8.16.0",
     "prisma": "^6.10.0",
     "rate-limiter-flexible": "^7.2.0",
@@ -48,6 +46,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@types/uuid": "^10.0.0",
+    "@vitest/coverage-v8": "^5.1.0",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
     "nodemon": "^3.1.10",
