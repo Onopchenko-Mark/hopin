@@ -1,0 +1,560 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { prisma } from "../lib/prisma.js";
+import { MAX_GROUP_SIZE, removeMember } from "../lib/groups.js";
+import { SocketEvents as E } from "../lib/socket-events.js";
+import { connectSocket, createUser, startServer } from "./helpers.js";
+
+let srv;
+const open = [];
+beforeAll(async () => {
+  srv = await startServer();
+});
+afterEach(() => open.splice(0).forEach((s) => s.close()));
+afterAll(() => srv.close());
+
+const connect = async (u) => {
+  const socket = await connectSocket(srv, u.token);
+  open.push(socket);
+  return socket;
+};
+
+const as = (u) =>
+  new Proxy(
+    {},
+    {
+      get: (_, method) => (url) =>
+        request(srv.server)
+          [method](url)
+          .set("Authorization", `Bearer ${u.token}`),
+    },
+  );
+
+// Every event a socket receives, in order
+const record = (socket) => {
+  const events = [];
+  socket.onAny((event, payload) => events.push({ event, payload }));
+  return events;
+};
+// Lets any broadcast still in flight arrive before asserting on it
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+const users = (n) => Promise.all(Array.from({ length: n }, () => createUser()));
+
+// Owner creates a group and the others join it one after another, so the
+// join order is the argument order
+const makeGroup = async (owner, ...members) => {
+  const res = await as(owner).post("/api/groups");
+  expect(res.status).toBe(201);
+  for (const m of members) {
+    const join = await as(m).post(`/api/groups/${res.body.id}/join`);
+    expect(join.status).toBe(200);
+  }
+  return res.body.id;
+};
+
+const leave = (u, groupId, body) =>
+  as(u).post(`/api/groups/${groupId}/leave`).send(body);
+const becomeDriver = (u, groupId) =>
+  as(u).post(`/api/groups/${groupId}/become-driver`);
+const putRoute = (u, groupId, body) =>
+  as(u).put(`/api/groups/${groupId}/route`).send(body);
+const setDestination = (u) =>
+  as(u)
+    .patch(`/api/users/${u.user.id}/destination`)
+    .send({
+      name: "CN Tower",
+      address: "290 Bremner Blvd, Toronto",
+      location: { latitude: 43.6426, longitude: -79.3871 },
+    });
+
+const groupRow = (id) => prisma.group.findUnique({ where: { id } });
+const userRow = (u) => prisma.user.findUnique({ where: { id: u.user.id } });
+
+const route = {
+  geometry: {
+    type: "LineString",
+    coordinates: [
+      [-79.39, 43.66],
+      [-79.3871, 43.6426],
+    ],
+  },
+  distance: 1200,
+  duration: 300,
+  checkpoints: [
+    {
+      id: "p1",
+      name: "CN Tower",
+      color: "#ff0000",
+      location: { latitude: 43.6426, longitude: -79.3871 },
+    },
+  ],
+};
+
+// FarePayment rows block deleting their group unless the foreign key lets go
+const addFarePayment = (groupId) =>
+  prisma.$executeRaw`
+    INSERT INTO "FarePayment" (id, "groupId", "updatedAt")
+    VALUES (${randomUUID()}, ${groupId}, now())`;
+
+describe("creating and joining", () => {
+  test("a new group has a long random code and the creator as owner", async () => {
+    const [a] = await users(1);
+    const res = await as(a).post("/api/groups");
+    expect(res.status).toBe(201);
+    expect(res.body.id).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(res.body.owner.id).toBe(a.user.id);
+    expect(res.body.members.map((m) => m.id)).toEqual([a.user.id]);
+    expect(res.body.members[0].joinedGroupAt).toBeTruthy();
+  });
+
+  test("creating or joining while already in a group is a 409", async () => {
+    const [a, b, c] = await users(3);
+    const first = await makeGroup(a, b);
+    const other = await makeGroup(c);
+
+    expect((await as(a).post("/api/groups")).status).toBe(409);
+    expect((await as(b).post("/api/groups")).status).toBe(409);
+    expect((await as(b).post(`/api/groups/${other}/join`)).status).toBe(409);
+    expect((await as(b).post(`/api/groups/${first}/join`)).status).toBe(409);
+    expect((await userRow(b)).groupId).toBe(first);
+    expect(await prisma.group.count()).toBe(2);
+  });
+
+  test("the user's group lists members longest-standing first", async () => {
+    const [a, b, c] = await users(3);
+    await makeGroup(a, c, b);
+    // Updating a row moves it in the table, so unordered reads change order
+    await prisma.user.update({
+      where: { id: c.user.id },
+      data: { location: { latitude: 1, longitude: 1 } },
+    });
+    const res = await as(a).get("/api/users/me/group");
+    expect(res.status).toBe(200);
+    expect(res.body.members.map((m) => m.id)).toEqual(
+      [a, c, b].map((u) => u.user.id),
+    );
+  });
+
+  test("parallel creates by one user make one group", async () => {
+    const [a] = await users(1);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => as(a).post("/api/groups")),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([
+      201, 409, 409, 409, 409,
+    ]);
+    expect(await prisma.group.count()).toBe(1);
+  });
+
+  test("a unique constraint violation is a 409, not a 500", async () => {
+    const [a, b] = await users(2);
+    // Left over from before joins were checked: a owns a group it is not in
+    await prisma.group.create({ data: { id: "OLD-0001", ownerId: a.user.id } });
+    expect((await as(a).post("/api/groups")).status).toBe(409);
+    expect((await as(b).post("/api/groups")).status).toBe(201);
+  });
+
+  test("an unknown code is a 404 and guessing codes gets rate limited", async () => {
+    const [a] = await users(1);
+    const guesses = [];
+    for (let i = 0; i < 12; i += 1) {
+      guesses.push((await as(a).post(`/api/groups/NOPE-${i}/join`)).status);
+    }
+    expect(guesses.slice(0, 5)).toEqual([404, 404, 404, 404, 404]);
+    expect(guesses).toContain(429);
+  });
+
+  test(`a group holds at most ${MAX_GROUP_SIZE} members`, async () => {
+    const [owner, ...rest] = await users(MAX_GROUP_SIZE + 1);
+    const groupId = await makeGroup(owner, ...rest.slice(0, -2));
+    const [last, extra] = rest.slice(-2);
+    // The last free seat goes to exactly one of two parallel joins
+    const results = await Promise.all([
+      as(last).post(`/api/groups/${groupId}/join`),
+      as(extra).post(`/api/groups/${groupId}/join`),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await prisma.user.count({ where: { groupId } })).toBe(
+      MAX_GROUP_SIZE,
+    );
+  });
+});
+
+describe("driver", () => {
+  test("parallel become-driver requests elect exactly one driver", async () => {
+    const [owner, ...members] = await users(6);
+    const groupId = await makeGroup(owner, ...members);
+    const watcher = await connect(owner);
+    const got = record(watcher);
+
+    const results = await Promise.all(
+      members.map((m) => becomeDriver(m, groupId)),
+    );
+    const winners = results.filter((r) => r.status === 200);
+    expect(winners).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(4);
+    const driverId = winners[0].body.driver.id;
+    expect((await groupRow(groupId)).driverId).toBe(driverId);
+
+    await settle();
+    expect(got.filter((e) => e.event === E.DRIVER_CHANGED)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          driver: expect.objectContaining({ id: driverId }),
+        }),
+      }),
+    ]);
+  });
+
+  test("only members can become driver", async () => {
+    const [a, outsider] = await users(2);
+    const groupId = await makeGroup(a);
+    expect((await becomeDriver(outsider, groupId)).status).toBe(403);
+    expect((await becomeDriver(outsider, "NOPE-NOPE")).status).toBe(404);
+    expect((await groupRow(groupId)).driverId).toBeNull();
+  });
+
+  test("unbecoming the driver clears the route and tells the group", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    expect((await becomeDriver(b, groupId)).status).toBe(200);
+    expect((await putRoute(b, groupId, route)).status).toBe(200);
+    const watcher = record(await connect(a));
+
+    expect(
+      (await as(a).post(`/api/groups/${groupId}/unbecome-driver`)).status,
+    ).toBe(403);
+    const res = await as(b).post(`/api/groups/${groupId}/unbecome-driver`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ driver: null, route: null });
+    await settle();
+    expect(watcher).toEqual([
+      {
+        event: E.DRIVER_CHANGED,
+        payload: expect.objectContaining({ driver: null }),
+      },
+      { event: E.ROUTE_UPDATED, payload: { route: null } },
+    ]);
+  });
+});
+
+describe("route", () => {
+  test("only the driver can set or clear the route", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    expect((await putRoute(a, groupId, route)).status).toBe(403);
+    expect((await becomeDriver(b, groupId)).status).toBe(200);
+    expect((await putRoute(a, groupId, route)).status).toBe(403);
+    expect((await putRoute(a, groupId, {})).status).toBe(403);
+
+    const set = await putRoute(b, groupId, route);
+    expect(set.status).toBe(200);
+    expect(set.body.route).toEqual(route);
+    // Only the fields clients read are stored
+    const full = {
+      ...route,
+      checkpoints: Array(24).fill(route.checkpoints[0]),
+    };
+    const extra = await putRoute(b, groupId, {
+      ...full,
+      junk: "x".repeat(100),
+    });
+    expect(extra.status).toBe(200);
+    expect(extra.body.route).toEqual(full);
+    const cleared = await putRoute(b, groupId, {});
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.route).toBeNull();
+  });
+
+  test.each([
+    ["an array", [1, 2]],
+    ["no geometry", { ...route, geometry: undefined }],
+    [
+      "a non-LineString",
+      { ...route, geometry: { type: "Point", coordinates: [0, 0] } },
+    ],
+    [
+      "a bad coordinate",
+      {
+        ...route,
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [0, 0],
+            [0, 91],
+          ],
+        },
+      },
+    ],
+    ["a string distance", { ...route, distance: "far" }],
+    ["a negative duration", { ...route, duration: -1 }],
+    ["checkpoints that are not a list", { ...route, checkpoints: "x" }],
+    [
+      "a checkpoint without a location",
+      { ...route, checkpoints: [{ id: "p" }] },
+    ],
+    [
+      "too many checkpoints",
+      { ...route, checkpoints: Array(25).fill(route.checkpoints[0]) },
+    ],
+  ])("a route with %s is a 400", async (_, body) => {
+    const [a] = await users(1);
+    const groupId = await makeGroup(a);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    expect((await putRoute(a, groupId, body)).status).toBe(400);
+    expect((await groupRow(groupId)).route).toBeNull();
+  });
+});
+
+describe("leaving", () => {
+  test("a member who leaves loses their destination and the room is told", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    expect((await setDestination(b)).status).toBe(200);
+    const ownerGot = record(await connect(a));
+    const otherTab = record(await connect(b));
+
+    const res = await leave(b, groupId);
+    expect(res.status).toBe(200);
+    expect(res.body.groupDeleted).toBe(false);
+    expect(await userRow(b)).toMatchObject({
+      groupId: null,
+      destinationId: null,
+      joinedGroupAt: null,
+    });
+    expect(await prisma.place.count()).toBe(0);
+
+    await settle();
+    const left = {
+      event: E.MEMBER_LEFT,
+      payload: expect.objectContaining({ userId: b.user.id }),
+    };
+    expect(ownerGot).toEqual([left]);
+    // The leaver's other tabs hear it too, so they can leave the page
+    expect(otherTab).toEqual([left]);
+  });
+
+  test("a driver who leaves frees the seat and clears the route", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(b, groupId)).status).toBe(200);
+    expect((await putRoute(b, groupId, route)).status).toBe(200);
+    const got = record(await connect(a));
+
+    expect((await leave(b, groupId)).status).toBe(200);
+    expect(await groupRow(groupId)).toMatchObject({
+      driverId: null,
+      route: null,
+    });
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([
+      E.MEMBER_LEFT,
+      E.DRIVER_CHANGED,
+      E.ROUTE_UPDATED,
+    ]);
+    expect(got[1].payload.driver).toBeNull();
+    expect(got[2].payload.route).toBeNull();
+
+    // Somebody else can drive now
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+  });
+
+  test("an owner must choose between deleting and transferring", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    for (const body of [
+      undefined,
+      { action: "nonsense" },
+      { action: "transfer" },
+      { action: "transfer", newOwnerId: a.user.id },
+      { action: "transfer", newOwnerId: randomUUID() },
+    ]) {
+      expect((await leave(a, groupId, body)).status).toBe(400);
+    }
+    expect((await userRow(a)).groupId).toBe(groupId);
+  });
+
+  test("an owner can hand the group to a member of their choice", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    const got = record(await connect(b));
+
+    const res = await leave(a, groupId, {
+      action: "transfer",
+      newOwnerId: c.user.id,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      groupDeleted: false,
+      newOwnerId: c.user.id,
+    });
+    expect(await groupRow(groupId)).toMatchObject({
+      ownerId: c.user.id,
+      driverId: null,
+    });
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([
+      E.MEMBER_LEFT,
+      E.OWNER_CHANGED,
+      E.DRIVER_CHANGED,
+      E.ROUTE_UPDATED,
+    ]);
+    expect(got[1].payload.owner.id).toBe(c.user.id);
+    // The new owner can leave with a choice of their own
+    expect((await leave(c, groupId, { action: "delete" })).status).toBe(200);
+  });
+
+  test("an owner who deletes the group resets every member", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await setDestination(b)).status).toBe(200);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    await addFarePayment(groupId);
+    const member = await connect(b);
+    const got = record(member);
+
+    const res = await leave(a, groupId, { action: "delete" });
+    expect(res.status).toBe(200);
+    expect(res.body.groupDeleted).toBe(true);
+    expect(await groupRow(groupId)).toBeNull();
+    for (const u of [a, b, c]) {
+      expect(await userRow(u)).toMatchObject({
+        groupId: null,
+        destinationId: null,
+      });
+    }
+    expect(await prisma.place.count()).toBe(0);
+    // Payment history outlives the group
+    const [payment] =
+      await prisma.$queryRaw`SELECT "groupId" FROM "FarePayment"`;
+    expect(payment.groupId).toBeNull();
+
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([E.GROUP_DELETED]);
+    expect(srv.io.sockets.adapter.rooms.has(groupId)).toBe(false);
+    // Everybody is free to start again
+    expect((await as(b).post("/api/groups")).status).toBe(201);
+  });
+
+  test("the last member leaving deletes the group without asking", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    expect((await leave(b, groupId)).status).toBe(200);
+    await addFarePayment(groupId);
+    const res = await leave(a, groupId);
+    expect(res.status).toBe(200);
+    expect(res.body.groupDeleted).toBe(true);
+    expect(await groupRow(groupId)).toBeNull();
+  });
+
+  test("a member cannot delete the group by leaving", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    const res = await leave(b, groupId, { action: "delete" });
+    expect(res.status).toBe(200);
+    expect(res.body.groupDeleted).toBe(false);
+    expect(await prisma.user.count({ where: { groupId } })).toBe(2);
+  });
+
+  test("leaving a group you are not in", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a);
+    expect((await leave(b, groupId)).status).toBe(403);
+    expect((await leave(b, "NOPE-NOPE")).status).toBe(404);
+  });
+
+  test("parallel leaves by every member leave no group behind", async () => {
+    const [a, b, c, d] = await users(4);
+    const groupId = await makeGroup(a, b, c, d);
+    const results = await Promise.all([
+      leave(a, groupId, { action: "delete" }),
+      leave(b, groupId),
+      leave(c, groupId),
+      leave(d, groupId),
+    ]);
+    for (const r of results) expect([200, 404]).toContain(r.status);
+    expect(await groupRow(groupId)).toBeNull();
+    expect(await prisma.user.count({ where: { groupId: { not: null } } })).toBe(
+      0,
+    );
+  });
+});
+
+describe("deleting an account", () => {
+  const deleteAccount = (u) => as(u).delete(`/api/users/${u.user.id}`);
+
+  test("hands the group to the longest-standing member", async () => {
+    const [a, b, c, d] = await users(4);
+    const groupId = await makeGroup(a, c, b, d);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    const got = record(await connect(b));
+
+    expect((await deleteAccount(a)).status).toBe(204);
+    expect(await groupRow(groupId)).toMatchObject({
+      ownerId: c.user.id,
+      driverId: null,
+    });
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([
+      E.MEMBER_LEFT,
+      E.OWNER_CHANGED,
+      E.DRIVER_CHANGED,
+      E.ROUTE_UPDATED,
+    ]);
+  });
+
+  test("deletes the group when nobody else is in it, even with payments", async () => {
+    const [a] = await users(1);
+    const groupId = await makeGroup(a);
+    expect((await setDestination(a)).status).toBe(200);
+    await addFarePayment(groupId);
+
+    expect((await deleteAccount(a)).status).toBe(204);
+    expect(await groupRow(groupId)).toBeNull();
+    expect(await prisma.place.count()).toBe(0);
+  });
+
+  test("does not fail when the user leaves the group at the same moment", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    let deletion;
+    // b leaves in a transaction that holds the group lock until the deletion
+    // has read b's group and is waiting for the lock
+    await prisma.$transaction(async (tx) => {
+      await removeMember(tx, groupId, b.user.id);
+      deletion = deleteAccount(b).then((res) => res);
+      for (let waiting = 0; !waiting; ) {
+        await settle();
+        [{ waiting }] = await prisma.$queryRaw`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+      }
+    });
+    expect((await deletion).status).toBe(204);
+    expect(await userRow(b)).toBeNull();
+    expect(await groupRow(groupId)).toMatchObject({ ownerId: a.user.id });
+  });
+
+  test("a member's deletion only removes them", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    expect((await deleteAccount(b)).status).toBe(204);
+    expect(await groupRow(groupId)).toMatchObject({ ownerId: a.user.id });
+    expect(await prisma.user.count({ where: { groupId } })).toBe(1);
+  });
+});
+
+test("the readiness and status endpoints are gone", async () => {
+  const [a] = await users(1);
+  const ready = await as(a)
+    .patch(`/api/users/${a.user.id}/isReady`)
+    .send({ isReady: true });
+  const status = await as(a)
+    .patch(`/api/users/${a.user.id}/status`)
+    .send({ location: { latitude: 1, longitude: 1 } });
+  expect(ready.status).toBe(404);
+  expect(status.status).toBe(404);
+});

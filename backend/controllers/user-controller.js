@@ -8,6 +8,7 @@ import {
 import { disconnectUser, io } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { releaseLock } from "../middleware/lock.js";
+import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
 
 // Helper function to broadcast user updates to group members
 const broadcastUserUpdate = async (userId, updateType = "update") => {
@@ -306,150 +307,6 @@ export async function updateDestination(req, res) {
   }
 }
 
-// Update user ready status
-export async function updateReadyStatus(req, res, next) {
-  try {
-    const userId = req.params.id;
-    const { isReady } = req.body; // should have been validated by middleware
-
-    // Find and authorize user (allow self-updates only for security)
-    const user = await findAndAuthorizeUser(userId, req.user.id, true);
-
-    // Validate isReady parameter
-    if (typeof isReady !== "boolean") {
-      return res.status(400).json({
-        error: "isReady must be a boolean value (true or false)",
-      });
-    }
-
-    // Update user ready status
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { isReady },
-      select: userSafeSelect,
-    });
-
-    await resetFailAttempts(req);
-    // Broadcast ready status update to group members
-    await broadcastUserUpdate(userId, "readyStatusUpdate");
-
-    return res.status(200).json(updatedUser);
-  } catch (error) {
-    console.error("Error updating ready status: ", error);
-    await consumeFailedAttempts(req, next);
-    if (error.message === "Invalid user ID format") {
-      return res.status(400).json({ error: error.message });
-    }
-    if (error.message === "User not found") {
-      return res.status(404).json({ error: error.message });
-    }
-    if (error.message === "You can only update your own profile") {
-      return res.status(403).json({ error: error.message });
-    }
-
-    res.status(500).json({ error: "Failed to update ready status" });
-  } finally {
-    await releaseLock(req.lockKey);
-  }
-}
-
-// Comprehensive user update endpoint - handles multiple fields in one request.
-// Destinations are Places and have their own endpoint.
-export async function updateUserComprehensive(req, res) {
-  try {
-    const userId = req.params.id;
-
-    // Find and authorize user
-    const user = await findAndAuthorizeUser(userId, req.user.id, true);
-
-    const { location, isReady } = req.body;
-    const updateData = {};
-    let updateTypes = [];
-
-    // Validate and prepare location update
-    if (location !== undefined) {
-      if (typeof location !== "object" || location === null) {
-        return res.status(400).json({ error: "Location must be an object" });
-      }
-
-      const { latitude, longitude } = location;
-      if (latitude === undefined || longitude === undefined) {
-        return res.status(400).json({
-          error: "Location must include both latitude and longitude",
-        });
-      }
-
-      const lat = parseFloat(latitude);
-      const lng = parseFloat(longitude);
-
-      if (
-        isNaN(lat) ||
-        isNaN(lng) ||
-        lat < -90 ||
-        lat > 90 ||
-        lng < -180 ||
-        lng > 180
-      ) {
-        return res.status(400).json({
-          error: "Invalid location coordinates",
-        });
-      }
-
-      updateData.location = { latitude: lat, longitude: lng };
-      updateTypes.push("locationUpdate");
-    }
-
-    // Validate and prepare ready status update
-    if (isReady !== undefined) {
-      if (typeof isReady !== "boolean") {
-        return res.status(400).json({
-          error: "isReady must be a boolean value",
-        });
-      }
-      updateData.isReady = isReady;
-      updateTypes.push("readyStatusUpdate");
-    }
-
-    // Check if there are any updates to make
-    if (Object.keys(updateData).length === 0) {
-      return res.status(400).json({
-        error: "No valid update fields provided",
-      });
-    }
-
-    // Update user
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: updateData,
-      select: userSafeSelect,
-    });
-
-    // Broadcast comprehensive status update to group members
-    await broadcastUserUpdate(userId, "statusUpdate");
-
-    return res.status(200).json({
-      ...updatedUser,
-      updatedFields: updateTypes,
-    });
-  } catch (error) {
-    console.error("Error updating user status:", error);
-
-    if (error.message === "Invalid user ID format") {
-      return res.status(400).json({ error: error.message });
-    }
-    if (error.message === "User not found") {
-      return res.status(404).json({ error: error.message });
-    }
-    if (error.message === "You can only update your own profile") {
-      return res.status(403).json({ error: error.message });
-    }
-
-    res.status(500).json({ error: "Failed to update user status" });
-  } finally {
-    await releaseLock(req.lockKey);
-  }
-}
-
 // Delete a user
 export async function deleteUser(req, res, next) {
   try {
@@ -471,14 +328,23 @@ export async function deleteUser(req, res, next) {
       return res.status(404).json({ error: "User not found" });
     }
 
-    // delete from db (subscription will be deleted via cascade). The
-    // destination Place is not owned by a cascade, so delete it too.
-    await prisma.$transaction([
-      prisma.user.delete({ where: { id: userId } }),
-      ...(user.destinationId
-        ? [prisma.place.delete({ where: { id: user.destinationId } })]
-        : []),
-    ]);
+    // Leave the group first (the longest-standing member inherits it, or it
+    // is deleted if nobody is left), then delete the user; the subscription
+    // goes with it by cascade. The destination Place has no cascade.
+    const removal = await prisma.$transaction(async (tx) => {
+      const { groupId, destinationId } = await tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { groupId: true, destinationId: true },
+      });
+      const removal =
+        groupId && (await removeMember(tx, groupId, userId, "auto"));
+      await tx.user.delete({ where: { id: userId } });
+      if (destinationId) {
+        await tx.place.deleteMany({ where: { id: destinationId } });
+      }
+      return removal;
+    });
+    if (removal) await announceRemoval(removal);
     disconnectUser(userId);
 
     // Best effort: the account is already gone, so a Stripe failure must not
@@ -516,11 +382,7 @@ export async function getUserGroup(req, res) {
 
     const group = await prisma.group.findUnique({
       where: { id: user.groupId },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
+      include: groupInclude,
     });
 
     if (!group) {

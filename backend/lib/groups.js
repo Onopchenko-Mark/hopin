@@ -1,0 +1,134 @@
+import { randomInt } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { prisma, userSafeSelect } from "./prisma.js";
+import { closeGroupRoom, io, setGroupRoom } from "./socket.js";
+import { SocketEvents } from "./socket-events.js";
+import { HttpError } from "../utils/httpError.js";
+
+// Mapbox's driving profile routes through at most 25 coordinates. Every
+// member adds up to two (where they are and where they are going), so 12
+// members need at most 24.
+export const MAX_ROUTE_COORDINATES = 25;
+export const MAX_GROUP_SIZE = Math.floor(MAX_ROUTE_COORDINATES / 2);
+
+// Longest-standing first
+const memberOrder = [{ joinedGroupAt: "asc" }, { id: "asc" }];
+
+export const groupInclude = {
+  members: { select: userSafeSelect, orderBy: memberOrder },
+  owner: { select: userSafeSelect },
+  driver: { select: userSafeSelect },
+};
+
+// 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
+// 10^12 codes. A collision fails the create with a 409 and the user retries.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const codePart = () =>
+  Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(32)]).join("");
+export const newGroupCode = () => `${codePart()}-${codePart()}`;
+
+// Locks the group's row until the transaction ends, so changes to a group's
+// members, owner and driver happen one at a time. Null if it does not exist.
+export async function lockGroup(tx, groupId) {
+  const [group] = await tx.$queryRaw`
+    SELECT "ownerId", "driverId" FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
+  return group ?? null;
+}
+
+// Takes userId out of groupId inside tx and clears their destination. A driver
+// who leaves takes the route with them. The last member leaving deletes the
+// group. An owner leaving other members behind must choose
+// { action: "delete" } (everybody is removed) or
+// { action: "transfer", newOwnerId }; choice "auto" hands the group to the
+// longest-standing member, and returns null if the user has already left
+// (account deletion racing a leave). Returns what announceRemoval needs once
+// the transaction has committed.
+export async function removeMember(tx, groupId, userId, choice) {
+  const group = await lockGroup(tx, groupId);
+  if (!group && choice !== "auto") throw new HttpError(404, "Group not found");
+  const members = await tx.user.findMany({
+    where: { groupId },
+    select: { id: true, name: true, destinationId: true },
+    orderBy: memberOrder,
+  });
+  const leaver = members.find((m) => m.id === userId);
+  if (!leaver) {
+    if (choice === "auto") return null;
+    throw new HttpError(403, "You are not a member of this group");
+  }
+  const others = members.filter((m) => m !== leaver);
+
+  let newOwnerId = null;
+  if (group.ownerId === userId && others.length > 0) {
+    if (choice === "auto") {
+      newOwnerId = others[0].id;
+    } else if (choice?.action === "transfer") {
+      newOwnerId = others.find((m) => m.id === choice.newOwnerId)?.id;
+      if (!newOwnerId) {
+        throw new HttpError(400, "newOwnerId must be another member");
+      }
+    } else if (choice?.action !== "delete") {
+      throw new HttpError(
+        400,
+        'The owner must choose action "delete" or "transfer" (with newOwnerId)',
+      );
+    }
+  }
+
+  const deleted =
+    others.length === 0 || (group.ownerId === userId && !newOwnerId);
+  const removed = deleted ? members : [leaver];
+  await tx.user.updateMany({
+    where: { id: { in: removed.map((m) => m.id) } },
+    data: { groupId: null, joinedGroupAt: null, destinationId: null },
+  });
+  await tx.place.deleteMany({
+    where: { id: { in: removed.map((m) => m.destinationId).filter(Boolean) } },
+  });
+
+  const wasDriver = group.driverId === userId;
+  if (deleted) {
+    await tx.group.delete({ where: { id: groupId } });
+  } else if (wasDriver || newOwnerId) {
+    await tx.group.update({
+      where: { id: groupId },
+      data: {
+        ...(newOwnerId && { ownerId: newOwnerId }),
+        ...(wasDriver && { driverId: null, route: Prisma.DbNull }),
+      },
+    });
+  }
+  return { groupId, userId, name: leaver.name, deleted, wasDriver, newOwnerId };
+}
+
+// Broadcasts a committed removeMember. The leaver's own sockets are still in
+// the room, so their other tabs hear it too.
+export async function announceRemoval(removal) {
+  const { groupId, userId, name, deleted, wasDriver, newOwnerId } = removal;
+  if (deleted) {
+    io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
+      message: "The group was deleted",
+    });
+    closeGroupRoom(groupId);
+    return;
+  }
+  io.to(groupId).emit(SocketEvents.MEMBER_LEFT, { userId, username: name });
+  await setGroupRoom(userId, null);
+  if (newOwnerId) {
+    const owner = await prisma.user.findUnique({
+      where: { id: newOwnerId },
+      select: userSafeSelect,
+    });
+    io.to(groupId).emit(SocketEvents.OWNER_CHANGED, {
+      owner,
+      message: `${owner.name} now owns the group`,
+    });
+  }
+  if (wasDriver) {
+    io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
+      driver: null,
+      message: `${name} is no longer the driver`,
+    });
+    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: null });
+  }
+}

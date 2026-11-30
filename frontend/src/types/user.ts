@@ -8,6 +8,7 @@ export type User = Locatable & {
   location?: Coordinates;
   destination?: Place; // Where the user is going (if known)
   subscriptionStatus?: string;
+  joinedGroupAt?: string;
   createdAt?: Date;
   updatedAt?: Date;
 };
@@ -24,6 +25,11 @@ export const isUser = (item: any): item is User => {
         typeof item.destination.name === "string"))
   );
 };
+
+// What an owner leaving other members behind chooses
+export type LeaveChoice =
+  | { action: "delete" }
+  | { action: "transfer"; newOwnerId: string };
 
 export type Group = {
   id: string;

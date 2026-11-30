@@ -183,18 +183,6 @@ describe("old write paths", () => {
       .send({ latitude: 43.6, longitude: -79.4 });
     expect(res.status).toBe(400);
   });
-
-  test("status no longer takes a destination", async () => {
-    const a = await createUser();
-    const status = () =>
-      as(a.token)
-        .patch(`/api/users/${a.user.id}/status`)
-        .send({ destination: cnTower.location });
-    expect((await status()).status).toBe(400);
-    // The rejected request released its lock, so a retry is not 403
-    expect((await status()).status).toBe(400);
-    expect(await prisma.place.count()).toBe(0);
-  });
 });
 
 test("deleting the account deletes its destination Place", async () => {

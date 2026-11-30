@@ -15,8 +15,6 @@ import {
     getSubscriptionstatus,
     updatePostion,
     updateProfile,
-    updateReadyStatus,
-    updateUserComprehensive,
     updateDestination,
     getUserGroup,
 } from "../controllers/user-controller.js";
@@ -130,20 +128,6 @@ userRouter.delete(
     updateDestination,
 );
 
-userRouter.patch(
-    "/:id/isReady",
-    authenticateToken,
-    requireSubscription,
-    createLock("updateReadyStatusRL"),
-    checkContentType("application/json"),
-    validateRequestSchema({
-        bodySchema: { isReady: { required: true, type: "boolean", coerce: true } },
-        paramsSchema: { id: { required: true, type: "string" } },
-    }),
-    handleMiddlewareErrors,
-    updateReadyStatus,
-);
-
 userRouter.delete(
     "/:id",
     authenticateToken,
@@ -154,15 +138,6 @@ userRouter.delete(
     }),
     handleMiddlewareErrors,
     deleteUser,
-);
-
-userRouter.patch(
-    "/:id/status",
-    authenticateToken,
-    createRateLimiter("updateUserComprehensiveRL"),
-    createLock("updateUserComprehensiveLock"),
-    handleMiddlewareErrors,
-    updateUserComprehensive,
 );
 
 userRouter.get(

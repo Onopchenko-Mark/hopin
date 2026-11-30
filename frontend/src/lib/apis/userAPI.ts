@@ -80,49 +80,6 @@ export const userApi = {
     }
   },
 
-  updateReadyStatus: async (isReady: boolean) => {
-    try {
-      const session = await getSession();
-      if (!session?.accessToken || !session?.userId)
-        throw new Error("Authentication required. Please sign in again.");
-
-      const authenticatedApi = getAuthenticatedApi();
-      const response = await authenticatedApi.then((api) =>
-        api.patch(`/users/${session.userId}/ready`, {
-          isReady,
-        }),
-      );
-
-      console.log("Updated user ready status:", response.data.isReady);
-      return response.data;
-    } catch (error) {
-      console.error("Failed to update user ready status:", error);
-      handleApiError(error as AxiosError);
-    }
-  },
-
-  // Comprehensive status update - can update location and ready status in one request
-  updateUserStatus: async (statusData: {
-    location?: Coordinates;
-    isReady?: boolean;
-  }) => {
-    try {
-      const session = await getSession();
-      if (!session?.userId) {
-        throw new Error("Authentication required. Please sign in again.");
-      }
-
-      const response = await getAuthenticatedApi().then((api) =>
-        api.patch(`/users/${session.userId}/status`, statusData),
-      );
-
-      return response.data;
-    } catch (error) {
-      console.error("Failed to update user status:", error);
-      handleApiError(error as AxiosError);
-    }
-  },
-
   signOut: async () => {
     try {
       const session = await getSession();

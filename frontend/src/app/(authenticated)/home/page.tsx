@@ -12,6 +12,7 @@ import { useEffect } from "react";
 import { userApi } from "@/lib/apis/userAPI";
 import { subscriptionApi } from "@/lib/apis/subscriptionAPI";
 import { STRIPE_ENABLED } from "@/lib/flags";
+import { useLeaveGroup } from "@/components/LeaveGroupDialog";
 
 export default function HomePage() {
   const { group, createGroup } = useGroupStore();
@@ -74,7 +75,7 @@ export default function HomePage() {
 
 const GroupInfoPopup = ({ groupId }: { groupId: string }) => {
   const router = useRouter();
-  const leaveGroup = useGroupStore((state) => state.leaveGroup);
+  const { leave, dialog } = useLeaveGroup();
 
   return (
     <div className="fixed z-50 top-4 inset-x-auto mx-auto max-w-md w-full bg-white shadow-sm rounded-lg pointer-events-auto flex ">
@@ -95,11 +96,12 @@ const GroupInfoPopup = ({ groupId }: { groupId: string }) => {
         </button>
         <button
           className="w-full border border-transparent rounded-none rounded-r-lg p-4 flex items-center justify-center text-sm font-medium text-red-600 hover:bg-red-50"
-          onClick={leaveGroup}
+          onClick={leave}
         >
           Leave
         </button>
       </div>
+      {dialog}
     </div>
   );
 };
@@ -114,7 +116,7 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
   const router = useRouter();
 
   const handleJoin = async () => {
-    const id = await joinGroup(groupId);
+    const id = await joinGroup(groupId.trim().toUpperCase());
     if (id) router.push(`/group/${id}`);
   };
 

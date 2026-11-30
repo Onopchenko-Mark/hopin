@@ -10,11 +10,15 @@ export const handleApiError = (error: AxiosError): never => {
     const message = data?.error || error.message;
 
     if (status === 404) {
-      throw new Error("Resource not found. Please refresh and try again.");
+      throw new Error(
+        data?.error || "Resource not found. Please refresh and try again.",
+      );
     } else if (status === 403) {
       throw new Error("You are not authorized to perform this action.");
     } else if (status === 401) {
       throw new Error("Authentication required. Please sign in again.");
+    } else if (status === 409 || status === 429) {
+      throw new Error(message);
     } else {
       throw new Error(`Request failed: ${status} - ${message}`);
     }

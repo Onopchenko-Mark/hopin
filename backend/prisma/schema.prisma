@@ -18,7 +18,6 @@ model User {
   destinationId String? @unique
   destination  Place? @relation(fields: [destinationId], references: [id])
 
-  isReady      Boolean? @default(false)
   // Unique color for each user
   // This is used to differentiate users visually in the UI when in a group
   color      String
@@ -27,8 +26,9 @@ model User {
   updatedAt    DateTime      @updatedAt
 
   // Many-to-one: User belongs to a group
-  groupId String?
-  group   Group?  @relation("GroupMembers", fields: [groupId], references: [id])
+  groupId       String?
+  group         Group?    @relation("GroupMembers", fields: [groupId], references: [id])
+  joinedGroupAt DateTime?
 
   // One-to-one: User is an owner of a group
   ownedGroup Group? @relation("GroupOwner")
@@ -126,8 +126,8 @@ model FarePayment {
   id String @id @default(uuid())
 
   // One-to-many: A group has multiple payments made
-  group   Group  @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  groupId String
+  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  groupId String?
 
   amount Decimal?
   status          String?

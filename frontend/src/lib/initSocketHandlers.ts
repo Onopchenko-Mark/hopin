@@ -6,7 +6,9 @@ import {
   addGroupMember,
   updateDriverHeading,
   resyncGroup,
+  setGroupOwner,
 } from "@/stores/GroupStore";
+import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
 import { User } from "@/types/user";
 import { SocketEvents } from "@/lib/socketEvents";
@@ -27,16 +29,29 @@ export const initSocketHandlers = (socket: Socket) => {
   socket.on(
     SocketEvents.MEMBER_LEFT,
     ({ userId, username }: { userId: string; username: string }) => {
+      // This user left from another tab; the group page then goes home
+      if (userId === useUserStore.getState().user?.id) {
+        useGroupStore.getState().setGroup(undefined);
+        return;
+      }
       removeGroupMember(userId);
       toast(`${username} left the group.`);
     },
   );
 
   socket.on(SocketEvents.GROUP_DELETED, () => {
+    if (!useGroupStore.getState().group) return;
     useGroupStore.getState().setGroup(undefined);
     toast("Group has been deleted");
-    window.location.href = "/home";
   });
+
+  socket.on(
+    SocketEvents.OWNER_CHANGED,
+    ({ owner, message }: { owner: User; message: string }) => {
+      setGroupOwner(owner);
+      toast(message);
+    },
+  );
 
   socket.on(
     SocketEvents.DRIVER_CHANGED,

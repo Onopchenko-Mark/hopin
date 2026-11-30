@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { authenticateToken } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
+import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 import {
   createGroup,
   joinGroup,
@@ -12,7 +14,19 @@ import {
 
 const groupRouter = Router();
 
-groupRouter.post("/:id/join", authenticateToken, joinGroup);
+// Only failed joins (unknown codes) use up attempts
+groupRouter.post(
+  "/:id/join",
+  authenticateToken,
+  createRateLimiter("joinGroupRL", {
+    maxAttemptsIP: 30,
+    durationIP: 60,
+    maxAttemptsUserIP: 10,
+    durationUserIP: 10 * 60,
+  }),
+  handleMiddlewareErrors,
+  joinGroup,
+);
 
 groupRouter.post("/:id/leave", authenticateToken, leaveGroup);
 

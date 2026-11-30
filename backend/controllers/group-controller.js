@@ -1,483 +1,249 @@
-import generateGroupId from "../utils/generateGroupId.js";
-import { closeGroupRoom, io, setGroupRoom } from "../lib/socket.js";
+import { Prisma } from "@prisma/client";
+import { io, setGroupRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
-import { prisma, userSafeSelect } from "../lib/prisma.js";
-import redisClient from "../lib/redis.js";
+import { prisma } from "../lib/prisma.js";
+import {
+  MAX_GROUP_SIZE,
+  MAX_ROUTE_COORDINATES,
+  announceRemoval,
+  groupInclude,
+  lockGroup,
+  newGroupCode,
+  removeMember,
+} from "../lib/groups.js";
+import { checkRateLimit } from "../middleware/rate-limit.js";
+import { HttpError, sendError } from "../utils/httpError.js";
 
-/**
- * Helper function to verify group exists in both Redis and Database
- * Cleans up inconsistencies automatically
- */
-const verifyGroupExists = async (groupId) => {
-  const redisExists = await redisClient.SISMEMBER("groupIds", groupId);
+// Every handler changes state in one transaction and broadcasts only after it
+// has committed, so clients never hear about a change that was rolled back.
 
-  if (!redisExists) {
-    return { exists: false, error: "Group not found" };
-  }
+const findGroup = (id) =>
+  prisma.group.findUnique({ where: { id }, include: groupInclude });
 
-  const dbGroup = await prisma.group.findUnique({
-    where: { id: groupId },
-    include: {
-      members: { select: userSafeSelect },
-      owner: { select: userSafeSelect },
-      driver: { select: userSafeSelect },
-    },
+// Puts userId into groupId inside tx, unless they are in a group already
+async function enterGroup(tx, userId, groupId) {
+  const { count } = await tx.user.updateMany({
+    where: { id: userId, groupId: null },
+    data: { groupId, joinedGroupAt: new Date() },
   });
-
-  if (!dbGroup) {
-    // Group exists in Redis but not in DB - clean up Redis
-    await redisClient.SREM("groupIds", groupId);
-    return { exists: false, error: "Group not found" };
+  if (count === 0) {
+    throw new HttpError(409, "You are already in a group. Leave it first.");
   }
+}
 
-  return { exists: true, group: dbGroup };
-};
+// 404 if the group is gone, otherwise the given error
+async function missingOr(groupId, error) {
+  const exists = await prisma.group.count({ where: { id: groupId } });
+  return exists ? error : new HttpError(404, "Group not found");
+}
 
 export const createGroup = async (req, res) => {
   const userId = req.user.id;
-  const newGroupId = await generateGroupId();
-
-  let redisUpdated = false;
-
+  const groupId = newGroupCode();
   try {
-    // Use a database transaction for atomicity
+    // ownerId is unique, so a parallel create by the same user fails here
     await prisma.$transaction(async (tx) => {
-      // Create the group
-      const group = await tx.group.create({
-        data: {
-          id: newGroupId,
-          ownerId: userId,
-          members: {
-            connect: { id: userId },
-          },
-        },
-      });
-
-      // Add the user to the group
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          groupId: newGroupId,
-        },
-      });
-
-      return group;
+      await tx.group.create({ data: { id: groupId, ownerId: userId } });
+      await enterGroup(tx, userId, groupId);
     });
-
-    // Add the group id to the redis set for quick access (outside transaction)
-    await redisClient.SADD("groupIds", newGroupId);
-    redisUpdated = true;
-
-    // Include the group members, owner, and driver in the response
-    const groupWithDetails = await prisma.group.findUnique({
-      where: { id: newGroupId },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
-    });
-
-    await setGroupRoom(userId, newGroupId);
-
-    res.status(201).json(groupWithDetails);
-  } catch (error) {
-    console.error("Error creating group:", error);
-
-    // Rollback redis update if it was successful
-    if (redisUpdated) {
-      try {
-        await redisClient.SREM("groupIds", newGroupId);
-        console.log(`Cleaned up Redis entry for group ${newGroupId}`);
-      } catch (redisError) {
-        console.error(
-          "Failed to remove group from Redis during cleanup:",
-          redisError,
-        );
-      }
-    }
-
-    res.status(500).json({ error: "Internal server error" });
+    await setGroupRoom(userId, groupId);
+    res.status(201).json(await findGroup(groupId));
+  } catch (err) {
+    sendError(res, err, "Error creating group");
   }
 };
 
 export const joinGroup = async (req, res) => {
   const { id: groupId } = req.params;
   const userId = req.user.id;
-
-  if (!groupId) {
-    return res.status(400).json({ error: "Group ID is required." });
-  }
-
   try {
-    // Verify group exists and get its current state
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
-    }
-
-    const existingGroup = verification.group;
-
-    // Check if user is already a member
-    const isAlreadyMember = existingGroup.members.some(
-      (member) => member.id === userId,
-    );
-    if (isAlreadyMember) {
-      return res
-        .status(400)
-        .json({ error: "You are already a member of this group" });
-    }
-
-    // Use transaction to ensure atomicity
     await prisma.$transaction(async (tx) => {
-      // Update user's groupId
-      await tx.user.update({
-        where: { id: userId },
-        data: { groupId },
-      });
-
-      // Add user to group members
-      await tx.group.update({
-        where: { id: groupId },
-        data: {
-          members: {
-            connect: { id: userId },
-          },
-        },
-      });
+      if (!(await lockGroup(tx, groupId))) {
+        throw new HttpError(404, "Group not found");
+      }
+      if ((await tx.user.count({ where: { groupId } })) >= MAX_GROUP_SIZE) {
+        throw new HttpError(409, "This group is full");
+      }
+      await enterGroup(tx, userId, groupId);
     });
-
-    // Get updated group details
-    const group = await prisma.group.findUnique({
-      where: { id: groupId },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
-    });
-
+    const group = await findGroup(groupId);
     // Tell the existing members, then move the joiner's sockets into the room
     io.to(groupId).emit(SocketEvents.NEW_MEMBER, {
       user: group.members.find((m) => m.id === userId),
     });
     await setGroupRoom(userId, groupId);
-
     res.status(200).json(group);
-  } catch (error) {
-    console.error("Error joining group:", error);
-    res.status(500).json({ error: "Internal server error" });
+  } catch (err) {
+    // Wrong codes count toward the rate limit, so codes cannot be guessed
+    if (err.status === 404 && (await checkRateLimit(req, res))) return;
+    sendError(res, err, "Error joining group");
   }
 };
 
+// The body is the owner's choice when other members stay behind:
+// { action: "delete" } or { action: "transfer", newOwnerId }
 export const leaveGroup = async (req, res) => {
-  const { id: groupId } = req.params;
-  const userId = req.user.id;
-
-  if (!groupId) {
-    return res.status(400).json({ error: "Group ID is required." });
-  }
-
   try {
-    // Verify group exists and get its current state
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
-    }
-
-    const group = verification.group;
-
-    // Check if the user is a member of the group
-    const isMember = group.members.some((member) => member.id === userId);
-    if (!isMember) {
-      return res
-        .status(403)
-        .json({ error: "You are not a member of this group" });
-    }
-
-    const isOwner = group.ownerId === userId;
-    const isLastMember = group.members.length === 1;
-
-    // Use transaction for atomicity
-    await prisma.$transaction(async (tx) => {
-      // Get user's current destination before removing from group
-      const userWithDestination = await tx.user.findUnique({
-        where: { id: userId },
-        select: { destinationId: true },
-      });
-
-      // Remove user from group members
-      await tx.group.update({
-        where: { id: groupId },
-        data: {
-          members: {
-            disconnect: { id: userId },
-          },
-        },
-      });
-
-      // Update user's groupId to null and remove destination
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          groupId: null,
-          destinationId: null, // Remove destination when leaving group
-        },
-      });
-
-      // Delete the destination place if it exists
-      if (userWithDestination?.destinationId) {
-        await tx.place.delete({
-          where: { id: userWithDestination.destinationId },
-        });
-      }
-
-      // If owner leaves or last member, delete the group
-      if (isOwner || isLastMember) {
-        await tx.group.delete({ where: { id: groupId } });
-      }
-    });
-
-    // The leaver stops receiving the group's events at once
-    await setGroupRoom(userId, null);
-
-    // Handle post-transaction cleanup and notifications
-    if (isOwner || isLastMember) {
-      // Remove the group ID from Redis
-      try {
-        await redisClient.SREM("groupIds", groupId);
-      } catch (redisError) {
-        console.error("Failed to remove group from Redis:", redisError);
-      }
-
-      if (isOwner) {
-        // Notify all members that the group has been deleted
-        io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
-          reason: "owner_left",
-          message: "Group was deleted because the owner left",
-        });
-        closeGroupRoom(groupId);
-      } else {
-        // Last member left - no one to notify
-        console.log(`Group ${groupId} deleted as last member left`);
-      }
-    } else {
-      // Notify remaining members that the user has left
-      io.to(groupId).emit(SocketEvents.MEMBER_LEFT, {
-        userId,
-        username:
-          group.members.find((m) => m.id === userId)?.name || "Unknown user",
-      });
-    }
-
+    const removal = await prisma.$transaction((tx) =>
+      removeMember(tx, req.params.id, req.user.id, req.body),
+    );
+    await announceRemoval(removal);
     res.status(200).json({
       message: "Successfully left the group",
-      groupDeleted: isOwner || isLastMember,
+      groupDeleted: removal.deleted,
+      newOwnerId: removal.newOwnerId,
     });
-  } catch (error) {
-    console.error("Error leaving group:", error);
-    res.status(500).json({ error: "Internal server error" });
+  } catch (err) {
+    sendError(res, err, "Error leaving group");
   }
 };
 
 export const getGroup = async (req, res) => {
-  const { id: groupId } = req.params;
-  const userId = req.user.id;
-
-  if (!groupId) {
-    return res.status(400).json({ error: "Group ID is required." });
-  }
-
   try {
-    // Verify group exists and get its current state
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
+    const group = await findGroup(req.params.id);
+    if (!group) throw new HttpError(404, "Group not found");
+    if (!group.members.some((m) => m.id === req.user.id)) {
+      throw new HttpError(403, "You are not a member of this group");
     }
-
-    // Get full group details with safe user selections
-    const group = await prisma.group.findUnique({
-      where: { id: groupId },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
-    });
-
-    // Check if the user is a member of the group
-    const isMember = group.members.some((member) => member.id === userId);
-    if (!isMember) {
-      return res
-        .status(403)
-        .json({ error: "You are not a member of this group" });
-    }
-
     res.status(200).json(group);
-  } catch (error) {
-    console.error("Error fetching group:", error);
-    res.status(500).json({ error: "Internal server error" });
+  } catch (err) {
+    sendError(res, err, "Error fetching group");
   }
 };
 
 export const becomeDriver = async (req, res) => {
   const { id: groupId } = req.params;
   const userId = req.user.id;
-
-  if (!groupId) {
-    return res.status(400).json({ error: "Group ID is required." });
-  }
-
   try {
-    // Verify group exists and get its current state
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
-    }
-
-    const group = verification.group;
-
-    // Check if the user is a member of the group
-    const isMember = group.members.some((member) => member.id === userId);
-    if (!isMember) {
-      return res
-        .status(403)
-        .json({ error: "You are not a member of this group" });
-    }
-
-    // Get current group with driver info
-    const groupWithDriver = await prisma.group.findUnique({
-      where: { id: groupId },
-      include: {
-        driver: { select: userSafeSelect },
-      },
-    });
-
-    // Check if the group already has a driver
-    if (groupWithDriver.driver) {
-      return res.status(400).json({
-        error: "Group already has a driver",
-        currentDriver: groupWithDriver.driver,
+    await prisma.$transaction(async (tx) => {
+      // The lock makes a member who is leaving right now wait or fail here
+      if (!(await lockGroup(tx, groupId))) {
+        throw new HttpError(404, "Group not found");
+      }
+      const { count } = await tx.group.updateMany({
+        where: {
+          id: groupId,
+          driverId: null,
+          members: { some: { id: userId } },
+        },
+        data: { driverId: userId },
       });
-    }
-
-    // Update the group to set the driver
-    const updatedGroup = await prisma.group.update({
-      where: { id: groupId },
-      data: {
-        driver: { connect: { id: userId } },
-      },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
+      if (count === 0) {
+        const isMember = await tx.user.count({
+          where: { id: userId, groupId },
+        });
+        throw isMember
+          ? new HttpError(409, "Group already has a driver")
+          : new HttpError(403, "You are not a member of this group");
+      }
     });
-
-    // Emit a socket event to notify all members that the user has become the driver
+    const group = await findGroup(groupId);
     io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
-      driver: updatedGroup.driver,
-      message: `${updatedGroup.driver.name} is now the driver`,
+      driver: group.driver,
+      message: `${group.driver.name} is now the driver`,
     });
-
-    res.status(200).json(updatedGroup);
-  } catch (error) {
-    console.error("Error becoming driver:", error);
-    res.status(500).json({ error: "Internal server error" });
+    res.status(200).json(group);
+  } catch (err) {
+    sendError(res, err, "Error becoming driver");
   }
 };
 
+// The route belongs to the driver, so it goes with them
 export const unbecomeDriver = async (req, res) => {
   const { id: groupId } = req.params;
   const userId = req.user.id;
-
-  if (!groupId) {
-    console.log("Made it here in unbecomeDriver");
-    return res.status(400).json({ error: "Group ID is required." });
-  }
-
   try {
-    // Verify group exists and get its current state
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
-    }
-
-    const group = verification.group;
-
-    // Check if the user is the driver of the group
-    if (group.driver?.id !== userId) {
-      return res
-        .status(403)
-        .json({ error: "You are not the driver of this group" });
-    }
-
-    // Update the group to remove the driver
-    const updatedGroup = await prisma.group.update({
-      where: { id: groupId },
-      data: {
-        driver: { disconnect: true },
-      },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
-      },
+    const { count } = await prisma.group.updateMany({
+      where: { id: groupId, driverId: userId },
+      data: { driverId: null, route: Prisma.DbNull },
     });
-
-    // Emit a socket event to notify all members that the driver has changed
+    if (count === 0) {
+      throw await missingOr(
+        groupId,
+        new HttpError(403, "You are not the driver of this group"),
+      );
+    }
+    const group = await findGroup(groupId);
+    const name = group.members.find((m) => m.id === userId)?.name;
     io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: null,
-      message: `${group.driver.name} is no longer the driver`,
+      message: `${name} is no longer the driver`,
     });
-
-    res.status(200).json(updatedGroup);
-  } catch (error) {
-    console.error("Error unbecoming driver:", error);
-    res.status(500).json({ error: "Internal server error" });
+    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: null });
+    res.status(200).json(group);
+  } catch (err) {
+    sendError(res, err, "Error unbecoming driver");
   }
 };
 
+const isCoordinate = (value, limit) =>
+  typeof value === "number" && Math.abs(value) <= limit;
+const isLngLat = (p) =>
+  Array.isArray(p) && isCoordinate(p[0], 180) && isCoordinate(p[1], 90);
+const isLength = (value) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+// Why a route body is unusable, or null. Checks only what clients read.
+const routeError = (route) => {
+  if (typeof route !== "object" || Array.isArray(route)) {
+    return "The route must be an object";
+  }
+  const { geometry, distance, duration, checkpoints } = route;
+  if (
+    geometry?.type !== "LineString" ||
+    !Array.isArray(geometry.coordinates) ||
+    geometry.coordinates.length < 2 ||
+    !geometry.coordinates.every(isLngLat)
+  ) {
+    return "geometry must be a GeoJSON LineString";
+  }
+  if (!isLength(distance) || !isLength(duration)) {
+    return "distance and duration must be non-negative numbers";
+  }
+  // The first coordinate is the start, every other one is a checkpoint
+  if (
+    !Array.isArray(checkpoints) ||
+    checkpoints.length >= MAX_ROUTE_COORDINATES ||
+    !checkpoints.every(
+      (c) =>
+        isCoordinate(c?.location?.latitude, 90) &&
+        isCoordinate(c?.location?.longitude, 180),
+    )
+  ) {
+    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with a location`;
+  }
+  return null;
+};
+
+// Sets the route, or clears it when the body is empty. Only the driver may.
 export const updateGroupRoute = async (req, res) => {
+  const { id: groupId } = req.params;
+  const body = req.body ?? {};
+  const route = Object.keys(body).length === 0 ? null : body;
   try {
-    const { id: groupId } = req.params;
+    const error = route && routeError(route);
+    if (error) throw new HttpError(400, error);
 
-    if (!groupId) {
-      return res.status(400).json({ error: "Group ID is required." });
-    }
-
-    const verification = await verifyGroupExists(groupId);
-    if (!verification.exists) {
-      return res.status(404).json({ error: verification.error });
-    }
-
-    const group = verification.group;
-    const isMember = group.members.some((member) => member.id === req.user.id);
-    if (!isMember) {
-      return res
-        .status(403)
-        .json({ error: "You are not a member of this group." });
-    }
-
-    const route = Object.keys(req.body || {}).length === 0 ? null : req.body;
-
-    const updatedGroup = await prisma.group.update({
-      where: { id: groupId },
-      data: { route },
-      include: {
-        members: { select: userSafeSelect },
-        owner: { select: userSafeSelect },
-        driver: { select: userSafeSelect },
+    // Only what clients read is stored
+    const { geometry, distance, duration, checkpoints } = route ?? {};
+    const { count } = await prisma.group.updateMany({
+      where: { id: groupId, driverId: req.user.id },
+      data: {
+        route: route
+          ? { geometry, distance, duration, checkpoints }
+          : Prisma.DbNull,
       },
     });
-
-    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, {
-      route: updatedGroup.route,
-    });
-
-    return res.status(200).json(updatedGroup);
-  } catch (error) {
-    console.error("Error updating group route:", error);
-    return res.status(500).json({ error: "Failed to update group route" });
+    if (count === 0) {
+      throw await missingOr(
+        groupId,
+        new HttpError(403, "Only the driver can change the route"),
+      );
+    }
+    const group = await findGroup(groupId);
+    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: group.route });
+    res.status(200).json(group);
+  } catch (err) {
+    sendError(res, err, "Error updating group route");
   }
 };

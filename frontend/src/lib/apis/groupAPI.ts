@@ -1,5 +1,5 @@
 import { handleApiError } from "@/utils/apiUtils";
-import { Group } from "@/types/user";
+import { Group, LeaveChoice } from "@/types/user";
 import { getAuthenticatedApi } from "./api";
 import { AxiosError } from "axios";
 import { MapBoxRoute, Route } from "@/types/route";
@@ -43,10 +43,10 @@ export const groupApi = {
       handleApiError(error as AxiosError);
     }
   },
-  leaveGroup: async (groupId: string) => {
+  leaveGroup: async (groupId: string, choice?: LeaveChoice) => {
     try {
       const response = await getAuthenticatedApi().then((api) =>
-        api.post<Group>(`/groups/${groupId}/leave`),
+        api.post(`/groups/${groupId}/leave`, choice),
       );
       return response.data;
     } catch (error) {

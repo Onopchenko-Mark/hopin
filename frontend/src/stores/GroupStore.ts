@@ -1,11 +1,14 @@
 import { create } from "zustand";
-import { Group, User } from "@/types/user";
+import { Group, LeaveChoice, User } from "@/types/user";
 import { groupApi } from "@/lib/apis/groupAPI";
 import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
 import { Route } from "@/types/route";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { clearRoute } from "./MapStore";
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
 
 interface GroupState {
   group?: Group;
@@ -14,12 +17,12 @@ interface GroupState {
   // This is to signal to the driver that they can update the route
   // in case a new member joins or leaves
   isRouteUpToDate: boolean;
-  setGroupRoute: (route: Route) => void;
+  setGroupRoute: (route: Route | null) => void;
   driverHeading: number | null; // Heading of the driver
   setGroup: (group: Group | undefined) => void;
   createGroup: () => Promise<string | undefined>;
   joinGroup: (groupId: string) => Promise<string | undefined>;
-  leaveGroup: () => Promise<void>;
+  leaveGroup: (choice?: LeaveChoice) => Promise<void>;
   getGroup: (groupId: string) => Promise<void>;
   becomeDriver: () => Promise<boolean>;
   unbecomeDriver: () => Promise<void>;
@@ -37,7 +40,7 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       loadingGroup: false,
     });
   },
-  setGroupRoute: (route: Route) => {
+  setGroupRoute: (route) => {
     set((state) => {
       if (!state.group) return state;
       return {
@@ -61,7 +64,7 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       return newGroup.id;
     } catch (error: unknown) {
       console.error("Failed to create group:", error);
-      toast.error("Failed to create group. Please try again.");
+      toast.error(errorMessage(error, "Failed to create group."));
     }
   },
 
@@ -77,16 +80,16 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       return joinedGroup.id;
     } catch (error: unknown) {
       console.error("Failed to join group:", error);
-      toast.error("Failed to join group. Please try again.");
+      toast.error(errorMessage(error, "Failed to join group."));
     }
   },
 
-  leaveGroup: async () => {
+  leaveGroup: async (choice) => {
     const { group } = get();
     if (!group) return;
 
     try {
-      await groupApi.leaveGroup(group.id);
+      await groupApi.leaveGroup(group.id, choice);
       set({ group: undefined });
       toast.success("Successfully left the group!");
     } catch (error: unknown) {
@@ -129,7 +132,9 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       return true;
     } catch (error: unknown) {
       console.error("Failed to become driver:", error);
-      toast.error("Failed to become driver. Please try again.");
+      toast.error(errorMessage(error, "Failed to become driver."));
+      // Somebody else may have become the driver first
+      await resyncGroup();
       return false;
     }
   },
@@ -139,8 +144,8 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
     if (!group) return;
 
     try {
-      await groupApi.unbecomeDriver(group.id);
-      const updated = await groupApi.updateGroupRoute(group.id, null);
+      // The server clears the route along with the driver
+      const updated = await groupApi.unbecomeDriver(group.id);
       const { setGroup } = get();
       setGroup(updated);
       toast.success("You are no longer the driver of the group.");
@@ -200,30 +205,24 @@ export const updateGroupMember = (user: User) => {
 export const removeGroupMember = (userId: string) => {
   useGroupStore.setState((state) => {
     if (!state.group) return state;
-
-    // If the user is the driver, we need to handle it differently
-    if (userId === state.group.driver?.id) {
-      // If the driver leaves, we need to clear the route and set the driver to null
-      clearRoute("group");
-      return {
-        group: {
-          ...state.group,
-          driver: null,
-        },
-        isRouteUpToDate: false, // Driver leaving means route needs to be updated
-      };
-    }
-
-    const filteredMembers = state.group.members.filter((m) => m.id !== userId);
-
+    const members = state.group.members.filter((m) => m.id !== userId);
+    // A driver who leaves takes the route with them; the map clears it
+    const wasDriver = userId === state.group.driver?.id;
     return {
       group: {
         ...state.group,
-        members: filteredMembers,
+        members,
+        ...(wasDriver && { driver: null, route: null }),
       },
       isRouteUpToDate: false, // Member removed means route needs to be updated
     };
   });
+};
+
+export const setGroupOwner = (owner: User) => {
+  useGroupStore.setState((state) =>
+    state.group ? { group: { ...state.group, owner } } : state,
+  );
 };
 
 export const getUserGroup = async () => {

@@ -27,8 +27,8 @@ export const userSafeSelect = {
       location: true,
     },
   },
-  isReady: true,
   createdAt: true,
   updatedAt: true,
   groupId: true,
+  joinedGroupAt: true,
 };

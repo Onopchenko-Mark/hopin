@@ -201,7 +201,12 @@ describe("group rooms", () => {
     expect(driver.status).toBe(200);
     const route = await as(b.token)
       .put(`/api/groups/${groupId}/route`)
-      .send({ distance: 1 });
+      .send({
+        geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] },
+        distance: 1,
+        duration: 1,
+        checkpoints: [],
+      });
     expect(route.status).toBe(200);
     await settle();
     expect(delivered.map((e) => e.event)).toEqual([
@@ -286,7 +291,9 @@ describe("group rooms", () => {
     const member = await connect(b.token);
 
     const deleted = next(member, E.GROUP_DELETED);
-    await as(a.token).post(`/api/groups/${groupId}/leave`);
+    await as(a.token)
+      .post(`/api/groups/${groupId}/leave`)
+      .send({ action: "delete" });
     await deleted;
     expect(srv.io.sockets.adapter.rooms.has(groupId)).toBe(false);
   });
