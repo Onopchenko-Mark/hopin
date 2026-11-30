@@ -1,6 +1,5 @@
 "use client";
 
-import { loadStripe } from "@stripe/stripe-js";
 import { useState, useEffect } from "react";
 import { subscriptionApi } from "../../../../lib/apis/subscriptionAPI";
 import { useUserStore } from "@/stores/UserStore";
@@ -251,14 +250,8 @@ function SubscriptionDetail() {
                   }
                   subscriptionApi
                     .createCheckoutSession("standard")
-                    .then(async (session) => {
-                      const stripe = await loadStripe(
-                        process.env.NEXT_PUBLIC_STRIPE_PKEY!,
-                      );
-                      if (stripe === null) return;
-                      await stripe.redirectToCheckout({
-                        sessionId: session.id,
-                      });
+                    .then((session) => {
+                      window.location.assign(session.url);
                     })
                     .catch((error) => {
                       toast.error("Error occurred with subscribing");

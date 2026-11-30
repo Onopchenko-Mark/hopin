@@ -11,6 +11,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { useEffect } from "react";
 import { userApi } from "@/lib/apis/userAPI";
 import { subscriptionApi } from "@/lib/apis/subscriptionAPI";
+import { STRIPE_ENABLED } from "@/lib/flags";
 
 export default function HomePage() {
   const { group, createGroup } = useGroupStore();
@@ -20,6 +21,7 @@ export default function HomePage() {
 
   // Redirect users without subscriptions
   useEffect(() => {
+    if (!STRIPE_ENABLED) return;
     const checkSubscription = async () => {
       userApi.getSubscriptionStatus().then((stat) => {
         if (stat === "active") return;

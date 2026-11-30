@@ -7,6 +7,8 @@
 import fetch from "node-fetch";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:8080";
+// Must match the server: without Stripe the subscription routes and gate are off
+const STRIPE_ENABLED = process.env.STRIPE_ENABLED === "true";
 
 const colors = {
   red: "\x1b[31m",
@@ -107,9 +109,14 @@ async function testAuthenticationSecurity() {
   const protectedEndpoints = [
     { path: "/api/auth/me", method: "GET" },
     { path: "/api/users", method: "GET" },
-    { path: "/api/subscriptions/checkout-subscription", method: "POST" },
     { path: "/api/auth/signout", method: "POST" },
   ];
+  if (STRIPE_ENABLED) {
+    protectedEndpoints.push({
+      path: "/api/subscriptions/checkout-subscription",
+      method: "POST",
+    });
+  }
 
   let allBlocked = true;
   for (const endpoint of protectedEndpoints) {
@@ -504,7 +511,7 @@ async function runSecurityTests() {
 
   try {
     await testAuthenticationSecurity();
-    await testSubscriptionEnforcement();
+    if (STRIPE_ENABLED) await testSubscriptionEnforcement();
     await testRateLimiting();
     await testInputValidation();
 

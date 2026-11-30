@@ -4,8 +4,11 @@ import {
   resetFailAttempts,
 } from "./rate-limit.js";
 import { prisma } from "../lib/prisma.js";
+import { STRIPE_ENABLED } from "../lib/stripe.js";
 
 export async function requireSubscription(req, res, next) {
+  if (!STRIPE_ENABLED) return next();
+
   try {
     const userId = req.user?.id;
     if (!userId) {

@@ -92,7 +92,7 @@ async function runAllSecurityTests() {
     process.exit(1);
   }
 
-  const tests = [
+  const allTests = [
     {
       file: "comprehensive-security-tests.js",
       name: "Comprehensive Security Tests",
@@ -110,6 +110,11 @@ async function runAllSecurityTests() {
       description: "Abuse prevention and progressive penalties",
     },
   ];
+  // Subscription routes only exist when the server runs with Stripe enabled
+  const tests =
+    process.env.STRIPE_ENABLED === "true"
+      ? allTests
+      : allTests.filter((t) => t.file !== "subscription-test.js");
 
   const results = [];
   let totalDuration = 0;

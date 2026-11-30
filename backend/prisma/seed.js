@@ -20,6 +20,11 @@ async function seedPlan() {
 }
 
 async function main() {
+  // Read the flag here, not via lib/stripe.js: imports run before dotenv above
+  if (process.env.STRIPE_ENABLED !== "true") {
+    console.log("Stripe disabled, skipping plan seed");
+    return;
+  }
   await seedPlan();
 }
 

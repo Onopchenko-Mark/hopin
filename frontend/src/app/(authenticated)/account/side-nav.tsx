@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
+import { STRIPE_ENABLED } from "@/lib/flags";
 
 const links = [
   { name: "Profile", href: "/account" },
-  { name: "Subscription", href: "/account/subscribe" },
+  ...(STRIPE_ENABLED
+    ? [{ name: "Subscription", href: "/account/subscribe" }]
+    : []),
 ];
 
 export default function SideNav() {

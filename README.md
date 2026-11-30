@@ -21,6 +21,20 @@ cd backend
 npm test
 ```
 
+The subscription checks only run when `STRIPE_ENABLED=true` is set for the test run, matching the server under test.
+
+## Stripe (optional)
+
+Stripe is off by default. The app runs without any Stripe keys and every feature is free: the `/api/subscriptions` and `/api/webhooks` routes are not mounted, the subscription checks pass, and the subscribe page is hidden.
+
+To turn it on (for example in production, in test mode for a public demo):
+
+1. In the Stripe Dashboard, create a product with a monthly recurring price and give the price the nickname `standard` (the webhook handler checks it).
+2. Save a Customer Portal configuration (Settings > Billing > Customer portal); the "Manage subscription" button opens it.
+3. Add a webhook endpoint at `https://<api-host>/api/webhooks` with API version `2025-07-30.basil`, subscribed to `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed` and `customer.deleted`. Locally, `stripe listen --forward-to localhost:8080/api/webhooks` prints a signing secret instead.
+4. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key), `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret) and `STRIPE_PRICE_STANDARD` (the price id, stored by `npx prisma db seed`). The server refuses to start if the first two are missing.
+5. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
+
 ## Tech Stack
 
 - Frontend Framework: Next.js

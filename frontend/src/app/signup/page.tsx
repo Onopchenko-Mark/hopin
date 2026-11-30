@@ -9,6 +9,10 @@ import {
   sanitizeEmail,
   validatePassword,
 } from "@/utils/sanitize";
+import { STRIPE_ENABLED } from "@/lib/flags";
+
+// New users go straight to the app unless there is a subscription to pick
+const afterSignUp = STRIPE_ENABLED ? "/account/subscribe" : "/home";
 
 export default function SignUp() {
   const [errorMessage, setErrorMessage] = useState("");
@@ -43,12 +47,12 @@ export default function SignUp() {
         email,
         password,
         redirect: false,
-        callbackUrl: "/account/subscribe",
+        callbackUrl: afterSignUp,
       });
       if (res?.error) {
         setErrorMessage(res.error);
       } else if (res?.ok) {
-        window.location.href = "/account/subscribe"; // Manual redirect after successful login
+        window.location.href = afterSignUp; // Manual redirect after successful login
       }
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -115,7 +119,7 @@ export default function SignUp() {
             onClick={() => {
               signIn("google", {
                 redirect: true,
-                callbackUrl: "/account/subscribe",
+                callbackUrl: afterSignUp,
               });
             }}
           >

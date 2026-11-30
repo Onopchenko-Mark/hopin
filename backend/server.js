@@ -12,6 +12,7 @@ import { webhookRouter } from "./routes/webhook-router.js";
 import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
 import { setupSocketServer } from "./lib/socket.js";
+import { STRIPE_ENABLED } from "./lib/stripe.js";
 
 const PORT = process.env.PORT || 8080;
 export const app = express();
@@ -22,7 +23,7 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "https://js.stripe.com"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         imgSrc: [
@@ -32,8 +33,8 @@ app.use(
           "blob:",
           "http://localhost:8080/uploads/avatars",
         ],
-        connectSrc: ["'self'", "https://api.stripe.com"],
-        frameSrc: ["'self'", "https://js.stripe.com"],
+        connectSrc: ["'self'"],
+        frameSrc: ["'self'"],
         objectSrc: ["'none'"],
         ...(process.env.NODE_ENV === "production" && {
           upgradeInsecureRequests: [],
@@ -54,11 +55,13 @@ app.use(
 );
 
 // Use raw body parser for webhook endpoint
-app.use(
-  "/api/webhooks",
-  express.raw({ type: "application/json" }),
-  webhookRouter,
-);
+if (STRIPE_ENABLED) {
+  app.use(
+    "/api/webhooks",
+    express.raw({ type: "application/json" }),
+    webhookRouter,
+  );
+}
 
 // Use JSON parser for other routes
 app.use(express.json());
@@ -80,7 +83,7 @@ app.use("/uploads/avatars", cors(corsOptions), express.static(avatarDir));
 app.use("/api/groups", groupRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
-app.use("/api/subscriptions", subscriptionRouter);
+if (STRIPE_ENABLED) app.use("/api/subscriptions", subscriptionRouter);
 // TODO: uncomment line 71
 // app.use("/api/groups/:groupId/fares", fareRouter);
 

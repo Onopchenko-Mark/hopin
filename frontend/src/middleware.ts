@@ -1,5 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { STRIPE_ENABLED } from "@/lib/flags";
 
 const validateTokenServer = async (accessToken: string) => {
     try {
@@ -72,9 +73,16 @@ export async function middleware(req: NextRequest) {
   try {
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
 
+    // Match a path and everything below it, but not "/groupX" for "/group"
+    const under = (p: string) => pathname === p || pathname.startsWith(p + "/");
     const isPublic = ["/", "/signup"].includes(pathname); // Also blocked for already signed in users
-    const requiresSubscription = ["/home", "/group"].includes(pathname);
-    const requiresAuth = ["/account", "/account/subscribe"].includes(pathname);
+    const requiresSubscription = ["/home", "/group"].some(under);
+    const requiresAuth = ["/account"].some(under);
+
+    // Without Stripe there is nothing to subscribe to
+    if (!STRIPE_ENABLED && under("/account/subscribe")) {
+      return NextResponse.redirect(new URL("/account", req.url));
+    }
 
     // Not logged in and trying to access non-public routes
     if (!token && (requiresSubscription || requiresAuth)) {
@@ -110,7 +118,7 @@ export async function middleware(req: NextRequest) {
     }
 
     // Not subscribed and trying to access subscription-only routes
-    if (token && requiresSubscription) {
+    if (STRIPE_ENABLED && token && requiresSubscription) {
       try {
         const subscriptionStatus = await checkSubscriptionStatus(
           token.id as string,

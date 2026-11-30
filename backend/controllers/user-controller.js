@@ -1,5 +1,5 @@
 import { prisma, userSafeSelect } from "../lib/prisma.js";
-import { stripe } from "../lib/stripe.js";
+import { STRIPE_ENABLED, stripe } from "../lib/stripe.js";
 import {
   consumeFailedAttempts,
   checkRateLimit,
@@ -198,8 +198,11 @@ export async function getSubscriptionstatus(req, res, next) {
     }
 
     await resetFailAttempts(req);
+    // Without Stripe every feature is free, so report everyone as subscribed
     return res.status(200).json({
-      subscriptionStatus: user.subscription?.status || "inactive",
+      subscriptionStatus: STRIPE_ENABLED
+        ? user.subscription?.status || "inactive"
+        : "active",
     });
   } catch (error) {
     console.error("Error getting subscription status:", error);
@@ -558,13 +561,17 @@ export async function deleteUser(req, res, next) {
       return res.status(404).json({ error: "User not found" });
     }
 
-    // delete user from stripe too if they have a subscription
-    if (user.subscription?.customerId) {
-      await stripe.customers.del(user.subscription.customerId);
-    }
-
     // delete from db (subscription will be deleted via cascade)
     await prisma.user.delete({ where: { id: userId } });
+
+    // Best effort: the account is already gone, so a Stripe failure must not
+    // fail the request
+    const customerId = user.subscription?.customerId;
+    if (stripe && customerId) {
+      await stripe.customers.del(customerId).catch((error) => {
+        console.error("Failed to delete Stripe customer", customerId, error);
+      });
+    }
 
     await resetFailAttempts(req);
     return res.status(204).end();
