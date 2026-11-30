@@ -19,7 +19,12 @@ export function validateName(name) {
     throw new Error("Name is required");
   }
 
-  const nameRegex = /^[a-z ,.'-]+$/i;
+  if (sanitized.length > 100) {
+    throw new Error("Name must be at most 100 characters");
+  }
+
+  // Letters and digits of any script, combining accents, spaces and , . ' -
+  const nameRegex = /^[\p{L}\p{M}\p{N} ,.'-]+$/u;
   if (!nameRegex.test(sanitized)) {
     throw new Error("Name contains invalid characters");
   }

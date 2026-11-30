@@ -11,7 +11,9 @@ export function sanitizeText(input: string) {
 
 export function sanitizeName(name: string) {
   const sanitized = sanitizeText(name).trim();
-  const nameRegex = /^[a-z ,.'-]+$/i;
+  // The same rule as the backend: letters and digits of any script,
+  // combining accents, spaces and , . ' -
+  const nameRegex = /^[\p{L}\p{M}\p{N} ,.'-]+$/u;
   return nameRegex.test(sanitized) ? sanitized : "";
 }
 

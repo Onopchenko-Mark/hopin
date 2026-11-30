@@ -27,7 +27,7 @@ Open http://localhost:3000 and sign up with an email and password. Every other s
 
 - Busy ports: set `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT` or `REDIS_PORT` (defaults 3000, 8080, 5432, 6379), for example `FRONTEND_PORT=13000 BACKEND_PORT=18080 docker compose up --build`. Compose derives the URLs the apps need from these, so the `.env` files stay as they are.
 - Hot reload: `docker compose up --build --watch` syncs edits in `backend/` and `frontend/` into the running containers.
-- Reset: `docker compose down -v` stops everything and deletes the database volume. Do this too if Postgres refuses to start because an older volume was created by a different major version.
+- Reset: `docker compose down -v` stops everything and deletes the database and uploaded avatar volumes. Do this too if Postgres refuses to start because an older volume was created by a different major version.
 - Without Docker for the apps: start only the databases with `docker compose up -d postgres cache`, then run `npm ci` and `npm run dev` in `backend/` and `frontend/` (the backend also needs `npx prisma migrate deploy` once). npm 11 skips dependency install scripts, so after `npm ci` in `backend/` run `npm rebuild bcrypt @prisma/engines prisma @prisma/client`.
 
 `compose.prod.yaml` is the course deployment's overlay (nginx-proxy with Let's Encrypt), used as `docker compose -f compose.yaml -f compose.prod.yaml up -d`.

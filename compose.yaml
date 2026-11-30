@@ -51,6 +51,9 @@ services:
       CLIENT_URI: http://localhost:${FRONTEND_PORT:-3000}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
+    volumes:
+      # Uploaded avatars survive container rebuilds
+      - uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -68,6 +71,7 @@ services:
           target: /app
           ignore:
             - node_modules/
+            - uploads/
         - action: rebuild
           path: ./backend/package.json
     command: sh -c "npx prisma migrate deploy && npx prisma db seed && npm run dev"
@@ -103,3 +107,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads:

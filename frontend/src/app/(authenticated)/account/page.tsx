@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { sanitizeName } from "@/utils/sanitize";
 import { useUserStore } from "@/stores/UserStore";
 import Image from "next/image";
+import { avatarSrc } from "@/lib/avatar";
 
 interface FormData {
   name: string;
@@ -166,6 +167,8 @@ function UserAccount() {
   //   );
   // }
 
+  const avatar = avatarSrc(user?.avatar);
+
   // No user state
   if (!user) {
     return (
@@ -197,9 +200,9 @@ function UserAccount() {
                     height={96}
                     className="w-full h-full object-cover"
                   />
-                ) : user.avatar && !imageLoadError ? (
+                ) : avatar && !imageLoadError ? (
                   <img
-                    src={user.avatar}
+                    src={avatar}
                     alt={`${user.name || "User"}'s avatar`}
                     width={96}
                     height={96}
@@ -242,14 +245,14 @@ function UserAccount() {
                   id="avatar-upload"
                   name="avatar"
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   className="hidden"
                   onChange={handleFileChange}
                 />
               </div>
-            ) : user.avatar && !imageLoadError ? (
+            ) : avatar && !imageLoadError ? (
               <img
-                src={user.avatar}
+                src={avatar}
                 alt={`${user.name || "User"}'s avatar`}
                 width={96}
                 height={96}

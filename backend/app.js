@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import path from "path";
 import { authRouter } from "./routes/auth-router.js";
 import { userRouter } from "./routes/user-router.js";
 import { subscriptionRouter } from "./routes/subscription-router.js";
@@ -10,6 +9,7 @@ import { webhookRouter } from "./routes/webhook-router.js";
 import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
 import { STRIPE_ENABLED } from "./lib/stripe.js";
+import { AVATAR_DIR, AVATAR_URL_PATH } from "./lib/avatars.js";
 
 // Builds the Express app without listening or touching Redis, so tests can
 // mount it on their own http server. server.js does the listening.
@@ -29,13 +29,7 @@ export function createApp() {
             "https://fonts.googleapis.com",
           ],
           fontSrc: ["'self'", "https://fonts.gstatic.com"],
-          imgSrc: [
-            "'self'",
-            "data:",
-            "https:",
-            "blob:",
-            "http://localhost:8080/uploads/avatars",
-          ],
+          imgSrc: ["'self'", "data:", "https:", "blob:"],
           connectSrc: ["'self'"],
           frameSrc: ["'self'"],
           objectSrc: ["'none'"],
@@ -83,9 +77,25 @@ export function createApp() {
   app.get("/api/health", (req, res) => {
     res.status(200).json({ status: "Backend service healthy" });
   });
-  const avatarDir = path.join(process.cwd(), "uploads/avatars");
-  console.log(avatarDir);
-  app.use("/uploads/avatars", cors(corsOptions), express.static(avatarDir));
+  // Avatars are only ever images (jpeg and gif are names that uploads from
+  // before avatars were re-encoded may have). Should a file get there that is
+  // not, it must not run as a page on the API origin: other extensions are
+  // not served, the browser may not guess another type, and the CSP blocks
+  // scripts and gives a document opened from here an opaque origin.
+  app.use(
+    AVATAR_URL_PATH,
+    (req, res, next) =>
+      /^\/[\w-]+\.(png|jpe?g|webp|gif)$/i.test(req.path)
+        ? next()
+        : res.status(404).end(),
+    express.static(AVATAR_DIR, {
+      index: false,
+      setHeaders: (res) => {
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      },
+    }),
+  );
 
   app.use("/api/groups", groupRouter);
   app.use("/api/auth", authRouter);

@@ -9,6 +9,8 @@ import { disconnectUser, io } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { releaseLock } from "../middleware/lock.js";
 import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
+import { removeAvatar, saveAvatar } from "../lib/avatars.js";
+import { validateName } from "../utils/validateInput.js";
 
 // Helper function to broadcast user updates to group members
 const broadcastUserUpdate = async (userId, updateType = "update") => {
@@ -93,67 +95,55 @@ export async function getSubscriptionstatus(req, res, next) {
   }
 }
 
-// Update a user with optional avatar upload
-export async function updateProfile(req, res, next) {
+// Update the user's name and avatar. The route has already checked that the
+// user is updating their own profile.
+export async function updateProfile(req, res) {
   try {
-    const userId = req.params.id;
-    // Find and authorize user
-    const user = await findAndAuthorizeUser(userId, req.user.id, true);
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { avatar: true },
+    });
+    if (!user) return res.status(404).json({ error: "User not found" });
 
-    if (user) {
-      const { name } = req.body;
-      const updateData = {};
-      if (name !== undefined) {
-        if (typeof name !== "string" || name.trim().length === 0) {
-          if (await checkRateLimit(req, res)) return;
-          return res
-            .status(400)
-            .json({ error: "Name must be a non-empty string" });
-        }
-        updateData.name = name.trim();
+    const updateData = {};
+    if (req.body.name !== undefined) {
+      try {
+        updateData.name = validateName(req.body.name);
+      } catch (error) {
+        if (await checkRateLimit(req, res)) return;
+        return res.status(400).json({ error: error.message });
       }
-      // Commented out since we don't have password changing feature in the frontend
-      // if (password !== undefined) {
-      //   if (typeof password !== "string" || password.length < 6) {
-      //     return res
-      //       .status(400)
-      //       .json({ error: "Password must be at least 6 characters long" });
-      //   }
-      //   const salt = bcrypt.genSaltSync(10);
-      //   updateData.password = bcrypt.hashSync(password, salt);
-      // }
-      if (req.file) {
-        // Construct the avatar URL using the filename, not the full path
-        const avatar = `http://localhost:8080/uploads/avatars/${req.file.filename}`;
-        updateData.avatar = avatar;
+    }
+    if (req.file) {
+      updateData.avatar = await saveAvatar(req.file.buffer);
+      if (!updateData.avatar) {
+        if (await checkRateLimit(req, res)) return;
+        return res
+          .status(400)
+          .json({ error: "The avatar must be a PNG, JPEG or WebP image" });
       }
+    }
 
-      const updatedUser = await prisma.user.update({
-        where: { id: user.id },
+    const updatedUser = await prisma.user
+      .update({
+        where: { id: req.user.id },
         data: updateData,
         select: userSafeSelect,
+      })
+      .catch(async (error) => {
+        await removeAvatar(updateData.avatar); // nothing refers to it
+        throw error;
       });
-      await resetFailAttempts(req);
-      if (Object.keys(updateData).length > 0) {
-        await broadcastUserUpdate(user.id, "profileUpdate");
-      }
-      return res.json(updatedUser);
-    } else {
-      await consumeFailedAttempts(req, next);
-      return res.status(404).json({ error: "User not found" });
+    if (updateData.avatar) await removeAvatar(user.avatar);
+
+    await resetFailAttempts(req);
+    if (Object.keys(updateData).length > 0) {
+      await broadcastUserUpdate(req.user.id, "profileUpdate");
     }
+    return res.json(updatedUser);
   } catch (error) {
     console.error("Error updating user:", error);
-    await consumeFailedAttempts(req, next);
-    if (error.message === "Invalid user ID format") {
-      return res.status(400).json({ error: error.message });
-    }
-    if (error.message === "User not found") {
-      return res.status(404).json({ error: error.message });
-    }
-    if (error.message === "You can only update your own profile") {
-      return res.status(403).json({ error: error.message });
-    }
+    await consumeFailedAttempts(req);
     res.status(500).json({ error: "Failed to update user" });
   } finally {
     await releaseLock(req.lockKey);
@@ -346,6 +336,7 @@ export async function deleteUser(req, res, next) {
     });
     if (removal) await announceRemoval(removal);
     disconnectUser(userId);
+    await removeAvatar(user.avatar);
 
     // Best effort: the account is already gone, so a Stripe failure must not
     // fail the request

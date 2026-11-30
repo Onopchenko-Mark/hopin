@@ -6,6 +6,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { UserCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
+import { avatarSrc } from "@/lib/avatar";
 
 export default function Header() {
   const { user } = useUserStore();
@@ -14,6 +15,7 @@ export default function Header() {
   const router = useRouter();
   const currPath = usePathname();
   const signOut = useUserStore((state) => state.signOut);
+  const avatar = avatarSrc(user?.avatar);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -46,10 +48,10 @@ export default function Header() {
               setIsDropdownOpen(!isDropdownOpen);
             }}
           >
-            {user?.avatar ? (
+            {avatar ? (
               <img
-                src={user?.avatar}
-                alt={`${user.name || "User"}'s avatar`}
+                src={avatar}
+                alt={`${user?.name || "User"}'s avatar`}
                 className="w-8 h-8 rounded-full right-0"
               />
             ) : (

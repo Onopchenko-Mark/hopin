@@ -2,7 +2,6 @@ import { Router } from "express";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireSubscription } from "../middleware/subscription-check.js";
 import multer from "multer";
-import path from "path";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { createLock } from "../middleware/lock.js";
 import {
@@ -18,60 +17,57 @@ import {
     updateDestination,
     getUserGroup,
 } from "../controllers/user-controller.js";
-import fs from "fs";
+import { MAX_AVATAR_BYTES } from "../lib/avatars.js";
 
 export const userRouter = Router();
 
-// Make sure the uploads directory exists
-const avatarDir = path.join(process.cwd(), "uploads/avatars");
-if (!fs.existsSync(avatarDir)) {
-    fs.mkdirSync(avatarDir, { recursive: true });
+// The avatar is kept in memory: updateProfile checks it and writes the file.
+// The only text fields are name and the current avatar path, so text is
+// capped too, or many large fields could fill memory.
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: MAX_AVATAR_BYTES,
+        files: 1,
+        fields: 2,
+        fieldSize: 1024,
+    },
+}).single("avatar");
+
+function parseUpload(req, res, next) {
+    upload(req, res, (error) => {
+        if (!error) return next();
+        const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+        res.status(status).json({ error: error.message });
+    });
 }
 
-// Configure multer
-const storage = multer.diskStorage({
-    destination: function(req, file, cb) {
-        cb(null, avatarDir);
-    },
-    filename: function(req, file, cb) {
-        const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-        cb(
-            null,
-            file.fieldname + "-" + uniqueSuffix + path.extname(file.originalname),
-        );
-    },
-});
+// Refuses another user's profile before the request body is read
+function requireSelf(req, res, next) {
+    if (req.params.id !== req.user.id) {
+        return res
+            .status(403)
+            .json({ error: "You can only update your own profile" });
+    }
+    next();
+}
 
-const upload = multer({
-    storage: storage,
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
-    fileFilter: (req, file, cb) => {
-        if (file.mimetype.startsWith("image/")) {
-            cb(null, true);
-        } else {
-            cb(new Error("Only image files are allowed!"), false);
-        }
-    },
-});
-
-// Serve avatar files from the uploads directory
-// userRouter.use("/uploads/avatars", express.static(avatarDir));
-
-// Update a user with optional avatar upload
+// Update the user's name and avatar. The lock is taken last, so a request
+// rejected before the controller runs does not hold it.
 userRouter.patch(
     "/:id",
     authenticateToken,
-    upload.single("avatar"),
-    createLock("updateProfileLock"),
+    requireSelf,
     checkContentType("multipart/form-data"),
+    parseUpload,
     validateRequestSchema({
         bodySchema: {
             name: { required: false, type: "string" },
             avatar: { required: false, type: "string" },
-            // password: { required: false, type: "string" }, // Since we are not allowing in the frontend
         },
         paramsSchema: { id: { required: true, type: "string" } },
     }),
+    createLock("updateProfileLock"),
     handleMiddlewareErrors,
     updateProfile,
 );

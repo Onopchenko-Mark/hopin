@@ -4,6 +4,7 @@ import { useUserStore } from "@/stores/UserStore";
 import { useGroupStore } from "@/stores/GroupStore";
 import { centerOnLocation, useMapStore } from "@/stores/MapStore";
 import { User } from "@/types/user";
+import { avatarSrc } from "@/lib/avatar";
 
 // Custom hook to manage user markers on the map
 export const useUserMarkers = () => {
@@ -139,38 +140,67 @@ export const useUserMarkers = () => {
   }, [clearAllMarkers]);
 };
 
-// Create custom DOM element marker for users
+// Create custom DOM element marker for users. Names and avatars come from
+// other users, so they are only ever set as text and properties, never parsed
+// as HTML.
 const createUserMarker = (user: User, isCurrent: boolean): mapboxgl.Marker => {
   const el = document.createElement("div");
   el.className = "user-marker flex flex-col items-center justify-center gap-1";
 
-  const markerSize = isCurrent ? "w-12 h-12" : "w-10 h-10";
-  const shadowClass = isCurrent ? "shadow-lg" : "shadow-md";
-  const labelText = isCurrent ? "You" : user.name;
+  const circle = document.createElement("div");
+  circle.className = `relative rounded-full overflow-hidden border-2 border-white ${
+    isCurrent ? "w-12 h-12 shadow-lg" : "w-10 h-10 shadow-md"
+  }`;
+  const avatar = avatarSrc(user.avatar);
+  if (avatar) {
+    const img = document.createElement("img");
+    img.src = avatar;
+    img.alt = `${user.name || "User"}'s avatar`;
+    img.className = "w-full h-full object-cover opacity-70";
+    circle.appendChild(img);
+  } else {
+    const ring = document.createElement("div");
+    ring.className =
+      "absolute inset-[1px] rounded-full border-2 border-gray-500 z-10 pointer-events-none";
+    const icon = document.createElement("div");
+    icon.className = "w-full h-full flex items-center justify-center";
+    icon.appendChild(createPersonIcon());
+    circle.append(ring, icon);
+  }
 
-  const avatarContent = user.avatar
-    ? `<img src="${user.avatar}" alt="${user.name || "User"}'s avatar"
-           class="w-full h-full object-cover opacity-70" />`
-    : `
-        <div class="absolute inset-[1px] rounded-full border-2 border-gray-500 z-10 pointer-events-none"></div>
-        <div class="w-full h-full flex items-center justify-center">
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-full h-full text-gray-500" fill="none"
-               viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
-            <path d="M18 20a6 6 0 0 0-12 0" />
-            <circle cx="12" cy="10" r="4" />
-          </svg>
-        </div>`;
+  const label = document.createElement("span");
+  label.className = "label-sm bg-white text-gray-900 px-1 shadow-xs rounded";
+  label.textContent = isCurrent ? "You" : user.name;
 
-  el.innerHTML = `
-    <div class="relative rounded-full overflow-hidden border-2 border-white ${markerSize} ${shadowClass}">
-      ${avatarContent}
-    </div>
-    <span class="label-sm bg-white text-gray-900 px-1 shadow-xs rounded">${labelText}</span>`;
-
+  el.append(circle, label);
   return new mapboxgl.Marker(el, {
     anchor: "center",
     offset: [0, 12], // Offset downward to center the avatar circle on the location
   });
+};
+
+const svgElement = (tag: string, attributes: Record<string, string>) => {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    el.setAttribute(name, value);
+  }
+  return el;
+};
+
+// A grey outline of a person, shown when a user has no avatar
+const createPersonIcon = () => {
+  const svg = svgElement("svg", {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1",
+    class: "w-full h-full text-gray-500",
+  });
+  svg.append(
+    svgElement("path", { d: "M18 20a6 6 0 0 0-12 0" }),
+    svgElement("circle", { cx: "12", cy: "10", r: "4" })
+  );
+  return svg;
 };
 
 // Create custom DOM element marker for driver

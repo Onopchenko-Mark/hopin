@@ -13,8 +13,7 @@ export const useMapInit = () => {
       if (map) {
         const container = map.getContainer();
         if (el.contains(container)) return;
-        el.innerHTML = "";
-        el.appendChild(container);
+        el.replaceChildren(container);
         map.resize();
         return;
       }
