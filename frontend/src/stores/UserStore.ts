@@ -62,23 +62,26 @@ export const useUserStore = create<UserState>((set, get) => ({
     if (currentUser) set({ user: { ...currentUser, location } });
   },
 
+  // The user is not cleared here: the page reload that ends the sign-out
+  // resets the store, and clearing it first flashes the signed-out screen
+  // with a "You must be logged in" error
   signOut: async () => {
     try {
       await authApi.signOut();
     } catch (error) {
       console.error("Backend sign out failed:", error);
     } finally {
-      set({ user: null });
       await nextAuthSignOut({ callbackUrl: "/" });
     }
   },
 
+  // The caller signs out next, which also leaves the page. Navigating here
+  // as well would abort that sign-out midway, which strands the user on
+  // NextAuth's sign-out confirmation page.
   deleteAccount: async () => {
     try {
       await userApi.deleteUser();
-      set({ user: null });
       toast.success("Account deleted successfully");
-      window.location.href = "/";
     } catch (error: unknown) {
       console.error("Error deleting account:", error);
       toast.error("Failed to delete account. Please try again.");

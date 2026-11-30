@@ -1,7 +1,6 @@
 import { getApi, getAuthenticatedApi, getCachedSession } from "./api";
 import { handleApiError } from "@/utils/apiUtils";
 import { AxiosError } from "axios";
-import { signOut as nextAuthSignOut } from "next-auth/react";
 
 export interface SignupData {
   email: string;
@@ -100,7 +99,9 @@ export const authApi = {
   },
 
   /**
-   * Sign out the current user
+   * Revokes the backend token. The caller then ends the NextAuth session;
+   * doing that here too would start a second sign-out that the first one's
+   * redirect aborts.
    */
   signOut: async (): Promise<{ message: string }> => {
     try {
@@ -116,9 +117,6 @@ export const authApi = {
         error,
       );
     }
-
-    // Clear NextAuth session
-    await nextAuthSignOut({ callbackUrl: "/" });
 
     return { message: "Signed out successfully" };
   },

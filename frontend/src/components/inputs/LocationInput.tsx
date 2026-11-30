@@ -13,6 +13,7 @@ import { fetchMapboxPlaces } from "@/lib/apis/placesAPI";
 import Input from "./Input";
 import { Place } from "@/types/location";
 import { clearRoute } from "@/stores/MapStore";
+import { useUserStore } from "@/stores/UserStore";
 
 type Feature = {
   id: string;
@@ -58,7 +59,11 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
           }
 
           try {
-            const data = await fetchMapboxPlaces(searchQuery);
+            // Without a bias, a street name matches towns anywhere first
+            const data = await fetchMapboxPlaces(
+              searchQuery,
+              useUserStore.getState().user?.location,
+            );
             if (data?.features) {
               setResults(data.features);
             }
