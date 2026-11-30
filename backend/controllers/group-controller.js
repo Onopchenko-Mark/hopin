@@ -1,5 +1,6 @@
 import generateGroupId from "../utils/generateGroupId.js";
-import { io } from "../lib/socket.js";
+import { closeGroupRoom, io, setGroupRoom } from "../lib/socket.js";
+import { SocketEvents } from "../lib/socket-events.js";
 import { prisma, userSafeSelect } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 
@@ -77,13 +78,7 @@ export const createGroup = async (req, res) => {
       },
     });
 
-    // Notify the user via socket that they have created a new group
-    const socketId = await redisClient.HGET("userSockets", userId);
-    if (socketId) {
-      io.to(socketId).emit("group_created", {
-        groupId: newGroupId,
-      });
-    }
+    await setGroupRoom(userId, newGroupId);
 
     res.status(201).json(groupWithDetails);
   } catch (error) {
@@ -162,11 +157,11 @@ export const joinGroup = async (req, res) => {
       },
     });
 
-    // Instruct client to join the socket room
-    const socketId = await redisClient.HGET("userSockets", userId);
-    if (socketId) {
-      io.to(socketId).emit("join_group", { groupId });
-    }
+    // Tell the existing members, then move the joiner's sockets into the room
+    io.to(groupId).emit(SocketEvents.NEW_MEMBER, {
+      user: group.members.find((m) => m.id === userId),
+    });
+    await setGroupRoom(userId, groupId);
 
     res.status(200).json(group);
   } catch (error) {
@@ -243,6 +238,9 @@ export const leaveGroup = async (req, res) => {
       }
     });
 
+    // The leaver stops receiving the group's events at once
+    await setGroupRoom(userId, null);
+
     // Handle post-transaction cleanup and notifications
     if (isOwner || isLastMember) {
       // Remove the group ID from Redis
@@ -254,17 +252,18 @@ export const leaveGroup = async (req, res) => {
 
       if (isOwner) {
         // Notify all members that the group has been deleted
-        io.to(groupId).emit("group_deleted", {
+        io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
           reason: "owner_left",
           message: "Group was deleted because the owner left",
         });
+        closeGroupRoom(groupId);
       } else {
         // Last member left - no one to notify
         console.log(`Group ${groupId} deleted as last member left`);
       }
     } else {
       // Notify remaining members that the user has left
-      io.to(groupId).emit("member_left", {
+      io.to(groupId).emit(SocketEvents.MEMBER_LEFT, {
         userId,
         username:
           group.members.find((m) => m.id === userId)?.name || "Unknown user",
@@ -376,7 +375,7 @@ export const becomeDriver = async (req, res) => {
     });
 
     // Emit a socket event to notify all members that the user has become the driver
-    io.to(groupId).emit("driver_changed", {
+    io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: updatedGroup.driver,
       message: `${updatedGroup.driver.name} is now the driver`,
     });
@@ -427,7 +426,7 @@ export const unbecomeDriver = async (req, res) => {
     });
 
     // Emit a socket event to notify all members that the driver has changed
-    io.to(groupId).emit("driver_changed", {
+    io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: null,
       message: `${group.driver.name} is no longer the driver`,
     });
@@ -472,7 +471,9 @@ export const updateGroupRoute = async (req, res) => {
       },
     });
 
-    io.to(groupId).emit("route_updated", { route: updatedGroup.route });
+    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, {
+      route: updatedGroup.route,
+    });
 
     return res.status(200).json(updatedGroup);
   } catch (error) {

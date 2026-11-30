@@ -1,5 +1,6 @@
 import { useGroupStore } from "@/stores/GroupStore";
 import { useSocketStore } from "@/stores/SocketStore";
+import { SocketEvents } from "@/lib/socketEvents";
 import { useUserStore } from "@/stores/UserStore";
 import { useEffect, useState } from "react";
 
@@ -42,7 +43,7 @@ export default function useDeviceOrientation() {
   // Sync the user heading with the server
   useEffect(() => {
     if (!isDriver || heading === null || !socket) return;
-    socket.emit("update_heading", { heading });
+    socket.emit(SocketEvents.UPDATE_HEADING, { heading });
   }, [heading, isDriver, socket]);
 
   return heading;

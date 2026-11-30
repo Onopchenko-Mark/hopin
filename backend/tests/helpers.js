@@ -1,6 +1,5 @@
 import http from "node:http";
 import bcrypt from "bcrypt";
-import { vi } from "vitest";
 import { io as ioClient } from "socket.io-client";
 import { createApp } from "../app.js";
 import { setupSocketServer } from "../lib/socket.js";
@@ -41,11 +40,10 @@ export async function startServer() {
   };
 }
 
-// Connects like the frontend's SocketStore. Resolves once the server's async
-// connection handler has finished (it registers "disconnect" last), so no
-// handler is still querying the database when the next test truncates it.
+// Connects like the frontend's SocketStore. The server's connection handler
+// is synchronous, so by the time "connect" fires the socket is in its rooms.
 // Rejects with the server's error if the handshake is refused.
-export async function connectSocket({ url, io }, token) {
+export async function connectSocket({ url }, token) {
   const socket = ioClient(url, {
     auth: token ? { token } : {},
     transports: ["websocket"],
@@ -58,11 +56,6 @@ export async function connectSocket({ url, io }, token) {
       socket.close();
       reject(err);
     });
-  });
-  await vi.waitFor(() => {
-    if (!io.sockets.sockets.get(socket.id)?.listenerCount("disconnect")) {
-      throw new Error("connection handler still running");
-    }
   });
   return socket;
 }

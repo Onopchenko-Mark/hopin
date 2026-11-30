@@ -1,0 +1,315 @@
+import { randomUUID } from "node:crypto";
+import jwt from "jsonwebtoken";
+import request from "supertest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import redisClient from "../lib/redis.js";
+import { SocketEvents as E } from "../lib/socket-events.js";
+import { signJWT } from "../utils/jwt.js";
+import {
+  TEST_PASSWORD,
+  connectSocket,
+  createUser,
+  startServer,
+} from "./helpers.js";
+
+let srv;
+const open = [];
+beforeAll(async () => {
+  srv = await startServer();
+});
+afterEach(() => open.splice(0).forEach((s) => s.close()));
+afterAll(() => srv.close());
+
+const connect = async (token) => {
+  const socket = await connectSocket(srv, token);
+  open.push(socket);
+  return socket;
+};
+
+const as = (token) =>
+  new Proxy(
+    {},
+    {
+      get: (_, method) => (url) =>
+        request(srv.server)
+          [method](url)
+          .set("Authorization", `Bearer ${token}`),
+    },
+  );
+
+// Every event a socket receives, in order
+const record = (socket) => {
+  const events = [];
+  socket.onAny((event, payload) => events.push({ event, payload }));
+  return events;
+};
+const next = (socket, event) =>
+  new Promise((resolve) => socket.once(event, resolve));
+// Lets any broadcast still in flight arrive before asserting that none did
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+const roomsOf = (socket) => srv.io.sockets.sockets.get(socket.id).rooms;
+
+const move = async ({ user, token }, latitude = 43.66, longitude = -79.39) => {
+  const res = await as(token)
+    .patch(`/api/users/${user.id}/position?field=location`)
+    .send({ latitude, longitude });
+  expect(res.status).toBe(200);
+};
+
+// Owner creates a group and every member joins it over REST
+const makeGroup = async (owner, ...members) => {
+  const res = await as(owner.token).post("/api/groups");
+  expect(res.status).toBe(201);
+  for (const m of members) {
+    const join = await as(m.token).post(`/api/groups/${res.body.id}/join`);
+    expect(join.status).toBe(200);
+  }
+  return res.body.id;
+};
+
+describe("handshake", () => {
+  test("joins the user room and the group the database says", async () => {
+    const a = await createUser();
+    const groupId = await makeGroup(a);
+    const socket = await connect(a.token);
+    expect(roomsOf(socket)).toEqual(
+      new Set([socket.id, `user:${a.user.id}`, groupId]),
+    );
+  });
+
+  test("rejects a signed-out token", async () => {
+    const a = await createUser();
+    expect((await as(a.token).post("/api/auth/signout")).status).toBe(200);
+    await expect(connect(a.token)).rejects.toThrow("Authentication error");
+  });
+
+  test("rejects a refresh-type token even if its jti is stored", async () => {
+    const { user } = await createUser();
+    const jti = randomUUID();
+    await redisClient.set(`jti:${jti}`, "1");
+    const token = jwt.sign(
+      { id: user.id, email: user.email, type: "refresh", jti },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" },
+    );
+    await expect(connect(token)).rejects.toThrow("Authentication error");
+  });
+
+  test("rejects a validly signed token that was never issued", async () => {
+    const { user } = await createUser();
+    const token = jwt.sign(
+      { id: user.id, email: user.email, type: "access", jti: randomUUID() },
+      process.env.JWT_SECRET,
+      { expiresIn: "1h" },
+    );
+    await expect(connect(token)).rejects.toThrow("Authentication error");
+  });
+
+  test("deleting the account closes its sockets and rejects its token", async () => {
+    const a = await createUser();
+    const socket = await connect(a.token);
+    const closed = next(socket, "disconnect");
+    expect((await as(a.token).delete(`/api/users/${a.user.id}`)).status).toBe(
+      204,
+    );
+    expect(await closed).toBe("io server disconnect");
+    await expect(connect(a.token)).rejects.toThrow("Authentication error");
+    // The server is still up
+    const b = await createUser();
+    expect((await connect(b.token)).connected).toBe(true);
+  });
+
+  test("signing out closes the sockets of that token only", async () => {
+    const a = await createUser();
+    const otherSession = await signJWT(a.user.id, a.user.email);
+    const signedOut = await connect(a.token);
+    const kept = await connect(otherSession);
+    const closed = next(signedOut, "disconnect");
+    expect((await as(a.token).post("/api/auth/signout")).status).toBe(200);
+    expect(await closed).toBe("io server disconnect");
+    await settle();
+    expect(kept.connected).toBe(true);
+  });
+
+  test("signing in again closes the sockets of the replaced token", async () => {
+    const a = await createUser();
+    const socket = await connect(a.token);
+    const closed = next(socket, "disconnect");
+    const res = await as(a.token)
+      .post("/api/auth/signin")
+      .send({ email: a.user.email, password: TEST_PASSWORD });
+    expect(res.status).toBe(200);
+    expect(await closed).toBe("io server disconnect");
+    await expect(connect(a.token)).rejects.toThrow("Authentication error");
+  });
+});
+
+describe("payloads", () => {
+  test("empty or malformed payloads do not crash the server", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const driver = await as(a.token).post(`/api/groups/${groupId}/become-driver`);
+    expect(driver.status).toBe(200);
+    const socket = await connect(a.token);
+    const watcher = await connect(b.token);
+    const got = record(watcher);
+
+    for (const payload of [
+      undefined,
+      null,
+      42,
+      "north",
+      [],
+      {},
+      { heading: "90" },
+      { heading: null },
+      { heading: { $gt: 0 } },
+    ]) {
+      socket.emit(E.UPDATE_HEADING, payload);
+    }
+    socket.emit(E.UPDATE_HEADING);
+    // The removed client-driven join is ignored, with or without a payload
+    socket.emit("join_room");
+    socket.emit("join_room", { groupId });
+    await settle();
+
+    expect(got).toEqual([]);
+    expect(socket.connected).toBe(true);
+    expect((await connect(b.token)).connected).toBe(true);
+  });
+});
+
+describe("group rooms", () => {
+  test("an outsider receives nothing from a group", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const outsider = await createUser();
+    const groupId = await makeGroup(a, b);
+    const member = await connect(b.token);
+    const delivered = record(member);
+    const spy = await connect(outsider.token);
+    const leaked = record(spy);
+
+    // The old way in: ask to join the room by its code
+    spy.emit("join_room", { groupId });
+    await settle();
+    expect(roomsOf(spy)).not.toContain(groupId);
+
+    await move(a);
+    const driver = await as(b.token).post(`/api/groups/${groupId}/become-driver`);
+    expect(driver.status).toBe(200);
+    const route = await as(b.token)
+      .put(`/api/groups/${groupId}/route`)
+      .send({ distance: 1 });
+    expect(route.status).toBe(200);
+    await settle();
+    expect(delivered.map((e) => e.event)).toEqual([
+      E.MEMBER_UPDATED,
+      E.DRIVER_CHANGED,
+      E.ROUTE_UPDATED,
+    ]);
+    expect(leaked).toEqual([]);
+  });
+
+  test("a member update reaches the other members", async () => {
+    const a = await createUser({ name: "Alice" });
+    const b = await createUser();
+    await makeGroup(a, b);
+    const member = await connect(b.token);
+
+    const updated = next(member, E.MEMBER_UPDATED);
+    await move(a, 43.7, -79.4);
+    const { user } = await updated;
+    expect(user).toMatchObject({
+      id: a.user.id,
+      name: "Alice",
+      location: { latitude: 43.7, longitude: -79.4 },
+    });
+  });
+
+  test("two tabs of one user both receive events, and closing one keeps the other", async () => {
+    const a = await createUser();
+    const b = await createUser({ name: "Bob" });
+    const tab1 = await connect(b.token);
+    const tab2 = await connect(b.token);
+    const owner = await connect(a.token);
+
+    // Joining is announced by the server and moves every tab into the room
+    const announced = next(owner, E.NEW_MEMBER);
+    const groupId = await makeGroup(a, b);
+    expect((await announced).user).toMatchObject({
+      id: b.user.id,
+      name: "Bob",
+    });
+    expect(roomsOf(tab1)).toContain(groupId);
+    expect(roomsOf(tab2)).toContain(groupId);
+
+    const both = [next(tab1, E.MEMBER_UPDATED), next(tab2, E.MEMBER_UPDATED)];
+    await move(a);
+    await Promise.all(both);
+
+    tab1.close();
+    await settle();
+    const still = next(tab2, E.MEMBER_UPDATED);
+    await move(a, 43.8, -79.5);
+    expect((await still).user.location).toEqual({
+      latitude: 43.8,
+      longitude: -79.5,
+    });
+  });
+
+  test("leaving removes the socket from the room", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const owner = await connect(a.token);
+    const leaver = await connect(b.token);
+
+    const left = next(owner, E.MEMBER_LEFT);
+    expect(
+      (await as(b.token).post(`/api/groups/${groupId}/leave`)).status,
+    ).toBe(200);
+    expect((await left).userId).toBe(b.user.id);
+    expect(roomsOf(leaver)).not.toContain(groupId);
+
+    const after = record(leaver);
+    await move(a);
+    await settle();
+    expect(after).toEqual([]);
+  });
+
+  test("deleting the group tells the members and empties the room", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const member = await connect(b.token);
+
+    const deleted = next(member, E.GROUP_DELETED);
+    await as(a.token).post(`/api/groups/${groupId}/leave`);
+    await deleted;
+    expect(srv.io.sockets.adapter.rooms.has(groupId)).toBe(false);
+  });
+
+  test("only the driver's heading is broadcast, to the other members", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    await as(b.token).post(`/api/groups/${groupId}/become-driver`);
+    const passenger = await connect(a.token);
+    const driver = await connect(b.token);
+    const driverGot = record(driver);
+    const passengerGot = record(passenger);
+
+    passenger.emit(E.UPDATE_HEADING, { heading: 10 });
+    driver.emit(E.UPDATE_HEADING, { heading: 90 });
+    await settle();
+    expect(passengerGot).toEqual([
+      {
+        event: E.DRIVER_HEADING_UPDATED,
+        payload: { userId: b.user.id, heading: 90 },
+      },
+    ]);
+    expect(driverGot).toEqual([]);
+  });
+});

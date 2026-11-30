@@ -240,6 +240,17 @@ export const getUserGroup = async () => {
   }
 };
 
+// Re-reads the group without the loading state, so the page and map stay
+// mounted while a reconnected socket catches up
+export const resyncGroup = async () => {
+  try {
+    const group = await groupApi.getUserGroup();
+    useGroupStore.setState({ group });
+  } catch (error: unknown) {
+    console.error("Failed to resync group:", error);
+  }
+};
+
 export const createGroupRoute = async (checkpoints: Locatable[]) => {
   const { group } = useGroupStore.getState();
 

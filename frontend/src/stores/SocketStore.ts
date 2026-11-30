@@ -1,28 +1,33 @@
 import { create } from "zustand";
 import { Socket, io } from "socket.io-client";
+import { getSession } from "next-auth/react";
 import { initSocketHandlers } from "@/lib/initSocketHandlers";
 
 type SocketState = {
   socket: Socket | null;
-  connectSocket: (token: string) => void;
+  connectSocket: () => void;
   disconnectSocket: () => void;
 };
 
 const socketURI = process.env.NEXT_PUBLIC_SERVER_URI || "http://localhost:8080";
 
-export const useSocketStore = create<SocketState>((set) => ({
+export const useSocketStore = create<SocketState>((set, get) => ({
   socket: null,
-  connectSocket: (token) => {
+  connectSocket: () => {
+    get().socket?.disconnect();
     const socket = io(socketURI, {
-      auth: { token },
+      // Called on every (re)connect, so a reconnect sends the current token
+      // rather than the one the socket was created with
+      auth: (cb) => {
+        getSession({ broadcast: false }).then(
+          (session) => cb({ token: session?.accessToken }),
+          () => cb({}),
+        );
+      },
       withCredentials: true,
       transports: ["websocket"],
-      reconnectionAttempts: 5,
       reconnectionDelay: 1000,
-    });
-
-    socket.on("connect", () => {
-      console.log("WebSocket connected:", socket.id);
+      autoConnect: false,
     });
 
     socket.on("disconnect", (reason) => {
@@ -33,7 +38,9 @@ export const useSocketStore = create<SocketState>((set) => ({
       console.error("WebSocket connection error:", err);
     });
 
+    // Register every handler before connecting so no early event is missed
     initSocketHandlers(socket);
+    socket.connect();
     set({ socket });
   },
   disconnectSocket: () => {

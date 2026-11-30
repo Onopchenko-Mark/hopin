@@ -59,7 +59,9 @@ describe("socket", () => {
     const socket = await connectSocket(srv, token);
     try {
       expect(socket.connected).toBe(true);
-      expect(await redisClient.hGet("userSockets", user.id)).toBe(socket.id);
+      expect(srv.io.sockets.sockets.get(socket.id).rooms).toContain(
+        `user:${user.id}`,
+      );
     } finally {
       socket.close();
     }

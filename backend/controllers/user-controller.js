@@ -5,7 +5,8 @@ import {
   checkRateLimit,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
-import { io } from "../lib/socket.js";
+import { disconnectUser, io } from "../lib/socket.js";
+import { SocketEvents } from "../lib/socket-events.js";
 import { releaseLock } from "../middleware/lock.js";
 
 // Helper function to broadcast user updates to group members
@@ -18,7 +19,7 @@ const broadcastUserUpdate = async (userId, updateType = "update") => {
 
     if (user && user.groupId) {
       const { groupId, ...safeUser } = user;
-      io.to(groupId).emit("user_status_update", {
+      io.to(groupId).emit(SocketEvents.MEMBER_UPDATED, {
         user: safeUser,
         updateType,
         timestamp: new Date().toISOString(),
@@ -439,6 +440,7 @@ export async function deleteUser(req, res, next) {
 
     // delete from db (subscription will be deleted via cascade)
     await prisma.user.delete({ where: { id: userId } });
+    disconnectUser(userId);
 
     // Best effort: the account is already gone, so a Stripe failure must not
     // fail the request

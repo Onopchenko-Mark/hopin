@@ -1,10 +1,57 @@
 import { Server as SocketServer } from "socket.io";
 import jwt from "jsonwebtoken";
-import redisClient from "./redis.js";
-import { prisma, userSafeSelect } from "../lib/prisma.js";
+import { prisma } from "./prisma.js";
+import { SocketEvents } from "./socket-events.js";
+import { blacklistToken } from "../middleware/auth.js";
+import { verifyJWT } from "../utils/jwt.js";
 
 // Set by setupSocketServer; controllers emit through it.
 export let io;
+
+// Every socket of a user sits in this room, so one call reaches all their tabs
+export const userRoom = (userId) => `user:${userId}`;
+
+// Moves all of a user's sockets out of their current group room and into
+// groupId (or into none when groupId is null). Room membership is decided
+// here on the server only; clients cannot join rooms themselves.
+export async function setGroupRoom(userId, groupId) {
+  const sockets = await io.in(userRoom(userId)).fetchSockets();
+  for (const socket of sockets) {
+    for (const room of socket.rooms) {
+      if (room !== socket.id && room !== userRoom(userId)) socket.leave(room);
+    }
+    if (groupId) socket.join(groupId);
+  }
+}
+
+// Empties a deleted group's room
+export const closeGroupRoom = (groupId) => io.in(groupId).socketsLeave(groupId);
+
+// Closes the sockets that were opened with a token that is now revoked
+export async function disconnectToken(token) {
+  const { id, jti } = jwt.decode(token) ?? {};
+  if (!jti) return;
+  const sockets = await io.in(userRoom(id)).fetchSockets();
+  for (const socket of sockets) {
+    if (socket.data.jti === jti) socket.disconnect(true);
+  }
+}
+
+// Closes every socket of a user, e.g. when the account is deleted
+export const disconnectUser = (userId) =>
+  io.in(userRoom(userId)).disconnectSockets(true);
+
+// Wraps a handler so a bad payload or a failed query is logged instead of
+// becoming an unhandled rejection that takes the process down.
+const safe =
+  (event, handler) =>
+  async (...args) => {
+    try {
+      await handler(...args);
+    } catch (err) {
+      console.error(`Socket handler "${event}" failed:`, err);
+    }
+  };
 
 // Attaches Socket.IO to an http server (the real one in server.js, an
 // ephemeral one in tests) and returns it.
@@ -17,93 +64,58 @@ export const setupSocketServer = (server) => {
     },
   });
 
-  // Verify that the jwt token is valid before allowing the socket connection
-  io.use((socket, next) => {
-    const token = socket.handshake.auth.token;
-    if (!token) {
+  // Same checks as REST (revocation, token type and jti), plus the account
+  // must still exist.
+  io.use(async (socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string" || !token) {
       return next(new Error("Authentication token missing"));
     }
-
     try {
-      const user = jwt.verify(token, process.env.JWT_SECRET);
-      socket.user = user; // Attach user info to the socket object
+      if (await blacklistToken.isBlacklisted(token)) throw new Error("revoked");
+      const claims = await verifyJWT(token, false);
+      const user = await prisma.user.findUnique({
+        where: { id: claims.id },
+        select: { id: true, groupId: true },
+      });
+      if (!user) throw new Error("user not found");
+      const { jti, exp } = claims;
+      socket.data = { userId: user.id, groupId: user.groupId, jti, exp };
       next();
-    } catch (err) {
-      console.error("Socket connection error:", err);
+    } catch {
       next(new Error("Authentication error"));
     }
   });
 
-  io.on("connection", async (socket) => {
-    console.log("A user connected:", socket.id);
-    const userId = socket.user.id;
-    // Store the user's socket ID in Redis for later use
-    await redisClient.HSET("userSockets", userId, socket.id, (err) => {
-      if (err) {
-        console.error("Error storing socket ID in Redis:", err);
-        return;
-      }
-      console.log(`Stored socket ID ${socket.id} for user ${userId}`);
-    });
+  io.on("connection", (socket) => {
+    const { userId, groupId, exp } = socket.data;
+    socket.join(userRoom(userId));
+    if (groupId) socket.join(groupId);
 
-    // Rejoin the user socket to the group room if they are part of a group
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { groupId: true },
-    });
+    // The token is checked once per connection, so end it when it expires
+    const expiry = setTimeout(
+      () => socket.disconnect(true),
+      exp * 1000 - Date.now(),
+    );
 
-    if (user.groupId) {
-      socket.join(user.groupId);
-      console.log(`User ${userId} rejoined group ${user.groupId}`);
-    }
-
-    // Socket handlers
-    socket.on("join_room", async ({ groupId }) => {
-      console.log(`User ${userId} joining group ${groupId}`);
-      // Find the group by ID
-      await redisClient.SISMEMBER("groupIds", groupId, async (err, exists) => {
-        if (err) {
-          g;
-          console.error("Error checking group existence in Redis:", err);
-          return;
-        }
-        if (!exists) {
-          console.error(`Group ${groupId} does not exist`);
-          socket.emit("error", { message: "Group not found" });
-          return;
-        }
-      });
-
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: userSafeSelect,
-      });
-
-      // Join the user to the specific group room
-      io.to(groupId).emit("new_member", {
-        user,
-      });
-      socket.join(groupId);
-      console.log(`User ${userId} joined group ${groupId}`);
-    });
-
-    socket.on("update_heading", async ({ heading }) => {
-      // Broadcast the updated heading to the group if the user is a driver
-      const user = socket.user;
-
-      if (user.groupId) {
-        io.to(user.groupId).emit("driver_heading_updated", {
+    socket.on(
+      SocketEvents.UPDATE_HEADING,
+      safe(SocketEvents.UPDATE_HEADING, async (payload) => {
+        const heading = payload?.heading;
+        if (typeof heading !== "number" || !Number.isFinite(heading)) return;
+        const group = await prisma.group.findUnique({
+          where: { driverId: userId },
+          select: { id: true },
+        });
+        if (!group) return;
+        socket.to(group.id).emit(SocketEvents.DRIVER_HEADING_UPDATED, {
           userId,
           heading,
         });
-      }
-    });
+      }),
+    );
 
-    // Handle disconnection
-    socket.on("disconnect", async () => {
-      await redisClient.HDEL("userSockets", userId);
-      console.log("User disconnected:", socket.id);
-    });
+    socket.on("disconnect", () => clearTimeout(expiry));
   });
 
   return io;

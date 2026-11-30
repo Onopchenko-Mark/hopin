@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { invalidateJWT, signJWT } from "../utils/jwt.js";
 import { blacklistToken } from "../middleware/auth.js";
+import { disconnectToken } from "../lib/socket.js";
 import bcrypt from "bcrypt";
 import {
     consumeFailedAttempts,
@@ -172,7 +173,10 @@ export async function signin(req, res, next) {
 
         // Invalidate old token (rotate jti on login)
         const oldToken = req.headers["authorization"]?.split(" ")[1];
-        if (oldToken) await invalidateJWT(oldToken);
+        if (oldToken) {
+            await invalidateJWT(oldToken);
+            await disconnectToken(oldToken);
+        }
 
         // Generate a JWT token for the user
         const token = await signJWT(user.id, user.email);
@@ -232,6 +236,7 @@ export async function signout(req, res, next) {
             await invalidateJWT(token);
             // Add token to blacklist using the shared function
             await blacklistToken.add(token);
+            await disconnectToken(token);
             console.log("Token blacklisted:", token.substring(0, 20) + "...");
         }
 

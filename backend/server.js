@@ -7,6 +7,11 @@ import { setupSocketServer } from "./lib/socket.js";
 
 const PORT = process.env.PORT || 8080;
 
+// Backstop: a stray rejection is logged instead of killing every connection
+process.on("unhandledRejection", (err) => {
+  console.error("Unhandled rejection:", err);
+});
+
 await connectRedis();
 console.log("Redis client connected and ready");
 
