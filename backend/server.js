@@ -17,8 +17,16 @@ await connectRedis();
 logger.info("Redis connected");
 
 const server = http.createServer(createApp());
-setupSocketServer(server);
+const io = setupSocketServer(server);
 
 server.listen(PORT, "0.0.0.0", () => {
   logger.info(`HTTP server on http://localhost:${PORT}`);
+});
+
+// `docker stop` sends SIGTERM, which Node ignores as a container's PID 1
+// unless it is handled, so Docker would kill the server after 10 seconds.
+// Close the sockets and the HTTP server, letting requests in flight finish.
+process.once("SIGTERM", () => {
+  logger.info("SIGTERM received, shutting down");
+  io.close(() => process.exit(0));
 });

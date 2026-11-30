@@ -1,110 +1,121 @@
-# Production overlay from the course deployment (nginx-proxy with Let's
-# Encrypt in front of hop-in.dev). It extends compose.yaml:
-#   docker compose -f compose.yaml -f compose.prod.yaml up -d
-# Set LETSENCRYPT_EMAIL, POSTGRES_PASSWORD and NEXT_PUBLIC_MAPBOX_TOKEN (a
-# build arg) in the shell, and fill backend/.env and frontend/.env with
-# production values, including the Stripe keys (Stripe is on here).
+# Production stack: the frontend and backend images from GHCR with Postgres
+# and Redis, served through the shared reverse proxy in deploy/proxy, which
+# must be running first (it creates the external "proxy" network). See
+# "Deploy to production" in README.md. Every setting comes from .env.prod
+# (template: .env.prod.example):
+#
+#   docker compose -f compose.prod.yaml --env-file .env.prod up -d
+#
+# Only the two app containers join the proxy network; Postgres and Redis are
+# reachable from this project alone, and nothing publishes a host port. The
+# project name differs from the development stack's, so the two never share
+# volumes.
+
+name: hopin-prod
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://hopin:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/hopin
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@cache:6379
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+  CLIENT_URI: https://${APP_HOST:?Set APP_HOST}
+  # nginx-proxy is the one proxy in front; it appends the client address to
+  # X-Forwarded-For, which rate limits then key on
+  TRUST_PROXY: 1
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  STRIPE_ENABLED: ${STRIPE_ENABLED:-true}
+  STRIPE_SKEY: ${STRIPE_SKEY:-}
+  STRIPE_WEBHOOK_SIGNING_SECRET: ${STRIPE_WEBHOOK_SIGNING_SECRET:-}
+  STRIPE_PRICE_STANDARD: ${STRIPE_PRICE_STANDARD:-}
+  FREE_GROUP_SIZE: ${FREE_GROUP_SIZE:-4}
 
 services:
-  nginx-proxy:
-    image: jwilder/nginx-proxy
-    container_name: nginx-proxy
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - /var/run/docker.sock:/tmp/docker.sock:ro
-      - ./certs:/etc/nginx/certs:ro
-      - ./vhost:/etc/nginx/vhost.d
-      - ./html:/usr/share/nginx/html
-      - ./dhparam:/etc/nginx/dhparam
-    labels:
-      - com.github.nginx-proxy.nginx=true
-
-  nginx-proxy-acme:
-    image: nginxproxy/acme-companion
-    container_name: nginx-proxy-acme
+  # Applies new migrations and stores the Stripe price (both idempotent), then
+  # exits; the backend starts only after it succeeds
+  migrate:
+    image: &backend-image ghcr.io/onopchenko-mark/hopin-backend:${IMAGE_TAG:-latest}
+    environment: *backend-env
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    restart: "no"
     depends_on:
-      - nginx-proxy
-    restart: always
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./certs:/etc/nginx/certs
-      - ./vhost:/etc/nginx/vhost.d
-      - ./html:/usr/share/nginx/html
-      - ./acme:/etc/acme.sh
-    environment:
-      - DEFAULT_EMAIL=${LETSENCRYPT_EMAIL:-}
-
-  frontend:
-    image: ghcr.io/utsc-cscc09-programming-on-the-web/frontend-hopin:latest
-    container_name: frontend
-    build: !override
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_SERVER_URI: https://api.hop-in.dev
-        NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
-        NEXT_PUBLIC_STRIPE_ENABLED: "true"
-    restart: always
-    ports: !reset []
-    expose:
-      - "3000"
-    environment:
-      - NEXT_PUBLIC_SERVER_URI=https://api.hop-in.dev
-      - NEXTAUTH_URL=https://hop-in.dev
-      - VIRTUAL_HOST=hop-in.dev
-      - LETSENCRYPT_HOST=hop-in.dev
-      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-}
+      postgres:
+        condition: service_healthy
 
   backend:
-    image: ghcr.io/utsc-cscc09-programming-on-the-web/backend-hopin:latest
-    container_name: backend
-    build: !override
-      context: ./backend
-      dockerfile: Dockerfile
-    command: !reset null
-    restart: always
-    ports: !reset []
-    expose:
-      - "8080"
+    image: *backend-image
+    restart: unless-stopped
     environment:
-      - NODE_ENV=production
-      - STRIPE_ENABLED=true
-      - CLIENT_URI=https://hop-in.dev
-      # One proxy (nginx-proxy) in front, which sets X-Forwarded-For
-      - TRUST_PROXY=1
-      - VIRTUAL_HOST=api.hop-in.dev
-      - LETSENCRYPT_HOST=api.hop-in.dev
-      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-}
+      <<: *backend-env
+      VIRTUAL_HOST: ${API_HOST:?Set API_HOST}
+      VIRTUAL_PORT: 8080
+      LETSENCRYPT_HOST: ${API_HOST}
+    volumes:
+      - uploads:/app/uploads
+    networks:
+      default:
+        # The frontend uses this name: other projects on the proxy network
+        # may have their own "backend" service
+        aliases: [hopin-backend]
+      proxy:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      cache:
+        condition: service_healthy
+
+  frontend:
+    image: ghcr.io/onopchenko-mark/hopin-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NEXTAUTH_URL: https://${APP_HOST}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET}
+      SERVER_INTERNAL_URI: http://hopin-backend:8080
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      VIRTUAL_HOST: ${APP_HOST}
+      VIRTUAL_PORT: 3000
+      LETSENCRYPT_HOST: ${APP_HOST}
+    networks: [default, proxy]
+    depends_on:
+      backend:
+        condition: service_healthy
 
   postgres:
-    container_name: postgres
-    restart: always
-    ports: !reset []
+    image: postgres:17
+    restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_USER: hopin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: hopin
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hopin", "-d", "hopin"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
+  # Holds the ids of valid sign-in tokens (losing them signs everyone out) and
+  # the rate limit counters, so it is persisted too
   cache:
-    restart: always
-    ports: !reset []
+    image: redis:8
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--loglevel", "warning"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
-  # stripe-cli:
-  #   image: stripe/stripe-cli
-  #   container_name: stripe-cli
-  #   restart: unless-stopped
-  #   depends_on:
-  #     - backend
-  #   env_file:
-  #     - ./backend/.env
-  #   environment:
-  #     - STRIPE_DEVICE_NAME=hopin-docker
-  #   command: >
-  #     sh -c "
-  #       stripe login --api-key $STRIPE_SKEY &&
-  #       stripe listen --forward-to backend:8080/api/webhooks"
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
 
 networks:
-  default:
-    name: hopin-net
+  proxy:
+    external: true

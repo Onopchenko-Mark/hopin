@@ -32,7 +32,7 @@ Open http://localhost:3000 and sign up with an email and password. Every other s
 - Reset: `docker compose down -v` stops everything and deletes the database and uploaded avatar volumes. Do this too if Postgres refuses to start because an older volume was created by a different major version.
 - Without Docker for the apps: use Node 24 (`nvm use` reads `.nvmrc`), start only the databases with `docker compose up -d postgres cache`, then run `npm ci` and `npm run dev` in `backend/` and `frontend/` (the backend also needs `npx prisma migrate deploy` once). npm 11 skips dependency install scripts, so after `npm ci` in `backend/` run `npm rebuild bcrypt @prisma/engines prisma @prisma/client`.
 
-`compose.prod.yaml` is the course deployment's overlay (nginx-proxy with Let's Encrypt), used as `docker compose -f compose.yaml -f compose.prod.yaml up -d`.
+`compose.prod.yaml` is the production stack; see "Deploy to production" below.
 
 ## Running the Tests
 
@@ -81,6 +81,66 @@ To turn it on (for example in production, in test mode for a public demo):
 5. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
 
 Every subscription event is handled the same way: the backend reads the subscription's current state from Stripe and stores that, so events that arrive late, twice or out of order cannot roll it back. Events that can never apply (an unknown user, price or subscription, an expired checkout) are acknowledged so that Stripe stops retrying them; only failures worth a retry, such as the database or Stripe being unreachable, answer 500. After checkout Stripe sends the user back to the subscribe page, which waits up to 30 seconds for the webhook before showing the subscription.
+
+## Deploy to production
+
+Production is two Compose projects on one server, with nothing built there:
+
+- `deploy/proxy/compose.yaml`: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443, which routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion), which obtains and renews Let's Encrypt certificates. It creates the Docker network `proxy`. It belongs to no app, so other projects on the same server can sit behind it under their own host names.
+- `compose.prod.yaml`: HopIn itself. The frontend and backend images come from GHCR (`ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend`, version `IMAGE_TAG`), with Postgres 17 and Redis (password protected) in named volumes, and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` and the seed before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` lists and explains each one.
+
+### Images
+
+Both production images are multi-stage builds that run as the unprivileged `node` user with `NODE_ENV=production`, and both have a Docker healthcheck. The backend image holds only production dependencies and the generated Prisma client; the frontend image holds Next.js's standalone server. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments, and a frontend image works only for the API host it was built with:
+
+```bash
+docker build -t ghcr.io/onopchenko-mark/hopin-backend:v1 backend
+docker build -t ghcr.io/onopchenko-mark/hopin-frontend:v1 \
+  --build-arg NEXT_PUBLIC_SERVER_URI=https://api.hopin.example.com \
+  --build-arg NEXT_PUBLIC_MAPBOX_TOKEN=pk... \
+  --build-arg NEXT_PUBLIC_STRIPE_ENABLED=true \
+  frontend
+docker push ghcr.io/onopchenko-mark/hopin-backend:v1
+docker push ghcr.io/onopchenko-mark/hopin-frontend:v1
+```
+
+Build for the server's architecture (add `--platform linux/amd64` on an Apple silicon machine for an x86 server). Server secrets (`JWT_SECRET`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_SECRET`, the Stripe keys) never go into an image; the containers get them at runtime.
+
+### First deploy
+
+1. Create the server with Docker installed (2 GB of RAM for HopIn alone), open ports 80 and 443, and point DNS A records for the app host and the API host (for example `hopin.example.com` and `api.hopin.example.com`) at it. Docker keeps container logs forever by default; to rotate them, put `{"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}` in `/etc/docker/daemon.json` and restart Docker.
+2. Copy `compose.prod.yaml`, `.env.prod.example` and `deploy/proxy/compose.yaml` to the server (or clone the repository). If the GHCR packages are private, run `docker login ghcr.io` with a token that has the `read:packages` scope.
+3. Start the proxy, once per server:
+
+   ```bash
+   echo LETSENCRYPT_EMAIL=you@example.com > deploy/proxy/.env
+   docker compose -f deploy/proxy/compose.yaml up -d
+   ```
+
+4. Configure and start HopIn:
+
+   ```bash
+   cp .env.prod.example .env.prod   # fill in every value; see the comments
+   docker compose -f compose.prod.yaml --env-file .env.prod up -d
+   ```
+
+   Certificates are issued within a minute or two of the containers starting.
+
+5. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs. With Stripe on (the default in `.env.prod.example`), follow "Stripe (optional)" above; the webhook endpoint is `https://<api-host>/api/webhooks`.
+
+To deploy a new version, set `IMAGE_TAG` in `.env.prod` and run `docker compose -f compose.prod.yaml --env-file .env.prod pull`, then the same `up -d`; pending migrations run before the new backend starts.
+
+Another app can share the proxy: join the external `proxy` network and set `VIRTUAL_HOST`, `VIRTUAL_PORT` and `LETSENCRYPT_HOST` on its public containers. Service names are visible to every project on that network, so the HopIn frontend reaches its backend through the alias `hopin-backend` instead of the name `backend`, and other apps should likewise not rely on generic names there.
+
+### Backups
+
+A nightly database dump from cron (`crontab -e`; `%` must be escaped there), keeping two weeks, with the stack in `/srv/hopin` and an existing `/srv/hopin/backups` directory:
+
+```cron
+0 3 * * * cd /srv/hopin && docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_dump -U hopin -Fc hopin > backups/hopin-$(date +\%F).dump && find backups -name '*.dump' -mtime +14 -delete
+```
+
+Restore one with `docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U hopin -d hopin --clean --if-exists < backups/hopin-<date>.dump`. Avatars live in the `hopin-prod_uploads` volume; `docker run --rm -v hopin-prod_uploads:/uploads:ro -v "$PWD/backups":/backups alpine tar czf /backups/uploads.tgz -C /uploads .` archives them. Copy backups off the server as well.
 
 ## Tech Stack
 

@@ -6,3 +6,4 @@ Dockerfile*
 tests
 uploads/avatars/*
 !uploads/avatars/.gitkeep
+coverage

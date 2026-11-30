@@ -1,0 +1,60 @@
+# Shared reverse proxy for every app on the server, kept in its own project so
+# that no app owns it. nginx-proxy routes each request by host name to the
+# container whose VIRTUAL_HOST matches, and acme-companion obtains and renews
+# a Let's Encrypt certificate for each LETSENCRYPT_HOST. An app takes part by
+# joining the external "proxy" network this project creates (see
+# compose.prod.yaml). Start it once, before any app:
+#
+#   echo LETSENCRYPT_EMAIL=you@example.com > deploy/proxy/.env
+#   docker compose -f deploy/proxy/compose.yaml up -d
+
+name: proxy
+
+services:
+  nginx-proxy:
+    image: nginxproxy/nginx-proxy:1.11
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Nothing sits in front of this proxy, so clients may not set the
+      # X-Forwarded-Proto, -Host and -Port headers the apps see
+      TRUST_DOWNSTREAM_PROXY: "false"
+    labels:
+      # How acme-companion finds this container
+      - com.github.nginx-proxy.nginx
+    volumes:
+      - certs:/etc/nginx/certs:ro
+      - html:/usr/share/nginx/html
+      - /var/run/docker.sock:/tmp/docker.sock:ro
+    configs:
+      - source: uploads
+        target: /etc/nginx/conf.d/uploads.conf
+
+  acme-companion:
+    image: nginxproxy/acme-companion:2.8
+    restart: unless-stopped
+    environment:
+      DEFAULT_EMAIL: ${LETSENCRYPT_EMAIL:?Set LETSENCRYPT_EMAIL}
+    volumes:
+      - certs:/etc/nginx/certs
+      - html:/usr/share/nginx/html
+      - acme:/etc/acme.sh
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+configs:
+  uploads:
+    # nginx refuses request bodies over 1 MB by default; HopIn accepts avatar
+    # uploads of up to 5 MB
+    content: |
+      client_max_body_size 10m;
+
+volumes:
+  certs:
+  html:
+  acme:
+
+networks:
+  default:
+    name: proxy

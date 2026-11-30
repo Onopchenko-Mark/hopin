@@ -1,19 +1,24 @@
-# Stage 1: Build
-FROM node:24-alpine3.21 AS builder
+# Production image (local development uses Dockerfile.dev). Migrations are not
+# run here: compose.prod.yaml runs them in a one-shot service before the API
+# starts.
+
+# Production dependencies and the generated Prisma client
+FROM node:24-alpine AS deps
 WORKDIR /app
-COPY package*.json ./
+COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY . .
+COPY prisma ./prisma
 RUN npx prisma generate
 
-# Stage 2: Runtime
-FROM node:24-alpine3.21
-
-WORKDIR /app
+FROM node:24-alpine
 ENV NODE_ENV=production
-
-COPY --from=builder /app /app
-
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+# The code stays root-owned and read-only; only uploaded avatars are written
+RUN chown node:node uploads uploads/avatars
+USER node
 EXPOSE 8080
-
-CMD ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed && npm start"]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q --spider http://127.0.0.1:8080/api/health || exit 1
+CMD ["node", "server.js"]
