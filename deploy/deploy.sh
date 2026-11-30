@@ -6,20 +6,35 @@
 #
 #   /srv/hopin/deploy/deploy.sh <commit-sha>
 #
-# Starts or updates the shared proxy, records the tag in .env.prod (so a later
-# manual `docker compose ... up -d` runs the same version), pulls, recreates
-# what changed, and fails unless every service ends up healthy.
+# Checks that the shared proxy is there, installs the nightly backup, pulls,
+# records the tag in .env.prod (so a later manual `docker compose ... up -d`
+# runs the same version), recreates what changed, and fails unless every
+# service ends up healthy.
 set -euo pipefail
 
 tag=${1:?usage: deploy.sh IMAGE_TAG}
 [[ $tag =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Invalid image tag: $tag" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
-for f in .env.prod deploy/proxy/.env; do
-  [[ -f $f ]] || { echo "$PWD/$f is missing; see 'Deploy to production' in README.md" >&2; exit 1; }
-done
+[[ -f .env.prod ]] || { echo "$PWD/.env.prod is missing; see 'Deploy to production' in README.md" >&2; exit 1; }
+# The reverse proxy belongs to the server, not to HopIn: it creates this network
+if ! docker network inspect proxy >/dev/null 2>&1; then
+  echo "The Docker network 'proxy' does not exist, so the shared reverse proxy is not set up." >&2
+  echo "Set up the server with the portfolio-server repository first (see its README)." >&2
+  exit 1
+fi
 
-docker compose -f deploy/proxy/compose.yaml up -d --wait
+# Nightly backup at 03:00 in the deploy user's crontab. Only lines with the
+# marker are HopIn's; other apps' lines are left as they are
+marker='# hopin-backup'
+# An unreadable crontab must not be mistaken for an empty one and overwritten
+if ! current=$(crontab -l 2>/dev/null); then
+  grep -q '^no crontab for' <<<"$(crontab -l 2>&1)" || { echo "Could not read the crontab" >&2; exit 1; }
+  current=
+fi
+others=$(grep -vF "$marker" <<<"$current" || true)
+wanted="${others:+$others$'\n'}0 3 * * * bash $PWD/deploy/backup.sh 2>&1 | logger -t hopin-backup $marker"
+[[ $current == "$wanted" ]] || crontab - <<<"$wanted"
 
 compose() { docker compose -f compose.prod.yaml --env-file .env.prod "$@"; }
 # Not the default table: the cache's command line holds the Redis password

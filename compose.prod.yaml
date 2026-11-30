@@ -1,8 +1,8 @@
 # Production stack: the frontend and backend images from GHCR with Postgres
-# and Redis, served through the shared reverse proxy in deploy/proxy, which
-# must be running first (it creates the external "proxy" network). See
-# "Deploy to production" in README.md. Every setting comes from .env.prod
-# (template: .env.prod.example):
+# and Redis, served through the server's shared reverse proxy (set up by the
+# portfolio-server repository), which must be running first: it creates the
+# external "proxy" network. See "Deploy to production" in README.md. Every
+# setting comes from .env.prod (template: .env.prod.example):
 #
 #   docker compose -f compose.prod.yaml --env-file .env.prod up -d
 #
