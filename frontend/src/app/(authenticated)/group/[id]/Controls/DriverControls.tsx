@@ -40,7 +40,7 @@ export default function DriverControls() {
   // iOS only shares the compass after a tap
   const compassButton = needsPermission && (
     <button
-      className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-400 font-semibold shadow-md hover:bg-gray-100 transition"
+      className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-600 font-semibold shadow-md hover:bg-gray-100 transition"
       onClick={requestPermission}
     >
       <Compass className="w-5 h-5" />
@@ -102,8 +102,8 @@ const PageButton = ({
     <button
       className={`relative cursor-pointer px-4 py-2 rounded-t-lg text-lg transition ${
         isActive
-          ? "bg-orange-400 text-white font-semibold"
-          : "bg-white text-orange-400"
+          ? "bg-orange-600 text-white font-semibold"
+          : "bg-white text-orange-600"
       } ${
         isNotification
           ? "after:content-[''] after:absolute after:top-0 after:right-0 after:w-4 after:aspect-square after:bg-red-700 after:rounded-full after:border-2 after:border-white"
@@ -133,7 +133,7 @@ const RouteInfo = () => {
   if (!route) return null;
 
   return (
-    <div className="w-full flex flex-col items-center p-4 bg-orange-400">
+    <div className="w-full flex flex-col items-center p-4 bg-orange-600">
       <div className="text-xl text-white">
         <strong>Duration:</strong> {Math.ceil(route.duration / 60)} mins
       </div>

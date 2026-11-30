@@ -22,7 +22,7 @@ const sectionStyles: Record<SectionType, SectionStyle> = {
   passenger: {
     height: "h-full",
     bgColor: "bg-[#D1FCC2]",
-    textColor: "text-[#108A2C]",
+    textColor: "text-[#0B6B21]",
     bgImage: "linear-gradient(159deg, #108A2C 13.79%, #095019 122.63%)",
   },
   driver: {

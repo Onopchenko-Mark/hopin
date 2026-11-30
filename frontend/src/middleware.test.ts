@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { middleware } from "./middleware";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { config, middleware } from "./middleware";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn() }));
 const flags = vi.hoisted(() => ({ STRIPE_ENABLED: false }));
@@ -132,5 +133,44 @@ describe("subscriptions", () => {
       expect.stringContaining("subscription-status"),
       expect.anything(),
     );
+  });
+});
+
+describe("scope", () => {
+  test.each([
+    ["/", true],
+    ["/home", true],
+    ["/group/ABCD-EFGH", true],
+    ["/account/subscribe", true],
+    // Files and images never cost a backend call
+    ["/logo.png", false],
+    ["/favicon.ico", false],
+    ["/_next/static/chunks/main.js", false],
+    ["/_next/image?url=%2Flogo.png&w=32&q=75", false],
+    ["/api/auth/session", false],
+  ])("%s runs the middleware: %s", (path, runs) => {
+    const url = `http://localhost:3000${path}`;
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(runs);
+  });
+});
+
+describe("content security policy", () => {
+  test("each page gets a fresh nonce that Next.js can read", async () => {
+    signedIn();
+    const policies: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const { res } = await visit("/home");
+      const csp = res.headers.get("content-security-policy")!;
+      // NextResponse.next passes the request headers on in this form
+      expect(
+        res.headers.get("x-middleware-request-content-security-policy"),
+      ).toBe(csp);
+      expect(csp).toMatch(
+        /script-src 'self' 'nonce-[\w+/=]+' 'strict-dynamic'/,
+      );
+      expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+      policies.push(csp);
+    }
+    expect(policies[0]).not.toBe(policies[1]);
   });
 });

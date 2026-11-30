@@ -6,6 +6,7 @@ import {
   useRef,
   useMemo,
   useImperativeHandle,
+  useId,
   forwardRef,
 } from "react";
 import debounce from "../../utils/debounce";
@@ -31,6 +32,8 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
     const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
     const isSelectionInProgress = useRef(false);
     const resultsRef = useRef<HTMLUListElement>(null);
+    const listId = useId();
+    const open = results.length > 0;
 
     // Expose reset function to parent component
     useImperativeHandle(ref, () => ({
@@ -116,6 +119,17 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
         <Input
           name="location"
           placeholder={placeholder}
+          aria-label={placeholder}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={
+            open && highlightedIndex >= 0
+              ? `${listId}-${highlightedIndex}`
+              : undefined
+          }
+          autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -125,14 +139,19 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
           }}
         />
 
-        {results.length > 0 && (
+        {open && (
           <ul
             ref={resultsRef}
+            id={listId}
+            role="listbox"
             className="absolute z-20 bg-white border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
           >
             {results.map((place, index) => (
               <li
                 key={place.id}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={highlightedIndex === index}
                 onClick={() => handleSelect(place)}
                 className={`px-4 py-2 cursor-pointer text-sm ${
                   highlightedIndex === index

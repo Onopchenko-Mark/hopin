@@ -163,17 +163,24 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
       className={`bg-white w-full flex items-center gap-3 p-3 rounded-lg shadow-xs outline-3 ${
         isDragging ? "opacity-50 shadow-lg" : "hover:shadow-md"
       } transition-shadow`}
     >
-      <div
+      {/* Space picks the stop up, the arrow keys move it, Space drops it */}
+      <button
+        type="button"
+        {...attributes}
         {...listeners}
+        aria-label={
+          item.kind === "pickup"
+            ? `Move the pickup of ${item.user.name}`
+            : `Move the drop-off of ${item.user.name}`
+        }
         className="cursor-grab rounded-lg p-1 bg-white hover:bg-gray-100 transition-colors"
       >
         <DragIcon className="w-4 h-4 text-gray-600" />
-      </div>
+      </button>
       <RouteItemContent item={item} />
     </div>
   );
@@ -212,7 +219,7 @@ const DropoffInfo = ({
         </div>
       </div>
       <div className="flex-shrink-0">
-        <LocationButton location={place.location} />
+        <LocationButton location={place.location} name={place.name} />
       </div>
     </div>
   );

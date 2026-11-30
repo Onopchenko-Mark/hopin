@@ -1,5 +1,5 @@
 "use client";
-import Map from "@/components/Map";
+import dynamic from "next/dynamic";
 import { useGroupStore } from "@/stores/GroupStore";
 import { X } from "lucide-react";
 import { useEffect } from "react";
@@ -9,6 +9,9 @@ import { useUserStore } from "@/stores/UserStore";
 import PassengerControls from "./Controls/PassengerControls";
 import DriverControls from "./Controls/DriverControls";
 import { useLeaveGroup } from "@/components/LeaveGroupDialog";
+
+// mapbox-gl is large and needs the browser, so it loads with this page only
+const Map = dynamic(() => import("@/components/Map"), { ssr: false });
 
 export default function GroupPage() {
   const user = useUserStore((s) => s.user);
@@ -36,7 +39,8 @@ export default function GroupPage() {
   return (
     <>
       {/* Fills what the header leaves of the screen */}
-      <div className="relative w-full flex-1 min-h-0">
+      <main className="relative w-full flex-1 min-h-0 p-0">
+        <h1 className="sr-only">Group {id}</h1>
         {/* Control Panel */}
         {isDriver ? <DriverControls /> : <PassengerControls />}
 
@@ -53,7 +57,7 @@ export default function GroupPage() {
         {dialog}
         {/* Map */}
         <Map />
-      </div>
+      </main>
     </>
   );
 }

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Raleway, Source_Sans_3 } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import { AppWrapper } from "@/app/(authenticated)/AppWrapper";
@@ -8,13 +10,22 @@ export const metadata: Metadata = {
   description: "Share rides and discover friends on route",
 };
 
-export default function RootLayout({
+const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" });
+const sourceSans = Source_Sans_3({
+  subsets: ["latin"],
+  variable: "--font-source-sans",
+});
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Render every page per request: the scripts need the nonce of the
+  // request's Content-Security-Policy (see middleware.ts)
+  await connection();
   return (
-    <html lang="en">
+    <html lang="en" className={`${raleway.variable} ${sourceSans.variable}`}>
       <body>
         <Toaster />
         <AppWrapper>{children}</AppWrapper>

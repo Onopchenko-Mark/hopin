@@ -57,15 +57,22 @@ const DriverInfo = ({
       </div>
       {/* Interaction Buttons */}
       <div className="flex gap-2 items-center">
-        {driver.location && <LocationButton location={driver.location} />}
+        {driver.location && (
+          <LocationButton
+            location={driver.location}
+            name={isCurrentUser ? "You" : driver.name}
+          />
+        )}
         {/* Button to unassign yourself as the driver */}
         {isCurrentUser && (
-          <div
+          <button
+            type="button"
+            aria-label="Stop driving"
             className="p-2 btn bg-(image:--button-purple-gradient)"
             onClick={unbecomeDriver}
           >
             <X className="w-4 h-4 text-white" />
-          </div>
+          </button>
         )}
       </div>
     </div>
@@ -80,12 +87,14 @@ const NoDriver = () => {
       <div className="w-full text-center text-gray-500 text-sm">
         No driver assigned yet
       </div>
-      <div
+      <button
+        type="button"
+        aria-label="Become the driver"
         className="p-2 btn bg-(image:--button-purple-gradient)"
         onClick={becomeDriver}
       >
         <PlusIcon className="w-4 h-4 text-white" />
-      </div>
+      </button>
     </>
   );
 };

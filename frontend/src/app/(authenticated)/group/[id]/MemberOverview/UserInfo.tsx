@@ -34,7 +34,7 @@ const UserInfo = ({ user }: { user: User | null }) => {
         )}
         <div className="text-base text-gray-800">{displayName}</div>
       </div>
-      <LocationButton location={user.location} />
+      <LocationButton location={user.location} name={displayName} />
     </div>
   );
 };
@@ -43,9 +43,11 @@ export default UserInfo;
 
 type LocationButtonProps = {
   location: Coordinates | undefined;
+  // Who is shown, for the button's accessible name
+  name: string;
 };
 
-export const LocationButton = ({ location }: LocationButtonProps) => {
+export const LocationButton = ({ location, name }: LocationButtonProps) => {
   const onLocationClick = () => {
     if (!location) {
       toast.error("Location is not available.");
@@ -56,12 +58,16 @@ export const LocationButton = ({ location }: LocationButtonProps) => {
 
   return (
     location && (
-      <div
+      <button
+        type="button"
+        aria-label={
+          name === "You" ? "Show you on the map" : `Show ${name} on the map`
+        }
         className="p-2 btn bg-(image:--button-orange-gradient)"
         onClick={onLocationClick}
       >
         <MapPin className="w-4 h-4 text-white" />
-      </div>
+      </button>
     )
   );
 };

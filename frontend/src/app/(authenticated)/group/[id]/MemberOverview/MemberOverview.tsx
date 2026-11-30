@@ -34,7 +34,7 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
     <div className="h-full w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
       {/* Header */}
       {showHeader && (
-        <div className="content-center bg-orange-400 px-4 py-2">
+        <div className="content-center bg-orange-600 px-4 py-2">
           <div className="text-lg font-semibold text-center text-white">
             Participants ({members.length})
           </div>
@@ -62,9 +62,12 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
       )}
 
       {/* Footer (Room Code) */}
-      <div className="w-full flex flex-col items-center p-4 bg-orange-400">
-        <h5 className="font-semibold text-white">{id}</h5>
-        <div className="label text-orange-100 text-center">
+      <div className="w-full flex flex-col items-center p-4 bg-orange-600">
+        {/* The h5 size at the h2 level, below the page's h1 */}
+        <h2 className="text-3xl tracking-tight font-semibold text-white">
+          {id}
+        </h2>
+        <div className="label text-white text-center">
           Share this code with your group!
         </div>
       </div>

@@ -28,7 +28,7 @@ export const useMapInit = () => {
 
       mapInstance.on("error", (e) => console.error("Mapbox error:", e));
 
-      setMap(mapInstance);
+      setMap(mapInstance, mapboxgl.Marker);
     },
     [map, setMap],
   );

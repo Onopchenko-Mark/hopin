@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Button from "@/components/buttons/Button";
+import Dialog from "@/components/Dialog";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import { User } from "@/types/user";
@@ -50,13 +51,12 @@ const LeaveGroupDialog = ({
   };
 
   return (
-    <div className="fixed z-50 inset-0 flex items-center justify-center bg-gray-800/10 backdrop-blur-sm px-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="leave-group-title"
-        className="bg-white p-6 rounded-lg shadow-lg flex flex-col gap-4 w-full max-w-sm"
-      >
+    <Dialog
+      labelledBy="leave-group-title"
+      onClose={onClose}
+      className="w-[calc(100%-2rem)] max-w-sm"
+    >
+      <div className="flex flex-col gap-4">
         <h6 id="leave-group-title">Leave group</h6>
         <p className="text-sm text-gray-600">
           You own this group. Choose what happens to it when you leave.
@@ -101,6 +101,6 @@ const LeaveGroupDialog = ({
           />
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

@@ -1,12 +1,16 @@
 "use client";
+import dynamic from "next/dynamic";
 import Button from "@/components/buttons/Button";
 import Input from "@/components/inputs/Input";
-import Map from "@/components/Map";
 import { useGroupStore } from "@/stores/GroupStore";
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLeaveGroup } from "@/components/LeaveGroupDialog";
+import Dialog from "@/components/Dialog";
+
+// mapbox-gl is large and needs the browser, so it loads with this page only
+const Map = dynamic(() => import("@/components/Map"), { ssr: false });
 
 export default function HomePage() {
   const { group, createGroup } = useGroupStore();
@@ -62,7 +66,7 @@ const GroupInfoPopup = ({ groupId }: { groupId: string }) => {
 
       <div className="flex border-l border-gray-200">
         <button
-          className="w-full border border-transparent rounded-none rounded-r-lg p-4 flex items-center justify-center text-sm font-medium text-green-600 hover:bg-green-50"
+          className="w-full border border-transparent rounded-none rounded-r-lg p-4 flex items-center justify-center text-sm font-medium text-green-700 hover:bg-green-50"
           onClick={() => router.push(`/group/${groupId}`)}
         >
           Return
@@ -94,22 +98,38 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
   };
 
   return (
-    <div className="fixed z-50 inset-0 flex items-center justify-center bg-gray-800/10  backdrop-blur-sm">
-      <div className="relative bg-white p-6 rounded-lg shadow-lg flex flex-col items-center gap-4">
-        <X
-          className="absolute top-4 right-4 cursor-pointer"
-          onClick={onClose}
-        />
-        <h6 className="text-center">Join Group</h6>
+    <Dialog labelledBy="join-group-title" onClose={onClose}>
+      <form
+        className="flex flex-col items-center gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleJoin();
+        }}
+      >
+        <h6 id="join-group-title" className="text-center">
+          Join Group
+        </h6>
         <Input
           type="text"
           name="groupId"
+          aria-label="Group code"
+          autoComplete="off"
+          required
           value={groupId}
           onChange={(e) => setGroupId(e.target.value)}
           placeholder="Enter Group ID"
         />
-        <Button text="Join" onClick={handleJoin} />
-      </div>
-    </div>
+        <Button text="Join" type="submit" />
+        {/* Last, so the dialog opens with focus on the input */}
+        <button
+          type="button"
+          aria-label="Close"
+          className="absolute top-4 right-4 rounded"
+          onClick={onClose}
+        >
+          <X />
+        </button>
+      </form>
+    </Dialog>
   );
 };

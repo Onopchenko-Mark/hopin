@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import { UserCircle2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { sanitizeName } from "@/utils/sanitize";
+import { validateName } from "@/utils/sanitize";
 import { useUserStore } from "@/stores/UserStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
@@ -25,6 +25,7 @@ function UserAccount() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageLoadError, setImageLoadError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   // Initialize form data when user changes or editing starts
   const initializeFormData = useCallback(() => {
@@ -36,6 +37,7 @@ function UserAccount() {
       });
       setImagePreview(null);
       setImageLoadError(false);
+      setNameError(null);
     }
   }, [user]);
 
@@ -46,10 +48,16 @@ function UserAccount() {
       return;
     }
 
+    // Checked on submit only, so the field takes any input while typing
+    const { name, error } = validateName(formData.name);
+    setNameError(error);
+    if (error) return;
+
     setIsSubmitting(true);
     try {
       // Create FormData from the form element
       const data = new FormData(formElement);
+      data.set("name", name);
 
       // Handle avatar file properly
       if (formData.avatar instanceof File) {
@@ -163,7 +171,9 @@ function UserAccount() {
           {/* Avatar Section */}
           <div className="w-24 h-24 relative rounded-full overflow-hidden bg-gray-200 flex items-center justify-center">
             {isEditing ? (
-              <div
+              <button
+                type="button"
+                aria-label="Change avatar"
                 className="w-full h-full cursor-pointer relative flex items-center justify-center group"
                 onClick={handleImageClick}
               >
@@ -194,7 +204,7 @@ function UserAccount() {
                 )}
 
                 {/* Overlay */}
-                <div className="absolute inset-0 bg-black/30 flex flex-col items-center justify-center text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute inset-0 bg-black/30 flex flex-col items-center justify-center text-white text-xs opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     className="h-6 w-6 mb-1"
@@ -217,16 +227,7 @@ function UserAccount() {
                   </svg>
                   <span>Click to change</span>
                 </div>
-
-                <input
-                  id="avatar-upload"
-                  name="avatar"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={handleFileChange}
-                />
-              </div>
+              </button>
             ) : avatar && !imageLoadError ? (
               <Image
                 src={avatar}
@@ -246,6 +247,16 @@ function UserAccount() {
                 strokeWidth={1}
               />
             )}
+            {isEditing && (
+              <input
+                id="avatar-upload"
+                name="avatar"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+            )}
           </div>
 
           {/* Content Section */}
@@ -253,7 +264,7 @@ function UserAccount() {
             {isEditing ? (
               /* Edit Form */
               <div>
-                <h2 className="text-2xl font-bold mb-4">Edit Profile</h2>
+                <h1 className="text-2xl font-bold mb-4">Edit Profile</h1>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -273,16 +284,21 @@ function UserAccount() {
                       type="text"
                       name="name"
                       value={formData.name}
+                      autoComplete="name"
+                      aria-invalid={!!nameError}
+                      aria-describedby={nameError ? "name-error" : undefined}
                       onChange={(e) => {
-                        const sanitized = sanitizeName(e.target.value);
-                        setFormData((prev) => ({
-                          ...prev,
-                          name: sanitized,
-                        }));
+                        const name = e.target.value;
+                        setFormData((prev) => ({ ...prev, name }));
                       }}
                       className="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       required
                     />
+                    {nameError && (
+                      <p id="name-error" className="mt-1 text-sm text-red-600">
+                        {nameError}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -319,7 +335,7 @@ function UserAccount() {
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="px-6 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? "Saving..." : "Save Changes"}
                     </button>
@@ -337,9 +353,9 @@ function UserAccount() {
             ) : (
               /* View Mode */
               <div className="flex flex-col items-center md:items-start">
-                <h2 className="text-2xl font-bold mb-4">
+                <h1 className="text-2xl font-bold mb-4">
                   {user.name || "User"}
-                </h2>
+                </h1>
                 <div className="space-y-2 mb-6 text-center">
                   <p className="text-gray-600">
                     <span className="font-medium">Email:</span>{" "}
@@ -358,7 +374,7 @@ function UserAccount() {
                 <div className="flex gap-3 flex-col md:flex-row">
                   <button
                     onClick={handleEditToggle}
-                    className="px-6 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors"
+                    className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors"
                   >
                     Edit
                   </button>

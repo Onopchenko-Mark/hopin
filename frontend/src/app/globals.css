@@ -1,13 +1,9 @@
-/* Headings font */
-@import url("https://fonts.googleapis.com/css2?family=Raleway:ital,wght@0,100..900;1,100..900&family=Source+Sans+3:ital,wght@0,200..900;1,200..900&display=swap");
-/* Body font */
-@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,200..900;1,200..900&display=swap");
 @import "tailwindcss";
 
-@theme {
-  /* FONTS */
-  --font-heading: "Raleway", sans-serif;
-  --font-body: "Source Sans 3", sans-serif;
+/* The font files are served by Next.js (next/font in layout.tsx) */
+@theme inline {
+  --font-heading: var(--font-raleway), sans-serif;
+  --font-body: var(--font-source-sans), sans-serif;
 }
 
 @theme inline {
@@ -87,6 +83,12 @@ body {
 }
 
 @layer base {
+  /* A visible ring around whatever the keyboard has focused */
+  :focus-visible {
+    outline: 2px solid var(--color-orange-600);
+    outline-offset: 2px;
+  }
+
   *,
   *::before,
   *::after {

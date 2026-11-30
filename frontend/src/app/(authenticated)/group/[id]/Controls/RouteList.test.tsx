@@ -11,7 +11,6 @@ import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
 import type { User } from "@/types/user";
 import RouteList from "./RouteList";
 
-vi.mock("mapbox-gl", () => ({ default: {} }));
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createGroupRoute: vi.fn(),
@@ -52,11 +51,12 @@ const setGroup = (members: User[]) =>
   );
 
 // The list as the driver sees it, top to bottom
+// The text of each row, found by its drag handle
 const rows = () =>
   screen
     .getAllByRole("button")
     .filter((el) => el.getAttribute("aria-roledescription") === "sortable")
-    .map((el) => el.textContent);
+    .map((el) => el.parentElement!.textContent);
 
 beforeEach(() => {
   useGroupStore.setState({ isRouteUpToDate: true });
@@ -124,7 +124,8 @@ test("the driver's order survives a member update", async () => {
   // stack each row 50px below the previous one
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
     function (this: Element) {
-      const row = this.closest("[aria-roledescription=sortable]") ?? this;
+      const handle = this.closest("[aria-roledescription=sortable]");
+      const row = handle?.parentElement ?? this;
       const i = row.parentElement
         ? [...row.parentElement.children].indexOf(row)
         : 0;
@@ -133,9 +134,9 @@ test("the driver's order survives a member update", async () => {
   );
   render(<RouteList />);
   // Move Bob's pickup above Ann's with the keyboard
-  const handle = screen
-    .getByText("Bob")
-    .closest("[aria-roledescription=sortable]")!.firstElementChild!;
+  const handle = screen.getByRole("button", {
+    name: "Move the pickup of Bob",
+  });
   await act(async () => {
     fireEvent.keyDown(handle, { code: "Space" });
   });

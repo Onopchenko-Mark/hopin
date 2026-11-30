@@ -1,27 +1,28 @@
-import sanitizeHtml from "sanitize-html";
-
-export function sanitizeText(input: string) {
-  if (!input || typeof input !== "string") return "";
-  return sanitizeHtml(input, {
-    allowedTags: [],
-    allowedAttributes: {},
-    textFilter: (text) => text.trim(),
-  });
+// The backend's rule: letters and digits of any script, combining accents,
+// spaces and , . ' -, at most 100 characters once trimmed and with runs of
+// whitespace collapsed. Returns the name as the backend will store it.
+export function validateName(input: string) {
+  const name = input.trim().replace(/\s+/g, " ");
+  if (!name) return { name, error: "Please enter a name" };
+  if (name.length > 100) {
+    return { name, error: "A name can be at most 100 characters long" };
+  }
+  if (!/^[\p{L}\p{M}\p{N} ,.'-]+$/u.test(name)) {
+    return {
+      name,
+      error: "A name may only contain letters, digits, spaces and , . ' -",
+    };
+  }
+  return { name, error: null };
 }
 
-export function sanitizeName(name: string) {
-  const sanitized = sanitizeText(name).trim();
-  // The same rule as the backend: letters and digits of any script,
-  // combining accents, spaces and , . ' -
-  const nameRegex = /^[\p{L}\p{M}\p{N} ,.'-]+$/u;
-  return nameRegex.test(sanitized) ? sanitized : "";
-}
-
-// Emails are case-insensitive; the backend stores them lowercase
+// Emails are case-insensitive; the backend stores them lowercase. The same
+// pattern as the backend's, which leaves no room for markup.
 export function sanitizeEmail(email: string) {
-  const sanitized = sanitizeText(email).trim().toLowerCase();
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  return emailRegex.test(sanitized) ? sanitized : "";
+  const sanitized = (email ?? "").trim().toLowerCase();
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(sanitized)
+    ? sanitized
+    : "";
 }
 
 export function validatePassword(password: string) {

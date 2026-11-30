@@ -70,7 +70,7 @@ export default function SignIn() {
       <HopinLogo />
       <div className="flex flex-col gap-8 md:flex-row md:gap-20 justify-center items-center flex-1 m-4 md:m-18">
         <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
-          <p className="text-center text-xl font-bold pb-8">Sign In</p>
+          <h1 className="text-center text-xl font-bold pb-8">Sign In</h1>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -80,9 +80,11 @@ export default function SignIn() {
             className="flex flex-col gap-4"
           >
             <input
-              type="text"
+              type="email"
               id="email"
               name="email"
+              aria-label="Email"
+              autoComplete="email"
               className="border-b-1 border-gray-400 p-2"
               placeholder="Email"
               required
@@ -91,12 +93,16 @@ export default function SignIn() {
               type="password"
               id="password"
               name="password"
+              aria-label="Password"
+              autoComplete="current-password"
               placeholder="Password"
               className="border-b-1 border-gray-400 p-2"
               required
             />
             {errorMessage && (
-              <p className="text-red-500 text-sm text-center">{errorMessage}</p>
+              <p role="alert" className="text-red-600 text-sm text-center">
+                {errorMessage}
+              </p>
             )}
 
             <button

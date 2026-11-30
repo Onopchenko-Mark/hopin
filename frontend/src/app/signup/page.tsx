@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { authApi } from "@/lib/apis/authAPI";
 import {
-  sanitizeName,
+  validateName,
   sanitizeEmail,
   validatePassword,
 } from "@/utils/sanitize";
@@ -23,12 +23,12 @@ export default function SignUp() {
     const rawEmail = formData.get("email") as string;
     const password = formData.get("password") as string;
 
-    const name = sanitizeName(rawName);
+    const { name, error: nameError } = validateName(rawName);
     const email = sanitizeEmail(rawEmail);
     const validPassword = validatePassword(password);
 
-    if (!name) {
-      setErrorMessage("Please enter a valid name");
+    if (nameError) {
+      setErrorMessage(nameError);
       return;
     }
 
@@ -70,7 +70,7 @@ export default function SignUp() {
     <>
       <div className="flex flex-col gap-8 md:flex-row md:gap-20 justify-center items-center flex-1 m-4 md:m-18">
         <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
-          <p className="text-center text-xl font-bold pb-8">Sign Up</p>
+          <h1 className="text-center text-xl font-bold pb-8">Sign Up</h1>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -83,14 +83,18 @@ export default function SignUp() {
               type="text"
               id="name"
               name="name"
+              aria-label="Username"
+              autoComplete="name"
               className="border-b-1 border-gray-400 p-2"
               placeholder="Username"
               required
             />
             <input
-              type="text"
+              type="email"
               id="email"
               name="email"
+              aria-label="Email"
+              autoComplete="email"
               className="border-b-1 border-gray-400 p-2"
               placeholder="Email"
               required
@@ -99,13 +103,17 @@ export default function SignUp() {
               type="password"
               id="password"
               name="password"
+              aria-label="Password"
+              autoComplete="new-password"
               placeholder="Password"
               className="border-b-1 border-gray-400 p-2"
               required
             />
 
             {errorMessage && (
-              <p className="text-red-500 text-sm text-center">{errorMessage}</p>
+              <p role="alert" className="text-red-600 text-sm text-center">
+                {errorMessage}
+              </p>
             )}
 
             <button

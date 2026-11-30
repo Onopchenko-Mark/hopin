@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import "mapbox-gl/dist/mapbox-gl.css";
 import "./Map.css";
 import { useMapInit } from "@/lib/hooks/useMapInit";
 import { useUserMarkers } from "@/lib/hooks/useUserMarkers";

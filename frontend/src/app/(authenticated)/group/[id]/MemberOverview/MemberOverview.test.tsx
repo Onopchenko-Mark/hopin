@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import type { User } from "@/types/user";
 import MemberOverview from "./MemberOverview";
-
-vi.mock("mapbox-gl", () => ({ default: {} }));
 
 afterEach(cleanup);
 

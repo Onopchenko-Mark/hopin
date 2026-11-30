@@ -74,7 +74,17 @@ export default function MobileSheet({
       >
         <div className="w-12 h-1.5 bg-gray-300 rounded-full" />
       </button>
-      <div className="flex-1 min-h-0 flex flex-col px-2 pb-2">{children}</div>
+      {/* Tabbing into a closed sheet opens it, so the focused control shows */}
+      <div
+        className="flex-1 min-h-0 flex flex-col px-2 pb-2"
+        onFocus={(e) => {
+          if (!openRef.current && e.target.matches(":focus-visible")) {
+            snap(true);
+          }
+        }}
+      >
+        {children}
+      </div>
     </motion.div>
   );
 }

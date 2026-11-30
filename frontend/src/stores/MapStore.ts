@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { Coordinates } from "@/types/location";
-import "mapbox-gl/dist/mapbox-gl.css";
-import mapboxgl from "mapbox-gl";
+import type mapboxgl from "mapbox-gl";
 import { Route } from "@/types/route";
 import { routeLine } from "@/utils/mapUtils";
 
@@ -24,16 +23,20 @@ const RouteStyles: Record<RouteTypes, RouteParams> = {
 // Store markers per route type, only on client
 const routeMarkers: Partial<Record<RouteTypes, mapboxgl.Marker[]>> = {};
 
+// Only the map component imports mapbox-gl, so the library loads with the
+// pages that show a map. It hands over the Marker class along with the map.
 interface MapDomainState {
   map: mapboxgl.Map | null;
-  setMap: (map: mapboxgl.Map) => void;
+  Marker: typeof mapboxgl.Marker | null;
+  setMap: (map: mapboxgl.Map, Marker: typeof mapboxgl.Marker) => void;
   isLoaded: boolean;
   setIsLoaded: (isLoaded: boolean) => void;
 }
 
 export const useMapStore = create<MapDomainState>((set) => ({
   map: null,
-  setMap: (map) => set({ map }),
+  Marker: null,
+  setMap: (map, Marker) => set({ map, Marker }),
   isLoaded: false,
   setIsLoaded: (isLoaded) => set({ isLoaded }),
 }));
@@ -51,8 +54,8 @@ export const clearRoute = (type: RouteTypes) => {
 };
 
 export const drawRoute = (route: Route, type: RouteTypes) => {
-  const { map, isLoaded } = useMapStore.getState();
-  if (!map || !isLoaded) return;
+  const { map, Marker, isLoaded } = useMapStore.getState();
+  if (!map || !Marker || !isLoaded) return;
 
   const { id, color } = RouteStyles[type];
 
@@ -87,7 +90,7 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
   // Add a marker at each of the route's checkpoints with the color
   // of that checkpoint
   route.checkpoints.forEach((checkpoint) => {
-    const marker = new mapboxgl.Marker({ color: checkpoint.color })
+    const marker = new Marker({ color: checkpoint.color })
       .setLngLat([checkpoint.location.longitude, checkpoint.location.latitude])
       .addTo(map);
     routeMarkers[type]!.push(marker);

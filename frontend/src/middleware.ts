@@ -36,7 +36,49 @@ const clearSession = (req: NextRequest, res: NextResponse) => {
   return res;
 };
 
+// The API's origin, for requests, avatars and the Socket.IO websocket
+const API = new URL(
+  process.env.NEXT_PUBLIC_SERVER_URI || "http://localhost:8080",
+).origin;
+
+export const contentSecurityPolicy = (nonce: string) =>
+  [
+    "default-src 'self'",
+    // Next.js puts the nonce on its own scripts, and 'strict-dynamic' trusts
+    // the chunks they load. The development server also needs eval.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${
+      process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"
+    }`,
+    // React, Mapbox and the toasts set inline styles
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob: ${API}`,
+    "font-src 'self'",
+    // Mapbox styles, tiles, places and directions, and its telemetry
+    `connect-src 'self' ${API} ${API.replace(/^http/, "ws")} https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com`,
+    // Mapbox runs its worker from a blob: URL
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+
+// Every page gets a fresh nonce. Next.js reads it from the request's
+// policy header and puts it on the scripts it renders.
 export async function middleware(req: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const csp = contentSecurityPolicy(nonce);
+  const headers = new Headers(req.headers);
+  headers.set("Content-Security-Policy", csp);
+
+  const res = await route(req, () =>
+    NextResponse.next({ request: { headers } }),
+  );
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
+
+const route = async (req: NextRequest, next: () => NextResponse) => {
   const { pathname } = req.nextUrl;
 
   try {
@@ -70,7 +112,7 @@ export async function middleware(req: NextRequest) {
         req,
         requiresAuth
           ? NextResponse.redirect(new URL("/?expired=1", req.url))
-          : NextResponse.next(),
+          : next(),
       );
     }
 
@@ -79,14 +121,16 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(new URL("/home", req.url));
     }
 
-    return NextResponse.next();
+    return next();
   } catch (error) {
     console.error("Middleware error:", error);
     // If middleware fails, let the request through to avoid breaking the app
-    return NextResponse.next();
+    return next();
   }
-}
+};
 
+// Pages only: static files and images (any path with a dot) need no session
+// check and no policy
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
 };
