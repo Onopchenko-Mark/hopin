@@ -37,8 +37,18 @@ const stopsKey = (stops: RouteStop[]) =>
 
 // Whether the stored route has every stop the list has, in any order: each
 // pickup of a member with a location, and each drop-off where it is now. A
-// route saved before checkpoints were named by their stop never matches.
-const routeMatches = (route: Route, stops: RouteStop[]) => {
+// route saved before checkpoints were named by their stop, or before legs
+// were kept, never matches. It must also start at the driver exactly when
+// they have a location: one made before it arrived leaves out the drive to
+// the first stop.
+const routeMatches = (
+  route: Route,
+  stops: RouteStop[],
+  driverHasLocation: boolean,
+) => {
+  if (!route.legs) return false;
+  const startsAtDriver = route.legs.length === route.checkpoints.length;
+  if (startsAtDriver !== driverHasLocation) return false;
   const key = (id: string, at: Coordinates) =>
     id.endsWith(":dropoff") ? `${id}@${at.latitude},${at.longitude}` : id;
   const want = stops.flatMap((s) =>
@@ -73,7 +83,7 @@ const RouteList = () => {
     isInitialized &&
     (hasChanged ||
       !isRouteUpToDate ||
-      (!!route && !routeMatches(route, items)));
+      (!!route && !routeMatches(route, items, !!driver?.location)));
 
   // Keeps the driver's order for stops that are still there and appends new
   // ones, with fresh member data

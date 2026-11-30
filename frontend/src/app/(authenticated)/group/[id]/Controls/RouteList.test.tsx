@@ -225,6 +225,42 @@ test("a stored route that misses a stop, or has an old one, is regenerated", () 
   expect(screen.getByText("Regenerate Route")).toBeTruthy();
 });
 
+test("a route made before the driver had a location is regenerated once they have one", () => {
+  // Without the driver's location the route starts at the first stop
+  const fromFirstStop = {
+    ...routeThrough(
+      ["pickup", ann],
+      ["pickup", bob],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    ),
+    legs: [1000, 1000, 1000],
+  };
+  const lost = { ...dan, location: undefined };
+  const setRoute = (route: Route) =>
+    act(() =>
+      useGroupStore.setState({
+        group: {
+          id: "G",
+          owner: lost,
+          driver: lost,
+          members: [lost, ann, bob],
+          route,
+        },
+      }),
+    );
+  setRoute(fromFirstStop);
+  render(<RouteList />);
+  expect(screen.getByText("Start trip")).toBeTruthy();
+
+  // One saved before legs were kept cannot start a trip either way
+  setRoute({ ...fromFirstStop, legs: undefined });
+  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+
+  setGroup([dan, ann, bob], fromFirstStop);
+  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+});
+
 test("the route is locked while a trip is in progress", () => {
   render(<RouteList />);
   act(() =>
