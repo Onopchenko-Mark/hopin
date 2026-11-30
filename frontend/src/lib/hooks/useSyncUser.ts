@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
@@ -17,8 +17,6 @@ export const useSyncUser = () => {
   const refreshUser = useUserStore((s) => s.refreshUser);
   const updateLocation = useUserStore((s) => s.updateLocation);
   const location = useLocation();
-  // Set once the server refuses positions for lack of a subscription
-  const locationRefused = useRef(false);
 
   useEffect(() => {
     if (status !== "loading") setCachedSession(session);
@@ -42,13 +40,11 @@ export const useSyncUser = () => {
 
   // Synchronize user location with the server
   useEffect(() => {
-    if (!userId || !location || locationRefused.current) return;
+    if (!userId || !location) return;
 
     updateLocation(location).catch((error) => {
-      // 402: retrying every move would only fail again. 401: signing out.
-      if (error instanceof ApiError && error.status === 402) {
-        locationRefused.current = true;
-      } else if (!(error instanceof ApiError && error.status === 401)) {
+      // 401: signing out
+      if (!(error instanceof ApiError && error.status === 401)) {
         // One toast at a time however often this fails
         toast.error("Failed to update your location.", { id: "location-sync" });
       }

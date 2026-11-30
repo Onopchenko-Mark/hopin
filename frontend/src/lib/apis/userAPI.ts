@@ -97,7 +97,12 @@ export const userApi = {
     }
   },
 
-  getSubscriptionStatus: async () => {
+  // Stripe's status, and whether it unlocks the paid features (always true
+  // when Stripe is off)
+  getSubscriptionStatus: async (): Promise<{
+    subscriptionStatus: string;
+    subscribed: boolean;
+  }> => {
     try {
       const session = await getCachedSession();
       if (!session?.accessToken || !session?.userId) {
@@ -106,9 +111,9 @@ export const userApi = {
       const response = await getAuthenticatedApi().then((api) =>
         api.get(`/users/${session.userId}/subscription-status`),
       );
-      return response.data.subscriptionStatus ?? "unknown";
+      return response.data;
     } catch (error) {
-      handleApiError(error as AxiosError);
+      return handleApiError(error as AxiosError);
     }
   },
 };

@@ -2,7 +2,6 @@ import { Router } from "express";
 import { z } from "zod";
 import { text } from "../utils/validateInput.js";
 import { authenticateToken, requireSelf } from "../middleware/auth.js";
-import { requireSubscription } from "../middleware/subscription-check.js";
 import { createLock } from "../middleware/lock.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -38,11 +37,11 @@ subscriptionRouter.post(
   checkoutSubscription,
 );
 
-// Create customer portal session
+// Create customer portal session. Any customer may open it, so that a
+// subscriber whose payment failed can fix it there.
 subscriptionRouter.post(
   "/create-portal-session",
   authenticateToken,
-  requireSubscription,
   createRateLimiter("customerPortalRL", {
     maxAttemptsIP: 15,
     durationIP: 60 * 10,

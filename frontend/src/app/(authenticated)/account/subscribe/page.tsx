@@ -15,27 +15,73 @@ type SubscriptionInfo = {
   startDate: string;
 };
 
+// Back from Stripe Checkout (?checkout=success) the subscription only counts
+// once Stripe's webhook has reached the backend, so the page asks again every
+// POLL_MS for up to POLL_TIMEOUT_MS
+const POLL_MS = 2000;
+const POLL_TIMEOUT_MS = 30_000;
+
+// Statuses of a subscription whose payment needs fixing in the portal
+const NEEDS_ATTENTION = ["paused", "past_due", "unpaid", "incomplete"];
+
+const Spinner = ({ text }: { text: string }) => (
+  <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="max-w-md mx-auto text-center">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
+      <p className="mt-4 text-gray-600">{text}</p>
+    </div>
+  </div>
+);
+
 function SubscriptionDetail() {
   const user = useUserStore((s) => s.user);
+  // Stripe's status, "confirming" while waiting for the webhook, "unconfirmed"
+  // once that took too long, or "error"
   const [status, setStatus] = useState<string>();
   const [subscriptionData, setSubscriptionData] =
     useState<SubscriptionInfo | null>(null);
   const [isLoadingStripe, setLoadingStripe] = useState(false);
 
-  // Read once on mount; the API takes the user from the session. The status
-  // is set last, so the spinner stays until an active plan's details arrive.
+  // The API takes the user from the session. The status is set last, so the
+  // spinner stays until an active plan's details arrive.
   useEffect(() => {
-    userApi
-      .getSubscriptionStatus()
-      .then(async (stat) => {
-        if (stat === "active")
-          setSubscriptionData(await subscriptionApi.getSubscriptionDetail());
-        setStatus(stat);
-      })
-      .catch((error) => {
+    const confirming =
+      new URLSearchParams(window.location.search).get("checkout") === "success";
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const { subscriptionStatus, subscribed } =
+          await userApi.getSubscriptionStatus();
+        if (cancelled) return;
+        if (confirming && !subscribed) {
+          if (Date.now() - started >= POLL_TIMEOUT_MS) {
+            setStatus("unconfirmed");
+            return;
+          }
+          setStatus("confirming");
+          timer = setTimeout(load, POLL_MS);
+          return;
+        }
+        if (subscribed) {
+          const detail = await subscriptionApi.getSubscriptionDetail();
+          if (cancelled) return;
+          setSubscriptionData(detail);
+          if (confirming) toast.success("You are subscribed. Thank you!");
+        }
+        setStatus(subscriptionStatus);
+      } catch (error) {
         console.error("Failed to load the subscription:", error);
-        setStatus("error");
-      });
+        if (!cancelled) setStatus("error");
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const openPortal = () =>
@@ -43,13 +89,26 @@ function SubscriptionDetail() {
       .createPortalSession()
       .catch(() => toast.error("Could not open the subscription portal."));
 
-  if (!status) {
+  if (!status) return <Spinner text="Loading subscription details..." />;
+  if (status === "confirming") {
+    return <Spinner text="Confirming your payment with Stripe..." />;
+  }
+
+  if (status === "unconfirmed") {
     return (
-      <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-md mx-auto text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
-          <p className="mt-4 text-gray-600">Loading subscription details...</p>
-        </div>
+      <div className="max-w-md mx-auto py-12 text-center text-gray-600">
+        <p>
+          Stripe has not confirmed your payment yet. This can take a minute:
+          reload this page to check again. Everything else in HopIn works in the
+          meantime.
+        </p>
+        <button
+          type="button"
+          className="mt-6 bg-gray-100 text-gray-700 font-medium py-3 px-4 rounded-lg hover:bg-gray-200"
+          onClick={() => window.location.reload()}
+        >
+          Check again
+        </button>
       </div>
     );
   }
@@ -134,14 +193,14 @@ function SubscriptionDetail() {
         </div>
       </div>
     );
-  } else if (status === "paused") {
+  } else if (NEEDS_ATTENTION.includes(status)) {
     return (
       <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-md mx-auto">
           <div className="text-center mb-8">
             <p className="text-gray-600">
-              Your subscription has been paused. Please visit the portal to
-              manage your plan.
+              Your subscription is {status.replace("_", " ")}. Please visit the
+              portal to update your payment details.
             </p>
           </div>
           <div className="px-6 pb-6">
@@ -162,11 +221,10 @@ function SubscriptionDetail() {
         <div className="max-w-md mx-auto">
           <div className="text-center mb-8">
             <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              Let&apos;s get you started.
+              Need a bigger car?
             </h1>
             <p className="text-gray-600">
-              You don&apos;t have an active subscription yet. Subscribe to
-              unlock HopIn.
+              HopIn is free to use. Subscribe to ride with bigger groups.
             </p>
           </div>
 
@@ -196,7 +254,7 @@ function SubscriptionDetail() {
                     />
                   </svg>
                   <span className="text-gray-700">
-                    Create and join your friends to share rides
+                    Room for more members in the groups you own
                   </span>
                 </li>
                 <li className="flex items-start">
@@ -212,23 +270,7 @@ function SubscriptionDetail() {
                     />
                   </svg>
                   <span className="text-gray-700">
-                    See friends on map in real-time
-                  </span>
-                </li>
-                <li className="flex items-start">
-                  <svg
-                    className="w-5 h-5 text-green-500 mt-0.5 mr-3 flex-shrink-0"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  <span className="text-gray-700">
-                    Automatic calculation of costs
+                    Fare splitting, as soon as it launches
                   </span>
                 </li>
               </ul>

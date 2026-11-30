@@ -1,5 +1,6 @@
 import { memberSelect, prisma, userSafeSelect } from "../lib/prisma.js";
-import { STRIPE_ENABLED, stripe } from "../lib/stripe.js";
+import { stripe } from "../lib/stripe.js";
+import { isSubscribed } from "../lib/entitlements.js";
 import {
   consumeFailedAttempts,
   checkRateLimit,
@@ -7,7 +8,7 @@ import {
 } from "../middleware/rate-limit.js";
 import { disconnectUser, io } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
-import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
+import { announceRemoval, findGroup, removeMember } from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
 import { revokeUserTokens } from "../utils/jwt.js";
 import { logger } from "../lib/logger.js";
@@ -47,11 +48,12 @@ export async function getSubscriptionstatus(req, res) {
     }
 
     await resetFailAttempts(req);
-    // Without Stripe every feature is free, so report everyone as subscribed
+    // Stripe's status, and whether it unlocks the paid features (always true
+    // without Stripe, where everything is free)
+    const subscribed = await isSubscribed(userId);
     return res.status(200).json({
-      subscriptionStatus: STRIPE_ENABLED
-        ? user.subscription?.status || "inactive"
-        : "active",
+      subscriptionStatus: user.subscription?.status || "inactive",
+      subscribed,
     });
   } catch (error) {
     logger.error({ err: error }, "Error getting subscription status");
@@ -264,10 +266,7 @@ export async function getUserGroup(req, res) {
       return res.status(404).json({ error: "User is not in a group" });
     }
 
-    const group = await prisma.group.findUnique({
-      where: { id: user.groupId },
-      include: groupInclude,
-    });
+    const group = await findGroup(user.groupId);
 
     if (!group) {
       return res.status(404).json({ error: "Group not found" });

@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useGroupStore } from "@/stores/GroupStore";
+import { useUserStore } from "@/stores/UserStore";
 import DriverSection from "./DriverSection";
 import PassengerSection from "./PassengerSection";
 
@@ -9,6 +11,7 @@ type MemberOverviewProps = {
 
 const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
   const group = useGroupStore((s) => s.group);
+  const userId = useUserStore((s) => s.user?.id);
 
   if (!group) {
     return (
@@ -18,7 +21,10 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
     );
   }
 
-  const { id, driver, members } = group;
+  const { id, driver, members, owner, capacity, canUpgrade } = group;
+  // Nobody else can join until the owner subscribes
+  const showUpgrade =
+    canUpgrade && owner?.id === userId && members.length >= capacity;
 
   const filteredMembers = members.filter((member) => {
     return member.id !== driver?.id;
@@ -42,6 +48,18 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
         {/* Ready Users List */}
         <PassengerSection members={filteredMembers} />
       </div>
+
+      {showUpgrade && (
+        <Link
+          href="/account/subscribe"
+          className="w-full px-4 py-3 bg-orange-50 text-center text-sm text-orange-900 hover:bg-orange-100"
+        >
+          Your group is full: free groups hold {capacity} members.{" "}
+          <span className="font-semibold underline">
+            Upgrade to allow more members
+          </span>
+        </Link>
+      )}
 
       {/* Footer (Room Code) */}
       <div className="w-full flex flex-col items-center p-4 bg-orange-400">

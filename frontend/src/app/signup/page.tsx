@@ -9,11 +9,10 @@ import {
   sanitizeEmail,
   validatePassword,
 } from "@/utils/sanitize";
-import { STRIPE_ENABLED } from "@/lib/flags";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 
-// New users go straight to the app unless there is a subscription to pick
-const afterSignUp = STRIPE_ENABLED ? "/account/subscribe" : "/home";
+// New users go straight to the map: the core of the app is free
+const afterSignUp = "/home";
 
 export default function SignUp() {
   const [errorMessage, setErrorMessage] = useState("");

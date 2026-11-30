@@ -3,13 +3,8 @@ import { Prisma } from "@prisma/client";
 import { memberSelect, prisma } from "./prisma.js";
 import { closeGroupRoom, io, setGroupRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
+import { groupLimits } from "./entitlements.js";
 import { HttpError } from "../utils/httpError.js";
-
-// Mapbox's driving profile routes through at most 25 coordinates. Every
-// member adds up to two (where they are and where they are going), so 12
-// members need at most 24.
-export const MAX_ROUTE_COORDINATES = 25;
-export const MAX_GROUP_SIZE = Math.floor(MAX_ROUTE_COORDINATES / 2);
 
 // Longest-standing first
 const memberOrder = [{ joinedGroupAt: "asc" }, { id: "asc" }];
@@ -19,6 +14,16 @@ export const groupInclude = {
   owner: { select: memberSelect },
   driver: { select: memberSelect },
 };
+
+// The group as clients see it, with how many members it may have and whether
+// the owner could raise that by subscribing. Null if it does not exist.
+export async function findGroup(id) {
+  const group = await prisma.group.findUnique({
+    where: { id },
+    include: groupInclude,
+  });
+  return group && { ...group, ...(await groupLimits(group.ownerId)) };
+}
 
 // 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
 // 10^12 codes. A collision fails the create with a 409 and the user retries.
@@ -121,6 +126,8 @@ export async function announceRemoval(removal) {
     });
     io.to(groupId).emit(SocketEvents.OWNER_CHANGED, {
       owner,
+      // The new owner's subscription decides the group's size now
+      ...(await groupLimits(newOwnerId)),
       message: `${owner.name} now owns the group`,
     });
   }

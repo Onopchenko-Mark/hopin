@@ -121,14 +121,16 @@ describe("subscriptions", () => {
     );
   });
 
-  test("with Stripe, map pages need an active subscription", async () => {
+  test("with Stripe, the map is open to users without a subscription", async () => {
     flags.STRIPE_ENABLED = true;
     signedIn();
-    expect(await target("/account/subscribe")).toBeNull();
-    expect(await target("/group/ABCD-EFGH")).toBeNull();
     subscriptionStatus = "inactive";
-    expect(await target("/home")).toBe("/account/subscribe");
-    expect(await target("/group/ABCD-EFGH")).toBe("/account/subscribe");
-    expect(await target("/account")).toBeNull();
+    expect(await target("/home")).toBeNull();
+    expect(await target("/group/ABCD-EFGH")).toBeNull();
+    expect(await target("/account/subscribe")).toBeNull();
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("subscription-status"),
+      expect.anything(),
+    );
   });
 });

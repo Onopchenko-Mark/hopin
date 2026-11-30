@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
-import { MAX_GROUP_SIZE, removeMember } from "../lib/groups.js";
+import { removeMember } from "../lib/groups.js";
+import { MAX_GROUP_SIZE } from "../lib/entitlements.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import {
   connectSocket,
@@ -230,6 +231,23 @@ describe("creating and joining", () => {
     expect(await prisma.user.count({ where: { groupId } })).toBe(
       MAX_GROUP_SIZE,
     );
+  });
+
+  test("without Stripe every group may grow to the maximum", async () => {
+    const [owner] = await users(1);
+    const groupId = await makeGroup(owner);
+    const group = await as(owner).get(`/api/groups/${groupId}`);
+    expect(group.body).toMatchObject({
+      capacity: MAX_GROUP_SIZE,
+      canUpgrade: false,
+    });
+    const status = await as(owner).get(
+      `/api/users/${owner.user.id}/subscription-status`,
+    );
+    expect(status.body).toEqual({
+      subscriptionStatus: "inactive",
+      subscribed: true,
+    });
   });
 });
 

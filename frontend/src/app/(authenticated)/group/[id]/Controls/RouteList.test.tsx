@@ -39,7 +39,15 @@ const bob = member("Bob");
 const setGroup = (members: User[]) =>
   act(() =>
     useGroupStore.setState({
-      group: { id: "G", owner: dan, driver: dan, members, route: null },
+      group: {
+        id: "G",
+        owner: dan,
+        driver: dan,
+        members,
+        route: null,
+        capacity: 12,
+        canUpgrade: false,
+      },
     }),
   );
 

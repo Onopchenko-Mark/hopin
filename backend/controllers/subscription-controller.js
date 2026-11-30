@@ -1,21 +1,12 @@
 import { prisma } from "../lib/prisma.js";
 import { stripe } from "../lib/stripe.js";
+import { ENDED_STATUSES } from "../lib/entitlements.js";
 import {
   checkRateLimit,
   consumeFailedAttempts,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
 import { logger } from "../lib/logger.js";
-
-// Constants for subscription status and intervals
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-const intervalToMs = {
-  day: MS_PER_DAY,
-  week: MS_PER_DAY * 7,
-  month: MS_PER_DAY * 30,
-  year: MS_PER_DAY * 365,
-};
 
 const intervalToLabel = {
   day: "Daily",
@@ -38,12 +29,12 @@ export async function checkoutSubscription(req, res) {
       return res.status(404).json({ error: "User not found or no email" });
     }
 
-    // Prevent multiple subscriptions
-    if (user.subscription && user.subscription.status === "active") {
+    // A second subscription would leave the first one billing, even one
+    // whose payment failed: that one is fixed in the portal
+    const status = user.subscription?.status;
+    if (status && !ENDED_STATUSES.includes(status)) {
       if (await checkRateLimit(req, res)) return;
-      return res
-        .status(409)
-        .json({ error: "User already has an active subscription" });
+      return res.status(409).json({ error: "User already has a subscription" });
     }
 
     const { plan } = req.body;
@@ -68,7 +59,10 @@ export async function checkoutSubscription(req, res) {
           action: "subscription",
           userId,
         },
-        customer_email: user.email,
+        // A returning subscriber keeps their Stripe customer
+        ...(user.subscription?.customerId
+          ? { customer: user.subscription.customerId }
+          : { customer_email: user.email }),
         mode: "subscription",
         line_items: [
           {
@@ -77,7 +71,9 @@ export async function checkoutSubscription(req, res) {
           },
         ],
         subscription_data: { metadata: { userId } },
-        success_url: `${process.env.CLIENT_URI}/home`,
+        // The webhook may land after the user is back, so this page waits
+        // for it
+        success_url: `${process.env.CLIENT_URI}/account/subscribe?checkout=success`,
         cancel_url: `${process.env.CLIENT_URI}/account/subscribe`,
       },
       {
@@ -161,7 +157,7 @@ export async function getSubscriptionDetail(req, res) {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: { subscription: true },
+      include: { subscription: { include: { plan: true } } },
     });
 
     if (!user) {
@@ -189,31 +185,16 @@ export async function getSubscriptionDetail(req, res) {
         .json({ error: "Unauthorized access to subscription data" });
     }
 
-    const anchorDate = new Date(subscriptionData.billing_cycle_anchor * 1000);
-    const now = new Date();
-    const timeDiff = now.getTime() - anchorDate.getTime();
-    const millisecondsPerInterval =
-      intervalToMs[subscriptionData.plan.interval] ?? 0;
-    const intervalCount = subscriptionData.plan.interval_count;
-    const intervalPassed = Math.floor(
-      timeDiff / (millisecondsPerInterval * intervalCount),
-    );
-    const nextBillingDate = new Date(
-      anchorDate.getTime() +
-        intervalPassed * intervalCount * millisecondsPerInterval,
-    );
-
+    const { price, current_period_end } = subscriptionData.items.data[0];
     await resetFailAttempts(req);
 
     res.json({
       id: subscriptionData.id,
       customerId: subscriptionData.customer,
-      name: subscriptionData.plan?.nickname || "unknown",
-      amount: subscriptionData.plan?.amount
-        ? (subscriptionData.plan.amount / 100).toFixed(2)
-        : "0.00",
-      interval: intervalToLabel[subscriptionData.plan?.interval] || "unknown",
-      nextBillingDate: nextBillingDate,
+      name: subscription.plan?.name || "unknown",
+      amount: ((price.unit_amount ?? 0) / 100).toFixed(2),
+      interval: intervalToLabel[price.recurring?.interval] || "unknown",
+      nextBillingDate: new Date(current_period_end * 1000),
       startDate: new Date(subscriptionData.start_date * 1000),
       status: subscriptionData.status,
     });

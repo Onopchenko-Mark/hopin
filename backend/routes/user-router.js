@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authenticateToken, requireSelf } from "../middleware/auth.js";
-import { requireSubscription } from "../middleware/subscription-check.js";
 import multer from "multer";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { createLock } from "../middleware/lock.js";
@@ -96,7 +95,6 @@ userRouter.patch(
   "/:id/position",
   authenticateToken,
   requireSelf,
-  requireSubscription,
   checkContentType("application/json"),
   validateRequestSchema({
     query: z.object({ field: z.literal("location") }),

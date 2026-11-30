@@ -22,7 +22,14 @@ export type Group = {
   owner: User | null;
   driver: User | null;
   members: User[];
+  // How many members the group may have, and whether the owner could raise
+  // that by subscribing
+  capacity: number;
+  canUpgrade: boolean;
   createdAt?: Date;
   updatedAt?: Date;
   route: Route | null;
 };
+
+// What the owner's subscription decides about their group
+export type GroupLimits = Pick<Group, "capacity" | "canUpgrade">;

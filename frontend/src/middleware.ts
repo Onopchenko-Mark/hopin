@@ -36,39 +36,6 @@ const clearSession = (req: NextRequest, res: NextResponse) => {
   return res;
 };
 
-// Checking subscription status directly from the backend
-const checkSubscriptionStatus = async (
-  userId: string,
-  accessToken: string,
-): Promise<string> => {
-  try {
-    const res = await fetch(
-      `${BACKEND_URI}/api/users/${userId}/subscription-status`,
-      {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-      },
-    );
-
-    if (!res.ok) {
-      console.error("Failed to fetch subscription status:", res.statusText);
-      return "unknown";
-    }
-
-    const data = await res.json();
-    return data.subscriptionStatus ?? "unknown";
-  } catch (error) {
-    console.error(
-      "Error checking subscription status from the middleware:",
-      error,
-    );
-    return "unknown";
-  }
-};
-
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -78,8 +45,9 @@ export async function middleware(req: NextRequest) {
     // Match a path and everything below it, but not "/groupX" for "/group"
     const under = (p: string) => pathname === p || pathname.startsWith(p + "/");
     const isPublic = ["/", "/signup"].includes(pathname); // Also blocked for already signed in users
-    const requiresSubscription = ["/home", "/group"].some(under);
-    const requiresAuth = ["/account"].some(under);
+    // The map is free for everyone; only some features need a subscription,
+    // and the backend checks those itself
+    const requiresAuth = ["/home", "/group", "/account"].some(under);
 
     // Without Stripe there is nothing to subscribe to
     if (!STRIPE_ENABLED && under("/account/subscribe")) {
@@ -87,7 +55,7 @@ export async function middleware(req: NextRequest) {
     }
 
     // Not logged in and trying to access non-public routes
-    if (!token && (requiresSubscription || requiresAuth)) {
+    if (!token && requiresAuth) {
       return NextResponse.redirect(new URL("/", req.url));
     }
 
@@ -100,7 +68,7 @@ export async function middleware(req: NextRequest) {
     ) {
       return clearSession(
         req,
-        requiresSubscription || requiresAuth
+        requiresAuth
           ? NextResponse.redirect(new URL("/?expired=1", req.url))
           : NextResponse.next(),
       );
@@ -109,22 +77,6 @@ export async function middleware(req: NextRequest) {
     // Logged in users trying to visit public pages
     if (token && isPublic) {
       return NextResponse.redirect(new URL("/home", req.url));
-    }
-
-    // Not subscribed and trying to access subscription-only routes
-    if (STRIPE_ENABLED && token && requiresSubscription) {
-      try {
-        const subscriptionStatus = await checkSubscriptionStatus(
-          token.id as string,
-          token.accessToken as string,
-        );
-        if (subscriptionStatus !== "active") {
-          return NextResponse.redirect(new URL("/account/subscribe", req.url));
-        }
-      } catch (error) {
-        console.error("Subscription check failed in middleware:", error);
-        // Continue without blocking the request if subscription check fails
-      }
     }
 
     return NextResponse.next();

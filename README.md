@@ -68,15 +68,19 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## Stripe (optional)
 
-Stripe is off by default. The app runs without any Stripe keys and every feature is free: the `/api/subscriptions` and `/api/webhooks` routes are not mounted, the subscription checks pass, and the subscribe page is hidden.
+Stripe is off by default. The app runs without any Stripe keys and every feature is free: the `/api/subscriptions` and `/api/webhooks` routes are not mounted and the subscribe page is hidden.
+
+With Stripe on, the core of the app stays free for everyone: signing up, creating and joining groups, live locations, destinations, routes and the driver's heading. A subscription lets the groups a user owns grow past `FREE_GROUP_SIZE` members (default 4) up to the maximum of 12. The owner's subscription decides: joining a full free group answers 402 with a message saying so, and the owner sees an upgrade prompt. All of this is decided in `backend/lib/entitlements.js`.
 
 To turn it on (for example in production, in test mode for a public demo):
 
-1. In the Stripe Dashboard, create a product with a monthly recurring price and give the price the nickname `standard` (the webhook handler checks it).
+1. In the Stripe Dashboard, create a product with a monthly recurring price. Its id goes in `STRIPE_PRICE_STANDARD`; events for any other price are ignored.
 2. Save a Customer Portal configuration (Settings > Billing > Customer portal); the "Manage subscription" button opens it.
-3. Add a webhook endpoint at `https://<api-host>/api/webhooks` with API version `2025-07-30.basil`, subscribed to `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed` and `customer.deleted`. Locally, `stripe listen --forward-to localhost:8080/api/webhooks` prints a signing secret instead.
-4. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key), `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret) and `STRIPE_PRICE_STANDARD` (the price id, stored by `npx prisma db seed`). The server refuses to start if the first two are missing.
+3. Add a webhook endpoint at `https://<api-host>/api/webhooks` with API version `2025-07-30.basil` (the version of the backend's Stripe SDK; the handlers read the Basil payload shape), subscribed to `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`, `invoice.payment_failed` and `customer.deleted`. Locally, `stripe listen --forward-to localhost:8080/api/webhooks` prints a signing secret instead.
+4. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key), `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret), `STRIPE_PRICE_STANDARD` (the price id, stored by `npx prisma db seed`) and optionally `FREE_GROUP_SIZE`. The server refuses to start if the first two are missing.
 5. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
+
+Every subscription event is handled the same way: the backend reads the subscription's current state from Stripe and stores that, so events that arrive late, twice or out of order cannot roll it back. Events that can never apply (an unknown user, price or subscription, an expired checkout) are acknowledged so that Stripe stops retrying them; only failures worth a retry, such as the database or Stripe being unreachable, answer 500. After checkout Stripe sends the user back to the subscribe page, which waits up to 30 seconds for the webhook before showing the subscription.
 
 ## Tech Stack
 
