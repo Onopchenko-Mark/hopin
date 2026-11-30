@@ -12,6 +12,8 @@ const compat = new FlatCompat({
 const eslintConfig = [
   { ignores: [".next/", "next-env.d.ts"] },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  // Only real failures are logged
+  { rules: { "no-console": ["error", { allow: ["error", "warn"] }] } },
 ];
 
 export default eslintConfig;

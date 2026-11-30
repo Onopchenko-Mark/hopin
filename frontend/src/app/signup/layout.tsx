@@ -6,9 +6,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <div className="flex items-center p-4 gap-8">
         <HopinLogo />
       </div>
-      {/* <div className="flex flex-row gap-8 p-20 pt-0"> */}
-      <div className="flex-grow">{children}</div>
-      {/* </div> */}
+      <div className="grow">{children}</div>
     </main>
   );
 }

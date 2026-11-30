@@ -3,7 +3,6 @@ import { User } from "@/types/user";
 import { getAuthenticatedApi, getCachedSession } from "./api";
 import { AxiosError } from "axios";
 import { handleApiError } from "@/utils/apiUtils";
-import { signOut as nextAuthSignOut } from "next-auth/react";
 
 export const userApi = {
   updateProfile: async (userData: FormData) => {
@@ -24,10 +23,8 @@ export const userApi = {
         },
       });
 
-      console.log("Update user response:", response.data);
       return response.data;
     } catch (error) {
-      console.error("Update user error:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -49,7 +46,6 @@ export const userApi = {
 
       return response.data;
     } catch (error) {
-      console.error(`Failed to update user location:`, error);
       handleApiError(error as AxiosError);
     }
   },
@@ -74,42 +70,8 @@ export const userApi = {
         : await api.delete(url);
       return response.data;
     } catch (error) {
-      console.error("Failed to update destination:", error);
       return handleApiError(error as AxiosError);
     }
-  },
-
-  signOut: async () => {
-    try {
-      const session = await getCachedSession();
-
-      if (session?.accessToken) {
-        const authenticatedApi = getAuthenticatedApi();
-        await authenticatedApi.then((api) => api.post("/auth/signout"));
-      }
-    } catch (error) {
-      console.warn(
-        "Backend signout failed, but continuing with client cleanup:",
-        error,
-      );
-    }
-
-    // Client-side cleanup - Clear NextAuth related items only
-    // Note: NextAuth handles most of the session cleanup automatically
-    if (typeof document !== "undefined") {
-      // Clear NextAuth cookies by setting them to expire
-      document.cookie =
-        "next-auth.session-token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      document.cookie =
-        "next-auth.csrf-token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-      document.cookie =
-        "next-auth.callback-url=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-    }
-
-    // NextAuth's signout method
-    await nextAuthSignOut({ callbackUrl: "/", redirect: false });
-
-    return { message: "Signed out successfully" };
   },
 
   deleteUser: async () => {
@@ -131,7 +93,6 @@ export const userApi = {
       }
       return response.data;
     } catch (error) {
-      console.error("Delete user error:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -147,7 +108,6 @@ export const userApi = {
       );
       return response.data.subscriptionStatus ?? "unknown";
     } catch (error) {
-      console.error("Subscription status check error:", error);
       handleApiError(error as AxiosError);
     }
   },

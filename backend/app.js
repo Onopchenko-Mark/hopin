@@ -4,18 +4,37 @@ import helmet from "helmet";
 import { authRouter } from "./routes/auth-router.js";
 import { userRouter } from "./routes/user-router.js";
 import { subscriptionRouter } from "./routes/subscription-router.js";
-// import { fareRouter } from "./routes/fare-router.js";
 import { webhookRouter } from "./routes/webhook-router.js";
 import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
 import { STRIPE_ENABLED } from "./lib/stripe.js";
 import { AVATAR_DIR, AVATAR_URL_PATH } from "./lib/avatars.js";
 import { errorHandler, notFound } from "./middleware/error-handler.js";
+import { logger } from "./lib/logger.js";
 
 // Builds the Express app without listening or touching Redis, so tests can
 // mount it on their own http server. server.js does the listening.
 export function createApp() {
   const app = express();
+
+  // One line per answered request, except the health checks Docker makes
+  // every few seconds
+  app.use((req, res, next) => {
+    if (req.path === "/api/health") return next();
+    const start = performance.now();
+    res.on("finish", () => {
+      logger.info(
+        {
+          method: req.method,
+          url: req.originalUrl,
+          status: res.statusCode,
+          ms: Math.round(performance.now() - start),
+        },
+        "request",
+      );
+    });
+    next();
+  });
 
   // Behind a reverse proxy (nginx in production, TRUST_PROXY=1) req.ip is the
   // client address from the X-Forwarded-For entry the proxy appended, or
@@ -55,12 +74,8 @@ export function createApp() {
       frameguard: { action: "sameorigin" },
       crossOriginResourcePolicy: { policy: "cross-origin" },
       crossOriginEmbedderPolicy: process.env.NODE_ENV === "production", // Disable for development compatibility
-      // TODO: Enable hsts when served over https
-      // hsts: {
-      //   maxAge: 31536000, // 1 year
-      //   includeSubDomains: true,
-      //   preload: true
-      // }
+      // Helmet's default HSTS header (one year, subdomains) is kept; browsers
+      // ignore it over plain http, so local development is unaffected
     }),
   );
 
@@ -81,11 +96,6 @@ export function createApp() {
   app.put("/api/groups/:id/route", express.json({ limit: "512kb" }));
   app.use(express.json({ limit: "100kb" }));
   app.use(express.static("static"));
-
-  app.use((req, res, next) => {
-    console.log(`[Express] ${req.method} ${req.url}`);
-    next();
-  });
 
   app.get("/api/health", (req, res) => {
     res.status(200).json({ status: "Backend service healthy" });
@@ -114,8 +124,6 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api/users", userRouter);
   if (STRIPE_ENABLED) app.use("/api/subscriptions", subscriptionRouter);
-  // TODO: uncomment line 71
-  // app.use("/api/groups/:groupId/fares", fareRouter);
 
   app.use(notFound);
   app.use(errorHandler);

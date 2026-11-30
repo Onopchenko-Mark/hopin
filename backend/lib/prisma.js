@@ -1,15 +1,25 @@
 import { PrismaClient } from "@prisma/client";
+import { logger } from "./logger.js";
 
 const globalForPrisma = global;
 
-export const prisma =
-  globalForPrisma.prisma ||
-  new PrismaClient({
-    // Every query is logged in development only
-    log: process.env.NODE_ENV === "development" ? ["query"] : [],
+const createClient = () => {
+  // Every query is logged at LOG_LEVEL=debug
+  const debug = logger.isLevelEnabled("debug");
+  const client = new PrismaClient({
+    log: debug ? [{ emit: "event", level: "query" }] : [],
     // Never load the password hash unless a query asks for it explicitly
     omit: { user: { password: true } },
   });
+  if (debug) {
+    client.$on("query", ({ query, duration }) =>
+      logger.debug({ query, ms: duration }, "query"),
+    );
+  }
+  return client;
+};
+
+export const prisma = globalForPrisma.prisma || createClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 

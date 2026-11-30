@@ -16,46 +16,53 @@ type SubscriptionInfo = {
 };
 
 function SubscriptionDetail() {
-  const { user } = useUserStore();
-  const [isLoading, setLoading] = useState(false);
+  const user = useUserStore((s) => s.user);
+  const [status, setStatus] = useState<string>();
   const [subscriptionData, setSubscriptionData] =
     useState<SubscriptionInfo | null>(null);
   const [isLoadingStripe, setLoadingStripe] = useState(false);
 
+  // Read once on mount; the API takes the user from the session. The status
+  // is set last, so the spinner stays until an active plan's details arrive.
   useEffect(() => {
-    userApi.getSubscriptionStatus().then((stat) => {
-      if (stat === "active") {
-        setLoading(true);
-        subscriptionApi
-          .getSubscriptionDetail()
-          .then((res) => {
-            setSubscriptionData(res);
-          })
-          .catch((error) => {
-            console.error("Error fetching subscription data:", error);
-          })
-          .finally(() => {
-            setLoading(false);
-          });
-      }
-      if (user) user.subscriptionStatus = stat;
-    });
-  }, [user]);
+    userApi
+      .getSubscriptionStatus()
+      .then(async (stat) => {
+        if (stat === "active")
+          setSubscriptionData(await subscriptionApi.getSubscriptionDetail());
+        setStatus(stat);
+      })
+      .catch((error) => {
+        console.error("Failed to load the subscription:", error);
+        setStatus("error");
+      });
+  }, []);
 
-  if (user?.subscriptionStatus === "active") {
-    if (isLoading || !subscriptionData) {
-      return (
-        <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-md mx-auto text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
-            <p className="mt-4 text-gray-600">
-              Loading subscription details...
-            </p>
-          </div>
+  const openPortal = () =>
+    subscriptionApi
+      .createPortalSession()
+      .catch(() => toast.error("Could not open the subscription portal."));
+
+  if (!status) {
+    return (
+      <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-md mx-auto text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Loading subscription details...</p>
         </div>
-      );
-    }
+      </div>
+    );
+  }
 
+  if (status === "error") {
+    return (
+      <p className="py-12 text-center text-gray-600">
+        Could not load your subscription. Please try again later.
+      </p>
+    );
+  }
+
+  if (subscriptionData) {
     return (
       <div>
         <div className="max-w-md mx-auto">
@@ -118,16 +125,7 @@ function SubscriptionDetail() {
               <button
                 type="button"
                 className="w-full bg-gray-100 text-wrap text-gray-700 font-medium py-3 px-4 rounded-lg hover:bg-gray-200 transition-colors duration-200"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (user && user.id) {
-                    subscriptionApi.createPortalSession();
-                  } else {
-                    console.error(
-                      "Not available without valid user and customer ids",
-                    );
-                  }
-                }}
+                onClick={openPortal}
               >
                 Manage Subscription
               </button>
@@ -136,8 +134,7 @@ function SubscriptionDetail() {
         </div>
       </div>
     );
-  } else if (user?.subscriptionStatus === "paused") {
-    console.log("Redirect to stripe customer portal");
+  } else if (status === "paused") {
     return (
       <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-md mx-auto">
@@ -151,16 +148,7 @@ function SubscriptionDetail() {
             <button
               type="button"
               className="w-full bg-gradient-to-r from-gray-500 to-gray-600 text-white font-semibold py-3 px-4 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105"
-              onClick={(e) => {
-                e.preventDefault();
-                if (user && user.id) {
-                  subscriptionApi.createPortalSession();
-                } else {
-                  console.error(
-                    "No available without valid user or customer ids",
-                  );
-                }
-              }}
+              onClick={openPortal}
             >
               Manage Subscription
             </button>
@@ -252,11 +240,8 @@ function SubscriptionDetail() {
                 className="w-full bg-gradient-to-r from-gray-500 to-gray-600 text-white font-semibold py-3 px-4 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105"
                 onClick={(e) => {
                   e.preventDefault();
+                  if (!user) return;
                   setLoadingStripe(true);
-                  if (!user) {
-                    console.log("Please log in to start a subscription plan.");
-                    return;
-                  }
                   subscriptionApi
                     .createCheckoutSession("standard")
                     .then((session) => {

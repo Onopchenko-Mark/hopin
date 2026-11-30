@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { randomUUID } from "crypto";
 import redisClient from "../lib/redis.js";
+import { logger } from "../lib/logger.js";
 
 const signJWT = async (userId, email, isRefresh = false) => {
   const jti = randomUUID();
@@ -77,7 +78,7 @@ const invalidateJWT = async (token) => {
       });
     }
   } catch (error) {
-    console.error("Error invalidating JWT:", error);
+    logger.error({ err: error }, "Error invalidating JWT");
   }
 };
 

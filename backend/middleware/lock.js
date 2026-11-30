@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import redisClient from "../lib/redis.js";
+import { logger } from "../lib/logger.js";
 
 // Deletes the key only while it still holds this request's token, so a
 // request whose lock expired cannot delete the lock a later request now holds
@@ -36,7 +37,7 @@ export function createLock(keyPrefix, ttlMs = 10_000) {
       released = true;
       redisClient
         .eval(RELEASE, { keys: [key], arguments: [token] })
-        .catch((error) => console.error("Failed to release lock:", error));
+        .catch((err) => logger.error({ err, key }, "Failed to release lock"));
     };
     res.once("finish", release);
     res.once("close", release);

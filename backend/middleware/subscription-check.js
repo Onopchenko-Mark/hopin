@@ -6,6 +6,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { STRIPE_ENABLED } from "../lib/stripe.js";
 import { HttpError } from "../utils/httpError.js";
+import { logger } from "../lib/logger.js";
 
 export async function requireSubscription(req, res, next) {
   if (!STRIPE_ENABLED) return next();
@@ -45,7 +46,7 @@ export async function requireSubscription(req, res, next) {
     req.subscription = subscription;
     next();
   } catch (error) {
-    console.error("Subscription middleware error:", error);
+    logger.error({ err: error }, "Subscription middleware error");
     await consumeFailedAttempts(req);
     const err = new Error("Failed to verify subscription status");
     err.status = 500;

@@ -1,13 +1,9 @@
 import { stripe } from "../lib/stripe.js";
 import redisClient from "../lib/redis.js";
 import { prisma } from "../lib/prisma.js";
+import { logger } from "../lib/logger.js";
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SIGNING_SECRET;
-
-// TODO:
-// Validate paymentIntent.status === "succeeded" when fulfilling order
-// prevent replay attacks
-// Test handlers //
 
 // Verify the signature sent by stripe
 function verifyWebhookSignature(req, res) {
@@ -21,7 +17,7 @@ function verifyWebhookSignature(req, res) {
     );
     return event;
   } catch {
-    console.log("Webhook signature verification failed");
+    logger.warn("Stripe webhook signature verification failed");
     res.status(400).json({ error: "Invalid signature" });
     return null;
   }
@@ -45,12 +41,19 @@ export async function handleWebhook(req, res) {
   try {
     await handleEvent(event);
     await redisClient.set(redisKey, "done");
+    logger.info(
+      { eventId: event.id, type: event.type },
+      "Stripe webhook handled",
+    );
     return res.json({
       stripeEvent: event.id,
       received: true,
     });
   } catch (error) {
-    console.error("Error processing webhook event:", error.message);
+    logger.error(
+      { err: error, eventId: event.id, type: event.type },
+      "Stripe webhook event failed",
+    );
     await redisClient.del(redisKey);
     return res.status(500).json({
       stripeEvent: event.id,
@@ -83,29 +86,8 @@ async function handleEvent(event) {
     case "customer.deleted":
       await handleCustomerDeleted(event);
       break;
-    // case "account.updated":
-    //   await handleAccountUpdated(event);
-    //   break;
-    // case "payment_intent.succeeded":
-    //   await handlePaymentIntentSucceeded(event);
-    //   break;
-    // case "payment_intent.processing":
-    //   await handlePaymentIntentProcessing(event);
-    //   break;
-    // case "payment_intent.payment_failed":
-    //   await handlePaymentIntentFailed(event);
-    //   break;
-    // case "transfer.created":
-    //   await handleTransferCreated(event);
-    //   break;
-    // case "transfer.paid":
-    //   await handleTransferPaid(event);
-    //   break;
-    // case "transfer.failed":
-    //   await handleTransferFailed(event);
-    //   break;
     default:
-      console.log(`Unhandled event type ${event.type}`);
+      logger.debug({ type: event.type }, "Unhandled Stripe webhook event");
   }
 }
 
@@ -172,19 +154,7 @@ async function handleCheckoutCompleted(event) {
         plan: { connect: { id: existingPlan.id } },
       },
     });
-
-    // Automatically onboard user to Stripe Connect after successful subscription
-    // try {
-    //   await onboardUserToConnect(userId);
-    // } catch (onboardError) {
-    //   console.log(
-    //     "Auto-onboarding failed, user can onboard manually later:",
-    //     onboardError.message,
-    //   );
-    //   // Don't throw here - subscription was successful, onboarding can happen later
-    // }
   }
-  console.log("checkout.session.completed successfully handled");
 }
 
 // Checkout is expired when payment processes did not go
@@ -244,7 +214,6 @@ async function handleCheckoutExpired(event) {
       plan: { connect: { id: existingPlan.id } },
     },
   });
-  console.log("checkout.session.expired successfully handled");
 }
 
 // For any updates in the subscription plans
@@ -304,7 +273,6 @@ async function handleSubscriptionUpdated(event) {
       plan: { connect: { id: existingPlan.id } },
     },
   });
-  console.log("customer.subscription.updated successfully handled");
 }
 
 async function handleSubscriptionDeleted(event) {
@@ -328,8 +296,6 @@ async function handleSubscriptionDeleted(event) {
   await prisma.subscription.delete({
     where: { subscriptionId: deletedSubscription.id },
   });
-
-  console.log("customer.subscription.deleted successfully handled");
 }
 
 async function handleInvoicePaymentSucceded(event) {
@@ -369,8 +335,6 @@ async function handleInvoicePaymentSucceded(event) {
         status: "active",
       },
     });
-
-    console.log("invoice.payment_succeeded handled successfully");
   }
 }
 
@@ -396,8 +360,6 @@ async function handleInvoicePaymentFailed(event) {
         status: "inactive",
       },
     });
-
-    console.log("invoice.payment_succeeded handled successfully");
   }
 }
 
@@ -407,400 +369,4 @@ async function handleCustomerDeleted(event) {
   if (!customer || !customerId) throw Error("Customer unavailable");
 
   await prisma.subscription.deleteMany({ where: { customerId } });
-
-  console.log("customer.deleted handled successfully");
 }
-
-/************ Managing Fare Payments ***********/
-
-// Upon onboarding users on Stripe Connect
-// async function handleAccountUpdated(event) {
-//   const account = event.data.object;
-//   if (!account || !account.id) {
-//     throw new Error("Account data unavailable");
-//   }
-
-//   const userId = account.metadata?.userId;
-//   if (!userId) {
-//     throw new Error("User ID not available inside account data");
-//   }
-
-//   try {
-//     const payoutsEnabled = account.payouts_enabled;
-//     const detailsSubmitted = account.details_submitted;
-//     const chargesEnabled = account.charges_enabled;
-//     const accountData = {
-//       payoutsEnabled,
-//       detailsSubmitted,
-//       chargesEnabled,
-//     };
-
-//     await withLock(`accountUpdate:${userId}`, 10, async () => {
-//       const connectAccount = await prisma.connectAccount.upsert({
-//         where: { userId },
-//         update: accountData,
-//         create: {
-//           accountId: account.id,
-//           ...accountData,
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-//   console.log("account.updated handled successfully");
-// }
-
-// async function handlePaymentIntentSucceeded(event) {
-//   const paymentIntent = event.data.object;
-
-//   if (!paymentIntent || paymentIntent.metadata?.action !== "fare") {
-//     console.log("PaymentIntent not for fare payment, skipping");
-//     return;
-//   }
-
-//   const userId = paymentIntent.metadata?.userId;
-//   const groupId = paymentIntent.metadata?.groupId;
-//   const farePaymentId = paymentIntent.metadata?.farePaymentId;
-//   const userFarePaymentId = paymentIntent.metadata?.userFarePaymentId;
-
-//   if (!userId || !groupId || !farePaymentId) {
-//     throw new Error("Missing required metadata in PaymentIntent");
-//   }
-
-//   try {
-//     await withLock(`paymentSuccess:${farePaymentId}`, 15, async () => {
-//       // Update fare payment status to succeeded
-//       const farePayment = await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           status: "succeeded",
-//           paymentIntentId: paymentIntent.id,
-//           updatedAt: new Date(),
-//         },
-//         include: {
-//           group: {
-//             include: {
-//               owner: true,
-//               driver: true,
-//             },
-//           },
-//         },
-//       });
-
-//       // Update user fare payment status
-//       await prisma.userFarePayment.updateMany({
-//         where: {
-//           userId: userId,
-//           farePaymentId: farePaymentId,
-//         },
-//         data: {
-//           paymentStatus: "paid",
-//           amountPaid: paymentIntent.amount,
-//           paidAt: new Date(),
-//         },
-//       });
-
-//       // Get recipient (group driver who should receive the payment)
-//       const recipientUserId = farePayment.group.driverId;
-
-//       // Check if recipient has connected account
-//       const recipientAccount = await prisma.connectAccount.findUnique({
-//         where: { userId: recipientUserId },
-//       });
-
-//       const amount = paymentIntent.amount - platformFee;
-
-//       // Create transfer to recipient
-//       const transfer = await stripe.transfers.create({
-//         amount: amount,
-//         currency: paymentIntent.currency,
-//         destination: recipientAccount.accountId,
-//         description: `Fare payment for ride in group ${groupId}`,
-//         metadata: {
-//           farePaymentId: farePaymentId,
-//           paymentIntentId: paymentIntent.id,
-//           recipientUserId: recipientUserId,
-//         },
-//       });
-
-//       // Update fare payment with transfer info
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           transferId: transfer.id,
-//           transferAmount: amount,
-//         },
-//       });
-
-//       console.log(
-//         `Transfer ${transfer.id} created for fare payment ${farePaymentId}`,
-//       );
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("payment_intent.succeeded handled successfully");
-// }
-
-// async function handlePaymentIntentProcessing(event) {
-//   const paymentIntent = event.data.object;
-
-//   if (!paymentIntent || paymentIntent.metadata?.action !== "fare") {
-//     console.log("PaymentIntent not for fare payment, skipping");
-//     return;
-//   }
-
-//   const farePaymentId = paymentIntent.metadata?.farePaymentId;
-//   const userId = paymentIntent.metadata?.userId;
-
-//   if (!farePaymentId || !userId) {
-//     throw new Error(
-//       "Missing farePaymentId or userId in PaymentIntent metadata",
-//     );
-//   }
-
-//   try {
-//     await withLock(`paymentProcessing:${farePaymentId}`, 10, async () => {
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           status: "processing",
-//           paymentIntentId: paymentIntent.id,
-//         },
-//       });
-
-//       // Update user fare payment status
-//       await prisma.userFarePayment.updateMany({
-//         where: {
-//           userId: userId,
-//           farePaymentId: farePaymentId,
-//         },
-//         data: {
-//           paymentStatus: "processing",
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("payment_intent.processing handled successfully");
-// }
-
-// async function handlePaymentIntentFailed(event) {
-//   const paymentIntent = event.data.object;
-
-//   if (!paymentIntent || paymentIntent.metadata?.action !== "fare") {
-//     console.log("PaymentIntent not for fare payment, skipping");
-//     return;
-//   }
-
-//   const farePaymentId = paymentIntent.metadata?.farePaymentId;
-//   const userId = paymentIntent.metadata?.userId;
-
-//   if (!farePaymentId || !userId) {
-//     throw new Error(
-//       "Missing farePaymentId or userId in PaymentIntent metadata",
-//     );
-//   }
-
-//   try {
-//     await withLock(`paymentFailed:${farePaymentId}`, 10, async () => {
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           status: "failed",
-//           paymentIntentId: paymentIntent.id,
-//         },
-//       });
-
-//       // Update user fare payment status
-//       await prisma.userFarePayment.updateMany({
-//         where: {
-//           userId: userId,
-//           farePaymentId: farePaymentId,
-//         },
-//         data: {
-//           paymentStatus: "failed",
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("payment_intent.payment_failed handled successfully");
-// }
-
-/* A PaymentIntent might have more than one Charge object 
-associated with it if there were multiple payment attempts, 
-for examples retries. For each charge you can inspect the 
-outcome and details of the payment method used.
-
-setup_future_sage: off_session while creating paymentIntent
-statement_descriptor: "Ride ()" .length < 22 char
-metadata: {
-}
-*/
-
-// Transfer event handlers
-// async function handleTransferCreated(event) {
-//   const transfer = event.data.object;
-
-//   if (!transfer || !transfer.metadata?.farePaymentId) {
-//     console.log("Transfer not related to fare payment, skipping");
-//     return;
-//   }
-
-//   const farePaymentId = transfer.metadata.farePaymentId;
-
-//   try {
-//     await withLock(`transferCreated:${farePaymentId}`, 10, async () => {
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           transferId: transfer.id,
-//           transferStatus: "created",
-//           updatedAt: new Date(),
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("transfer.created handled successfully");
-// }
-
-// async function handleTransferPaid(event) {
-//   const transfer = event.data.object;
-
-//   if (!transfer || !transfer.metadata?.farePaymentId) {
-//     console.log("Transfer not related to fare payment, skipping");
-//     return;
-//   }
-
-//   const farePaymentId = transfer.metadata.farePaymentId;
-
-//   try {
-//     await withLock(`transferPaid:${farePaymentId}`, 10, async () => {
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           transferStatus: "paid",
-//           transferCompletedAt: new Date(),
-//           updatedAt: new Date(),
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("transfer.paid handled successfully");
-// }
-
-// async function handleTransferFailed(event) {
-//   const transfer = event.data.object;
-
-//   if (!transfer || !transfer.metadata?.farePaymentId) {
-//     console.log("Transfer not related to fare payment, skipping");
-//     return;
-//   }
-
-//   const farePaymentId = transfer.metadata.farePaymentId;
-//   const recipientUserId = transfer.metadata?.recipientUserId;
-
-//   try {
-//     await withLock(`transferFailed:${farePaymentId}`, 10, async () => {
-//       await prisma.farePayment.update({
-//         where: { id: farePaymentId },
-//         data: {
-//           transferStatus: "failed",
-//         },
-//       });
-//     });
-//   } catch (lockError) {
-//     console.log("Lock/Database error:", lockError);
-//     throw lockError;
-//   }
-
-//   console.log("transfer.failed handled successfully");
-// }
-
-// Helper function to automatically onboard users to Stripe Connect
-// async function onboardUserToConnect(userId) {
-//   const user = await prisma.user.findUnique({
-//     where: { id: userId },
-//     include: { connectAccount: true },
-//   });
-
-//   if (!user) {
-//     throw new Error("User not found");
-//   }
-
-//   // Skip if user already has a connect account
-//   if (user.connectAccount?.accountId) {
-//     console.log(
-//       `User ${userId} already has Connect account ${user.connectAccount.accountId}`,
-//     );
-//     return user.connectAccount;
-//   }
-
-//   try {
-//     // Create a Connect account
-//     const account = await stripe.accounts.create({
-//       type: "express",
-//       email: user.email,
-//       capabilities: {
-//         transfers: { requested: true },
-//         card_payments: { requested: true },
-//       },
-//       metadata: { userId },
-//     });
-
-//     // Store connect account details
-//     const accountData = {
-//       accountId: account.id,
-//       payoutEnabled: account.payouts_enabled || false,
-//       chargesEnabled: account.charges_enabled || false,
-//       detailsSubmitted: account.details_submitted || false,
-//       userId: userId,
-//     };
-
-//     const connectAccount = await prisma.connectAccount.upsert({
-//       where: { userId },
-//       update: accountData,
-//       create: accountData,
-//     });
-
-//     // Generate onboarding link for the user to complete setup
-//     const accountLink = await stripe.accountLinks.create({
-//       account: account.id,
-//       refresh_url: `${process.env.CLIENT_URI}/onboarding/refresh`,
-//       return_url: `${process.env.CLIENT_URI}/onboarding/complete`,
-//       type: "account_onboarding",
-//     });
-
-//     // Store the onboarding URL temporarily (it expires in ~25 minutes)
-//     // You might want to store this in Redis or send it via email/notification
-//     console.log(`Onboarding URL for user ${userId}: ${accountLink.url}`);
-//     console.log(
-//       "Note: This URL expires in ~25 minutes and should be sent to the user immediately",
-//     );
-
-//     console.log(`Created Connect account ${account.id} for user ${userId}`);
-//     return connectAccount;
-//   } catch (error) {
-//     console.error("Error creating Connect account:", error);
-//     throw error;
-//   }
-// }

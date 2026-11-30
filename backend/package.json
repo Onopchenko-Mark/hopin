@@ -1,6 +1,7 @@
 {
   "name": "backend",
   "version": "1.0.0",
+  "private": true,
   "main": "server.js",
   "type": "module",
   "engines": {
@@ -22,7 +23,6 @@
     "format:check": "prettier --check ."
   },
   "author": "",
-  "license": "ISC",
   "description": "",
   "dependencies": {
     "@prisma/client": "6.12.0",
@@ -34,6 +34,7 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.1",
+    "pino": "^10.4.0",
     "prisma": "6.12.0",
     "rate-limiter-flexible": "^7.2.0",
     "redis": "^4.6.7",

@@ -5,6 +5,7 @@ import {
   consumeFailedAttempts,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
+import { logger } from "../lib/logger.js";
 
 // Constants for subscription status and intervals
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -92,7 +93,7 @@ export async function checkoutSubscription(req, res) {
       url: session.url,
     });
   } catch (error) {
-    console.error("Error creating checkout session:", error);
+    logger.error({ err: error }, "Error creating checkout session");
     await consumeFailedAttempts(req);
     if (!res.headersSent) {
       res.status(500).json({ error: "Failed to create checkout session" });
@@ -148,7 +149,7 @@ export async function createPortalSession(req, res) {
     });
   } catch (error) {
     await consumeFailedAttempts(req);
-    console.error("Error creating portal session:", error);
+    logger.error({ err: error }, "Error creating portal session");
     res.status(500).json({ error: "Failed to create portal session" });
   }
 }
@@ -218,7 +219,7 @@ export async function getSubscriptionDetail(req, res) {
     });
   } catch (error) {
     await consumeFailedAttempts(req);
-    console.error("Error getting subscription data:", error);
+    logger.error({ err: error }, "Error getting subscription data");
     return res.status(500).json({ error: "Error getting subscription data" });
   }
 }

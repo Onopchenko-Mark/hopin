@@ -4,6 +4,7 @@ import { prisma } from "./prisma.js";
 import { SocketEvents } from "./socket-events.js";
 import { blacklistToken } from "../middleware/auth.js";
 import { verifyJWT } from "../utils/jwt.js";
+import { logger } from "./logger.js";
 
 // Set by setupSocketServer; controllers emit through it.
 export let io;
@@ -52,7 +53,7 @@ const safe =
     try {
       await handler(...args);
     } catch (err) {
-      console.error(`Socket handler "${event}" failed:`, err);
+      logger.error({ err, event }, "Socket handler failed");
     }
   };
 

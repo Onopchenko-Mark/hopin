@@ -16,10 +16,7 @@ import { SocketEvents } from "@/lib/socketEvents";
 export const initSocketHandlers = (socket: Socket) => {
   // The server puts the socket in its group room. Events sent while it was
   // disconnected are lost, so re-read the group on every (re)connect.
-  socket.on("connect", () => {
-    console.log("WebSocket connected:", socket.id);
-    resyncGroup();
-  });
+  socket.on("connect", resyncGroup);
 
   socket.on(SocketEvents.NEW_MEMBER, ({ user }: { user: User }) => {
     addGroupMember(user);

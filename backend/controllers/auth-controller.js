@@ -15,6 +15,7 @@ import {
 } from "../utils/validateInput.js";
 import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
+import { logger } from "../lib/logger.js";
 
 const generateUserColor = (seed) => {
   let hash = 0;
@@ -89,7 +90,7 @@ export async function googleAuth(req, res) {
     });
   } catch (error) {
     await consumeFailedAttempts(req);
-    console.error("Error in Google authentication:", error);
+    logger.error({ err: error }, "Error in Google authentication");
     return res.status(500).json({ error: "Internal server error" });
   }
 }
@@ -135,7 +136,7 @@ export async function signup(req, res) {
         .status(409)
         .json({ error: "An account with this email already exists" });
     }
-    console.error("Signup error:", error);
+    logger.error({ err: error }, "Signup error");
     return res.status(500).json({ error: "Internal server error" });
   }
 }
@@ -180,7 +181,7 @@ export async function signin(req, res) {
       accessToken: token,
     });
   } catch (error) {
-    console.error("Signin error:", error);
+    logger.error({ err: error }, "Signin error");
     return res.status(500).json({ error: "Internal server error" });
   }
 }
@@ -209,7 +210,7 @@ export async function getCurrentUser(req, res) {
 
     return res.json(user);
   } catch (err) {
-    console.error("Error fetching user:", err);
+    logger.error({ err: err }, "Error fetching user");
     await consumeFailedAttempts(req);
     return res.status(500).json({ error: "Internal server error" });
   }
@@ -226,7 +227,6 @@ export async function signout(req, res) {
       // Add token to blacklist using the shared function
       await blacklistToken.add(token);
       await disconnectToken(token);
-      console.log("Token blacklisted:", token.substring(0, 20) + "...");
     }
 
     // Set cache control headers to prevent caching of authenticated pages
@@ -243,7 +243,7 @@ export async function signout(req, res) {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
-    console.error("Signout error:", error);
+    logger.error({ err: error }, "Signout error");
     await consumeFailedAttempts(req);
     return res.status(500).json({
       error: "Failed to process signout",

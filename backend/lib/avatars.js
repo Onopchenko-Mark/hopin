@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
+import { logger } from "./logger.js";
 
 export const AVATAR_DIR = fileURLToPath(
   new URL("../uploads/avatars/", import.meta.url),
@@ -60,5 +61,5 @@ export async function removeAvatar(urlPath) {
   if (!name) return;
   await fs.promises
     .rm(path.join(AVATAR_DIR, name), { force: true })
-    .catch((error) => console.error("Failed to remove avatar", name, error));
+    .catch((err) => logger.error({ err, name }, "Failed to remove avatar"));
 }

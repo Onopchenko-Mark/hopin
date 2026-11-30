@@ -72,9 +72,8 @@ function UserAccount() {
       setImageLoadError(false);
       resetFileInput();
       setIsEditing(false);
-    } catch (error) {
-      // Error is already handled in UserContext with toast
-      console.error("Profile update failed:", error);
+    } catch {
+      // The store has logged the failure and shown a toast
     } finally {
       setIsSubmitting(false);
     }
@@ -138,23 +137,10 @@ function UserAccount() {
 
     try {
       await deleteAccount();
-    } catch (error) {
-      // Error handling is done in UserContext
-      console.error("Account deletion failed:", error);
+    } catch {
+      // The store has logged the failure and shown a toast
     }
   }, [deleteAccount]);
-
-  // Loading state
-  // if (loading && !currentUser) {
-  //   return (
-  //     <div className="flex items-center justify-center min-h-[400px]">
-  //       <div className="text-center">
-  //         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-  //         <p className="text-gray-600">Loading profile...</p>
-  //       </div>
-  //     </div>
-  //   );
-  // }
 
   const avatar = avatarSrc(user?.avatar);
 
@@ -208,7 +194,7 @@ function UserAccount() {
                 )}
 
                 {/* Overlay */}
-                <div className="absolute inset-0 bg-black bg-opacity-30 flex flex-col items-center justify-center text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute inset-0 bg-black/30 flex flex-col items-center justify-center text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     className="h-6 w-6 mb-1"

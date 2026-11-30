@@ -10,6 +10,7 @@ import { SocketEvents } from "../lib/socket-events.js";
 import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
 import { revokeUserTokens } from "../utils/jwt.js";
+import { logger } from "../lib/logger.js";
 
 // Sends the user's public fields (no email) to the rest of their group
 const broadcastUserUpdate = async (userId, updateType = "update") => {
@@ -28,7 +29,7 @@ const broadcastUserUpdate = async (userId, updateType = "update") => {
       });
     }
   } catch (error) {
-    console.error("Error broadcasting user update:", error);
+    logger.error({ err: error }, "Error broadcasting user update");
   }
 };
 
@@ -53,7 +54,7 @@ export async function getSubscriptionstatus(req, res) {
         : "active",
     });
   } catch (error) {
-    console.error("Error getting subscription status:", error);
+    logger.error({ err: error }, "Error getting subscription status");
     await consumeFailedAttempts(req);
     return res.status(500).json({ error: "Failed to get subscription status" });
   }
@@ -99,7 +100,7 @@ export async function updateProfile(req, res) {
     }
     return res.json(updatedUser);
   } catch (error) {
-    console.error("Error updating user:", error);
+    logger.error({ err: error }, "Error updating user");
     await consumeFailedAttempts(req);
     res.status(500).json({ error: "Failed to update user" });
   }
@@ -118,7 +119,7 @@ export async function updatePostion(req, res) {
     await broadcastUserUpdate(req.user.id, "locationUpdate");
     return res.status(200).json(updatedUser);
   } catch (error) {
-    console.error("Error updating location:", error);
+    logger.error({ err: error }, "Error updating location");
     res.status(500).json({ error: "Failed to update location" });
   }
 }
@@ -188,7 +189,7 @@ export async function updateDestination(req, res) {
     await broadcastUserUpdate(userId, "destinationUpdate");
     return res.status(200).json(user);
   } catch (error) {
-    console.error("Error updating destination:", error);
+    logger.error({ err: error }, "Error updating destination");
     return res.status(500).json({ error: "Failed to update destination" });
   }
 }
@@ -234,14 +235,17 @@ export async function deleteUser(req, res) {
     const customerId = user.subscription?.customerId;
     if (stripe && customerId) {
       await stripe.customers.del(customerId).catch((error) => {
-        console.error("Failed to delete Stripe customer", customerId, error);
+        logger.error(
+          { err: error, customerId },
+          "Failed to delete Stripe customer",
+        );
       });
     }
 
     await resetFailAttempts(req);
     return res.status(204).end();
   } catch (error) {
-    console.error("Error deleting user:", error);
+    logger.error({ err: error }, "Error deleting user");
     await consumeFailedAttempts(req);
     return res.status(500).json({ error: "Failed to delete user" });
   }
@@ -271,7 +275,7 @@ export async function getUserGroup(req, res) {
 
     return res.status(200).json(group);
   } catch (error) {
-    console.error("Error fetching user's group:", error);
+    logger.error({ err: error }, "Error fetching user's group");
     res.status(500).json({ error: "Failed to fetch user's group" });
   }
 }

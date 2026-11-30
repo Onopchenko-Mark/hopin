@@ -9,6 +9,12 @@ export default [
     rules: {
       // Prettier breaks long chains before a computed member access
       "no-unexpected-multiline": "off",
+      // Logs go through lib/logger.js
+      "no-console": "error",
     },
+  },
+  {
+    files: ["prisma/seed.js", "tests/**"],
+    rules: { "no-console": "off" },
   },
 ];

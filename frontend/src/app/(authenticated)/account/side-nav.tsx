@@ -15,14 +15,14 @@ const links = [
 export default function SideNav() {
   const pathname = usePathname();
   return (
-    <div className="flex flex-row w-full items-center md:items-right md:flex-col space-y-2">
+    <div className="flex flex-row w-full items-center md:items-end md:flex-col space-y-2">
       {links.map((link) => {
         return (
           <Link
             key={link.name}
             href={link.href}
             className={clsx(
-              "w-full flex flex-col overflow-y-auto mb-0 text-center md:text-right justify-center p-2 rounded-md gap-2 pr-4 hover:border-t-4 hover:border-t-black md:hover:border-t-0 md:hover:border-l-4 md:hover:border-l-black hover:border-opacity-25 md:flex-none md:justify-start sm:h-full",
+              "w-full flex flex-col overflow-y-auto mb-0 text-center md:text-right justify-center p-2 rounded-md gap-2 pr-4 hover:border-t-4 hover:border-t-black/25 md:hover:border-t-0 md:hover:border-l-4 md:hover:border-l-black/25 md:flex-none md:justify-start sm:h-full",
               {
                 "bg-gray-100 border-t-4 border-t-black md:border-t-0 md:border-l-4 md:border-l-black font-bold":
                   pathname === link.href,

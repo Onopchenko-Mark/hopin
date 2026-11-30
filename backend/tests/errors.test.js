@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 import { prisma } from "../lib/prisma.js";
+import { logger } from "../lib/logger.js";
 import { createUser, startServer } from "./helpers.js";
 
 let srv;
@@ -69,17 +70,41 @@ describe("errors are answered in JSON", () => {
     ["a library error that carries a 4xx status", { status: 400 }],
   ])("%s is a generic 500", async (_, fields) => {
     const { token } = await createUser();
-    vi.spyOn(prisma.group, "findUnique").mockRejectedValue(
-      Object.assign(
-        new Error("connect ECONNREFUSED /Users/someone/secret.sock"),
-        fields,
-      ),
+    const failure = Object.assign(
+      new Error("connect ECONNREFUSED /Users/someone/secret.sock"),
+      fields,
     );
+    vi.spyOn(prisma.group, "findUnique").mockRejectedValue(failure);
+    const logged = vi.spyOn(logger, "error");
     const res = await request(srv.server)
       .get("/api/groups/ABCD-EFGH")
       .set("Authorization", `Bearer ${token}`);
     expectJsonError(res, 500);
     expect(res.body.error).toBe("Internal server error");
+    // The details the client does not get are in the server's log
+    expect(logged).toHaveBeenCalledWith({ err: failure }, expect.any(String));
+  });
+});
+
+describe("request log", () => {
+  test("has one line per answered request", async () => {
+    const logged = vi.spyOn(logger, "info");
+    await request(srv.server).get("/api/nothing-here?x=1");
+    expect(logged).toHaveBeenCalledWith(
+      {
+        method: "GET",
+        url: "/api/nothing-here?x=1",
+        status: 404,
+        ms: expect.any(Number),
+      },
+      "request",
+    );
+  });
+
+  test("leaves out health checks", async () => {
+    const logged = vi.spyOn(logger, "info");
+    await request(srv.server).get("/api/health");
+    expect(logged).not.toHaveBeenCalled();
   });
 });
 
@@ -93,7 +118,7 @@ describe("CORS", () => {
   });
 
   test("another origin's preflight is refused quietly", async () => {
-    const logged = vi.spyOn(console, "error");
+    const logged = vi.spyOn(logger, "error");
     const res = await request(srv.server)
       .options("/api/auth/signin")
       .set("Origin", "https://evil.example.com")

@@ -15,7 +15,6 @@ export const groupApi = {
       if (error instanceof AxiosError && error.response?.status === 404) {
         return undefined;
       }
-      console.error("Error fetching user group:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -27,7 +26,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error creating group:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -39,7 +37,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error joining group:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -50,7 +47,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error leaving group:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -61,7 +57,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error fetching group:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -72,7 +67,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error becoming driver:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -83,7 +77,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error unbecoming driver:", error);
       handleApiError(error as AxiosError);
     }
   },
@@ -95,7 +88,6 @@ export const groupApi = {
       );
       return response.data;
     } catch (error) {
-      console.error("Error updating group route:", error);
       handleApiError(error as AxiosError);
     }
   },

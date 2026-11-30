@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import redisClient from "../lib/redis.js";
 import { verifyJWT } from "../utils/jwt.js";
 import { HttpError } from "../utils/httpError.js";
+import { logger } from "../lib/logger.js";
 
 // Redis-based token blacklist for production scalability
 export const blacklistToken = {
@@ -12,18 +13,14 @@ export const blacklistToken = {
       const exp = decoded?.exp;
       const jti = decoded?.jti;
 
-      if (!jti) {
-        console.log("Token has no jti, cannot blacklist");
-        return;
-      }
+      if (!jti) return;
 
       const ttl = exp ? exp - Math.floor(Date.now() / 1000) : 24 * 60 * 60;
       if (ttl > 0) {
         await redisClient.set(`blacklist:jti:${jti}`, "1", { EX: ttl });
-        console.log(`Token blacklisted with TTL ${ttl}s`);
       }
     } catch (error) {
-      console.error("Error blacklisting token:", error);
+      logger.error({ err: error }, "Error blacklisting token");
     }
   },
 
@@ -36,7 +33,7 @@ export const blacklistToken = {
       const result = await redisClient.get(`blacklist:jti:${jti}`);
       return result !== null;
     } catch (error) {
-      console.error("Error checking blacklist:", error);
+      logger.error({ err: error }, "Error checking blacklist");
       return false; // Fail open for availability
     }
   },
@@ -58,7 +55,7 @@ export async function authenticateToken(req, res, next) {
       return next(new HttpError(401, "Token has been revoked"));
     }
   } catch (error) {
-    console.error("Error checking token blacklist:", error);
+    logger.error({ err: error }, "Error checking token blacklist");
     // Continue with token verification if blacklist check fails
   }
 

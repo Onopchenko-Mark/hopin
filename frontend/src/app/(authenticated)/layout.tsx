@@ -1,7 +1,6 @@
 "use client";
 
 import Header from "@/components/Header";
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
@@ -12,7 +11,6 @@ import useSocket from "@/lib/hooks/useSocket";
 const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   const user = useUserStore((state) => state.user);
   const loading = useUserStore((state) => state.loadingUser);
-  const router = useRouter();
 
   useSyncUser();
   useSocket();
@@ -21,9 +19,8 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (!loading && !user) {
       toast.error("You must be logged in to view this page.");
-      // router.push("/");
     }
-  }, [loading, user, router]);
+  }, [loading, user]);
 
   if (loading) {
     return <LoadingSpinner text="Loading your data..." />;

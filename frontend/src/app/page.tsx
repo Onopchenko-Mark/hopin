@@ -1,4 +1,3 @@
-// import { getUserSession } from "@/lib/session";
 "use client";
 
 import HopinLogo from "@/components/hopin-logo";
@@ -42,8 +41,6 @@ export default function SignIn() {
         redirect: false,
       });
 
-      console.log("SignIn response:", res);
-
       if (res?.error) {
         setErrorMessage(res.error);
       } else if (res?.ok) {
@@ -67,7 +64,7 @@ export default function SignIn() {
       setErrorMessage("Failed to sign in with Google");
     }
   };
-  //
+
   return (
     <main className="min-h-screen flex flex-col">
       <HopinLogo />

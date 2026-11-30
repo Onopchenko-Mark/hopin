@@ -1,3 +1,5 @@
+import { logger } from "../lib/logger.js";
+
 // An error that carries the HTTP status to answer with. Throwing one inside a
 // transaction rolls it back.
 export class HttpError extends Error {
@@ -28,6 +30,6 @@ export function sendError(res, err, context) {
   ) {
     return res.status(status).json({ error: err.message });
   }
-  console.error(`${context}:`, err);
+  logger.error({ err }, context);
   return res.status(500).json({ error: "Internal server error" });
 }

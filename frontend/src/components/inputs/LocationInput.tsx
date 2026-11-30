@@ -90,7 +90,6 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
         name: place.text,
       };
 
-      console.log("handleSelect called with:", selectedResult);
       onSelect(selectedResult);
       setQuery(place.place_name);
       setResults([]);
