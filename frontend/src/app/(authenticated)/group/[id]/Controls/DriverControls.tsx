@@ -6,12 +6,15 @@ import { useGroupStore } from "@/stores/GroupStore";
 import ControlsLayout from "./ControlsLayout";
 import MobileSheet from "@/components/MobileSheet";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
+import useDeviceOrientation from "@/lib/hooks/useDeviceOrientation";
+import { Compass } from "lucide-react";
 
 type PageType = "members" | "route";
 export default function DriverControls() {
     const [page, setPage] = useState<PageType>("route");
     const group = useGroupStore((s) => s.group);
     const isMobile = useIsMobile();
+    const { needsPermission, requestPermission } = useDeviceOrientation();
 
     if (!group) {
         return (
@@ -36,10 +39,27 @@ export default function DriverControls() {
         </div>
     );
 
+    // iOS only shares the compass after a tap
+    const compassButton = needsPermission && (
+        <button
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-400 font-semibold shadow-md hover:bg-gray-100 transition"
+            onClick={requestPermission}
+        >
+            <Compass className="w-5 h-5" />
+            Turn on compass
+        </button>
+    );
+
     return isMobile ? (
-        <MobileSheet>{panel}</MobileSheet>
+        <>
+            {compassButton && <ControlsLayout>{compassButton}</ControlsLayout>}
+            <MobileSheet>{panel}</MobileSheet>
+        </>
     ) : (
-        <ControlsLayout>{panel}</ControlsLayout>
+        <ControlsLayout>
+            {compassButton}
+            {panel}
+        </ControlsLayout>
     );
 }
 

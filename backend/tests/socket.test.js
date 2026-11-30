@@ -5,6 +5,7 @@ import { io as ioClient } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
+import { HEADING_INTERVAL_MS } from "../lib/socket.js";
 import { signJWT } from "../utils/jwt.js";
 import {
   TEST_PASSWORD,
@@ -373,5 +374,73 @@ describe("group rooms", () => {
       },
     ]);
     expect(driverGot).toEqual([]);
+  });
+});
+
+describe("driver heading", () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // A group of a passenger and a driver, each with a connected socket, and
+  // the headings the passenger receives
+  const setup = async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    await as(b.token).post(`/api/groups/${groupId}/become-driver`);
+    const passenger = await connect(a.token);
+    const driver = await connect(b.token);
+    const got = record(passenger);
+    const headings = () =>
+      got
+        .filter((e) => e.event === E.DRIVER_HEADING_UPDATED)
+        .map((e) => e.payload.heading);
+    return { a, b, groupId, driver, headings };
+  };
+
+  test("headings outside [0, 360) are ignored", async () => {
+    const { driver, headings } = await setup();
+    for (const heading of [-1, -0.001, 360, 360.5, 720, NaN, Infinity]) {
+      driver.emit(E.UPDATE_HEADING, { heading });
+    }
+    // Rejected headings do not use up the rate limit
+    driver.emit(E.UPDATE_HEADING, { heading: 0 });
+    await wait(HEADING_INTERVAL_MS + 100);
+    driver.emit(E.UPDATE_HEADING, { heading: 359.9 });
+    await settle();
+    expect(headings()).toEqual([0, 359.9]);
+  });
+
+  test("a flood of headings is throttled", async () => {
+    const { driver, headings } = await setup();
+    for (let heading = 1; heading <= 20; heading++) {
+      driver.emit(E.UPDATE_HEADING, { heading });
+    }
+    await settle();
+    expect(headings()).toEqual([1]);
+    await wait(HEADING_INTERVAL_MS);
+    driver.emit(E.UPDATE_HEADING, { heading: 180 });
+    await settle();
+    expect(headings()).toEqual([1, 180]);
+  });
+
+  test("a driver who stepped down is no longer relayed", async () => {
+    const { b, groupId, driver, headings } = await setup();
+    const res = await as(b.token).post(
+      `/api/groups/${groupId}/unbecome-driver`,
+    );
+    expect(res.status).toBe(200);
+    driver.emit(E.UPDATE_HEADING, { heading: 90 });
+    await settle();
+    expect(headings()).toEqual([]);
+  });
+
+  test("a member who joins later receives the driver's heading", async () => {
+    const { groupId, driver } = await setup();
+    const c = await createUser();
+    await as(c.token).post(`/api/groups/${groupId}/join`);
+    const late = await connect(c.token);
+    const heading = next(late, E.DRIVER_HEADING_UPDATED);
+    driver.emit(E.UPDATE_HEADING, { heading: 271.5 });
+    expect((await heading).heading).toBe(271.5);
   });
 });

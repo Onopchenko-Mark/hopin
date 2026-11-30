@@ -41,6 +41,9 @@ export async function disconnectToken(token) {
 export const disconnectUser = (userId) =>
   io.in(userRoom(userId)).disconnectSockets(true);
 
+// A driver's heading is relayed at most this often per socket
+export const HEADING_INTERVAL_MS = 200;
+
 // Wraps a handler so a bad payload or a failed query is logged instead of
 // becoming an unhandled rejection that takes the process down.
 const safe =
@@ -98,11 +101,19 @@ export const setupSocketServer = (server) => {
       exp * 1000 - Date.now(),
     );
 
+    // Degrees clockwise from north, relayed from the group's current driver
+    // only. The group comes from the database, not from the token or client.
+    let lastHeadingAt = 0;
     socket.on(
       SocketEvents.UPDATE_HEADING,
       safe(SocketEvents.UPDATE_HEADING, async (payload) => {
         const heading = payload?.heading;
-        if (typeof heading !== "number" || !Number.isFinite(heading)) return;
+        if (typeof heading !== "number" || !(heading >= 0 && heading < 360)) {
+          return;
+        }
+        const now = Date.now();
+        if (now - lastHeadingAt < HEADING_INTERVAL_MS) return;
+        lastHeadingAt = now;
         const group = await prisma.group.findUnique({
           where: { driverId: userId },
           select: { id: true },

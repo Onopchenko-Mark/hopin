@@ -18,7 +18,10 @@ export const useUserMarkers = () => {
   const user = useUserStore((s) => s.user);
   const members = useGroupStore((s) => s.group?.members);
   const driverId = useGroupStore((s) => s.group?.driver?.id);
-  const driverHeading = useGroupStore((s) => s.driverHeading);
+  const heading = useGroupStore((s) => {
+    const last = s.driverHeading;
+    return last && last.userId === driverId ? last.heading : 0;
+  });
   const map = useMapStore((s) => s.map);
 
   useEffect(() => {
@@ -50,10 +53,6 @@ export const useUserMarkers = () => {
         entry = { marker: marker.setLngLat(lngLat).addTo(map), look };
         placed.current.set(u.id, entry);
       }
-      if (isDriver) {
-        entry.marker.getElement().querySelector("img")!.style.transform =
-          `rotate(${driverHeading || 0}deg)`;
-      }
       seen.add(u.id);
     }
 
@@ -74,7 +73,24 @@ export const useUserMarkers = () => {
     ) {
       centerOnLocation(user.location!);
     }
-  }, [map, user, members, driverId, driverHeading]);
+  }, [map, user, members, driverId]);
+
+  // Points the car along the driver's heading. The heading is from north,
+  // so it is corrected by how far the map itself is turned.
+  useEffect(() => {
+    if (!map || !driverId) return;
+    const turnCar = () => {
+      const car = placed.current.get(driverId)?.marker.getElement();
+      const img = car?.querySelector("img");
+      if (img) img.style.transform = `rotate(${heading - map.getBearing()}deg)`;
+    };
+    turnCar();
+    map.on("rotate", turnCar);
+    return () => {
+      map.off("rotate", turnCar);
+    };
+    // members and user: the car may have just been rebuilt above
+  }, [map, driverId, heading, members, user]);
 
   // Remove all markers on unmount
   useEffect(() => {

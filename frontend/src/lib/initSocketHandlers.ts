@@ -77,7 +77,10 @@ export const initSocketHandlers = (socket: Socket) => {
     updateGroupMember(user);
   });
 
-  socket.on(SocketEvents.DRIVER_HEADING_UPDATED, ({ heading }) => {
-    updateDriverHeading(heading);
-  });
+  socket.on(
+    SocketEvents.DRIVER_HEADING_UPDATED,
+    ({ userId, heading }: { userId: string; heading: number }) => {
+      updateDriverHeading(userId, heading);
+    },
+  );
 };

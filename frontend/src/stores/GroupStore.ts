@@ -19,7 +19,9 @@ interface GroupState {
   // in case a new member joins or leaves
   isRouteUpToDate: boolean;
   setGroupRoute: (route: Route | null) => void;
-  driverHeading: number | null; // Heading of the driver
+  // Last heading heard from a driver, in degrees clockwise from north. It
+  // only applies while that user is still the driver.
+  driverHeading: { userId: string; heading: number } | null;
   setGroup: (group: Group | undefined) => void;
   createGroup: () => Promise<string | undefined>;
   joinGroup: (groupId: string) => Promise<string | undefined>;
@@ -262,6 +264,6 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
   }
 };
 
-export const updateDriverHeading = (heading: number | null) => {
-  useGroupStore.setState({ driverHeading: heading });
+export const updateDriverHeading = (userId: string, heading: number) => {
+  useGroupStore.setState({ driverHeading: { userId, heading } });
 };
