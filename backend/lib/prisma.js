@@ -6,6 +6,8 @@ export const prisma =
   globalForPrisma.prisma ||
   new PrismaClient({
     log: ["query"],
+    // Never load the password hash unless a query asks for it explicitly
+    omit: { user: { password: true } },
   });
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;

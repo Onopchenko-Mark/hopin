@@ -6,7 +6,6 @@ import {
     signin,
     getCurrentUser,
     signout,
-    getToken,
     validateToken,
 } from "../controllers/auth-controller.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -25,8 +24,7 @@ authRouter.post(
         durationUserIP: 60 * 5,
     }),
     validateRequestSchema({
-        email: { required: true, type: "string" },
-        name: { required: true, type: "string" },
+        idToken: { required: true, type: "string" },
     }),
     handleMiddlewareErrors,
     googleAuth,
@@ -95,22 +93,6 @@ authRouter.post(
     }),
     handleMiddlewareErrors,
     signout,
-);
-
-// Get token for authenticated user (for NextAuth integration)
-authRouter.post(
-    "/get-token",
-    createRateLimiter("getTokenRL", {
-        maxAttemptsIP: 50,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 5,
-        durationUserIP: 60,
-    }),
-    validateRequestSchema({
-        email: { required: true, type: "string" },
-    }),
-    handleMiddlewareErrors,
-    getToken,
 );
 
 // Validate token

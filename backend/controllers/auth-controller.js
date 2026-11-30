@@ -13,6 +13,7 @@ import {
     validatePassword,
 } from "../utils/validateInput.js";
 import { v4 as uuidv4 } from "uuid";
+import { OAuth2Client } from "google-auth-library";
 
 const generateUserColor = (seed) => {
     let hash = 0;
@@ -24,16 +25,37 @@ const generateUserColor = (seed) => {
     return `hsl(${hue}, 80%, 50%)`;
 };
 
-// Google authentication (upsert user)
+const googleClient = new OAuth2Client();
+
+// Google authentication. The NextAuth server forwards the ID token Google
+// issued; the identity comes only from its verified payload, never from the
+// request body. A verified Google email signs in to (links) an existing
+// account with that email, or creates one.
 export async function googleAuth(req, res, next) {
-    const { email: rawEmail, name: rawName } = req.body;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+        return res.status(401).json({ error: "Google sign-in is not configured" });
+    }
+
+    let payload;
+    try {
+        // Without an audience verifyIdToken would accept any Google client's token
+        const ticket = await googleClient.verifyIdToken({
+            idToken: req.body?.idToken,
+            audience: clientId,
+        });
+        payload = ticket.getPayload();
+        if (payload?.email_verified !== true) throw new Error("Email not verified");
+    } catch {
+        await consumeFailedAttempts(req);
+        return res.status(401).json({ error: "Invalid Google ID token" });
+    }
 
     try {
-        // Validate and sanitize inputs
         let email, name;
         try {
-            email = validateEmail(rawEmail);
-            name = validateName(rawName);
+            email = validateEmail(payload.email);
+            name = validateName(payload.name);
         } catch (validationError) {
             await consumeFailedAttempts(req);
             return res.status(400).json({ error: validationError.message });
@@ -41,10 +63,12 @@ export async function googleAuth(req, res, next) {
 
         const id = uuidv4(); // Generate a unique ID for the user
 
+        // Keep the name of an existing account
         const user = await prisma.user.upsert({
             where: { email },
             create: { id, email, name, color: generateUserColor(id) },
-            update: { name },
+            update: {},
+            select: { id: true, email: true },
         });
 
         // Generate a JWT token for the user
@@ -130,7 +154,10 @@ export async function signin(req, res, next) {
         }
 
         // Check if user exists
-        const user = await prisma.user.findUnique({ where: { email } });
+        const user = await prisma.user.findUnique({
+            where: { email },
+            select: { id: true, email: true, password: true },
+        });
         if (!user || !user.password) {
             if (await checkRateLimit(req, res)) return;
             return res.status(401).json({ message: "Invalid credentials" });
@@ -227,46 +254,6 @@ export async function signout(req, res, next) {
         return res.status(500).json({
             error: "Failed to process signout",
         });
-    }
-}
-
-// Get token for authenticated user (for NextAuth integration)
-export async function getToken(req, res, next) {
-    // Set cache control headers
-    res.set(
-        "Cache-Control",
-        "no-store, no-cache, must-revalidate, proxy-revalidate",
-    );
-    res.set("Pragma", "no-cache");
-    res.set("Expires", "0");
-
-    const { email } = req.body;
-
-    if (!email) {
-        if (await checkRateLimit(req, res)) return;
-        return res.status(400).json({ error: "Email is required" });
-    }
-
-    try {
-        const user = await prisma.user.findUnique({
-            where: { email },
-        });
-
-        if (!user) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(404).json({ error: "User not found" });
-        }
-
-        // Generate a new token for this user
-        const token = await signJWT(user.id, user.email);
-
-        await resetFailAttempts(req);
-
-        return res.json({ token });
-    } catch (err) {
-        console.error("Error getting token:", err);
-        await consumeFailedAttempts(req);
-        return res.status(500).json({ error: "Internal server error" });
     }
 }
 

@@ -57,126 +57,6 @@ const findAndAuthorizeUser = async (
   return user;
 };
 
-// Helper function to return safe user data
-const getSafeUserData = (user) => {
-  const { password, ...safeUser } = user;
-  return safeUser;
-};
-
-// Get all users
-export async function getAllUsers(req, res, next) {
-  try {
-    const { take = "10", cursor, groupId } = req.query;
-    const parsedTake = parseInt(take);
-    if (isNaN(parsedTake) || parsedTake < 1 || parsedTake > 100) {
-      await consumeFailedAttempts(req, next);
-      return res.status(400).json({ error: "Invalid pagination parameters" });
-    }
-
-    let query = {
-      take: parsedTake,
-      orderBy: {
-        createdAt: "desc",
-      },
-    };
-
-    if (cursor) {
-      // validate cursor exists
-      const cursorExists = await prisma.user.findUnique({
-        where: { id: cursor },
-        select: { id: true },
-      });
-
-      if (!cursorExists) {
-        if (await checkRateLimit(req, res)) return;
-        return res.status(400).json({ error: "Invalid cursor" });
-      }
-
-      query.skip = 1; // Skip the cursor record itself
-      query.cursor = {
-        id: cursor,
-      };
-    }
-
-    // Add group filtering if provided
-    if (groupId) {
-      query.relationLoadStrategy = "join";
-      query.include = {
-        group: true,
-      };
-    }
-
-    const users = await prisma.user.findMany(query);
-
-    // Calculate next cursor
-    let nextCursor = null;
-    if (users.length === parsedTake) {
-      nextCursor = users[parsedTake - 1].id;
-    }
-
-    await resetFailAttempts(req);
-    res.status(200).json({
-      users,
-      nextCursor,
-    });
-  } catch (error) {
-    console.error("Error fetching users:", error);
-    await consumeFailedAttempts(req, next);
-    res.status(500).json({ error: "Failed to fetch users" });
-  }
-}
-
-// Get user by email (authenticated only)
-export async function getUserByEmail(req, res, next) {
-  try {
-    const { email } = req.query;
-
-    if (typeof email !== "string") {
-      return res.status(400).json({ error: "Email is required" });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (!user) {
-      await consumeFailedAttempts(req, next);
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    await resetFailAttempts(req);
-    const { password, ...safeUser } = user;
-    return res.json(safeUser);
-  } catch (err) {
-    console.error("Error fetching user by email:", err);
-    await consumeFailedAttempts(req, next);
-    return res.status(500).json({ error: "Internal server error" });
-  }
-}
-
-// Get user by ID
-export async function getUserById(req, res) {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
-      // exclude password from the response
-      select: userSafeSelect,
-    });
-
-    if (!user) {
-      if (await checkRateLimit(req, res)) return;
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    await resetFailAttempts(req);
-    return res.json(user);
-  } catch (error) {
-    console.error("Error fetching user:", error);
-    await consumeFailedAttempts(req, next);
-    res.status(500).json({ error: "Failed to fetch user" });
-  }
-}
-
 // Get subscription status of a user
 export async function getSubscriptionstatus(req, res, next) {
   try {
@@ -246,20 +126,16 @@ export async function updateProfile(req, res, next) {
         updateData.avatar = avatar;
       }
 
-      let updatedUser;
+      const updatedUser = await prisma.user.update({
+        where: { id: user.id },
+        data: updateData,
+        select: userSafeSelect,
+      });
+      await resetFailAttempts(req);
       if (Object.keys(updateData).length > 0) {
-        updatedUser = await prisma.user.update({
-          where: { id: user.id },
-          data: updateData,
-        });
-        await resetFailAttempts(req);
         await broadcastUserUpdate(user.id, "profileUpdate");
-      } else {
-        await resetFailAttempts(req);
-        updatedUser = user;
       }
-      const safeUser = getSafeUserData(updatedUser);
-      return res.json(safeUser);
+      return res.json(updatedUser);
     } else {
       await consumeFailedAttempts(req, next);
       return res.status(404).json({ error: "User not found" });
@@ -333,13 +209,13 @@ export async function updatePostion(req, res, next) {
           longitude: lng,
         },
       },
+      select: userSafeSelect,
     });
 
     // Broadcast position update to group members
     await broadcastUserUpdate(userId, `${field}Update`);
     await resetFailAttempts(req);
-    const safeUser = getSafeUserData(updatedUser);
-    return res.status(200).json(safeUser);
+    return res.status(200).json(updatedUser);
   } catch (error) {
     console.error(`Error updating ${req.query.field}:`, error);
     await consumeFailedAttempts(req);
@@ -381,14 +257,14 @@ export async function updateReadyStatus(req, res, next) {
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: { isReady },
+      select: userSafeSelect,
     });
 
     await resetFailAttempts(req);
     // Broadcast ready status update to group members
     await broadcastUserUpdate(userId, "readyStatusUpdate");
 
-    const safeUser = getSafeUserData(updatedUser);
-    return res.status(200).json(safeUser);
+    return res.status(200).json(updatedUser);
   } catch (error) {
     console.error("Error updating ready status: ", error);
     await consumeFailedAttempts(req, next);
@@ -513,14 +389,14 @@ export async function updateUserComprehensive(req, res) {
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: updateData,
+      select: userSafeSelect,
     });
 
     // Broadcast comprehensive status update to group members
     await broadcastUserUpdate(userId, "statusUpdate");
 
-    const safeUser = getSafeUserData(updatedUser);
     return res.status(200).json({
-      ...safeUser,
+      ...updatedUser,
       updatedFields: updateTypes,
     });
   } catch (error) {

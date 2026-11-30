@@ -16,9 +16,6 @@ import {
     updatePostion,
     updateProfile,
     updateReadyStatus,
-    getAllUsers,
-    getUserByEmail,
-    getUserById,
     updateUserComprehensive,
     getUserGroup,
 } from "../controllers/user-controller.js";
@@ -60,70 +57,6 @@ const upload = multer({
 
 // Serve avatar files from the uploads directory
 // userRouter.use("/uploads/avatars", express.static(avatarDir));
-
-// Get all users
-userRouter.get(
-    "/",
-    authenticateToken, // Add authentication requirement
-    requireSubscription, // Require active subscription
-    createRateLimiter("getAllUsersRL", {
-        maxAttemptsIP: 30, // 30 requests per 10 minutes from same IP
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 15, // 15 requests per 10 minutes per user
-        durationUserIP: 60 * 10,
-        enableProgressive: true,
-    }),
-    validateRequestSchema({
-        querySchema: {
-            take: { required: false, type: "number", coerce: true },
-            cursor: { required: false, type: "string" },
-            groupId: { required: false, type: "string" },
-        },
-    }),
-    handleMiddlewareErrors,
-    getAllUsers,
-);
-
-// Get user by email (authenticated only)
-userRouter.get(
-    "/by-email",
-    authenticateToken,
-    // requireSubscription, // Require active subscription
-    createRateLimiter("getUserByEmailRL", {
-        maxAttemptsIP: 20, // 20 requests per 10 minutes from same IP
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 8, // 8 requests per 10 minutes per user
-        durationUserIP: 60 * 10,
-        enableProgressive: true,
-    }),
-    validateRequestSchema({
-        querySchema: {
-            email: { required: true, type: "string" },
-        },
-    }),
-    handleMiddlewareErrors,
-    getUserByEmail,
-);
-
-// Get user by ID
-userRouter.get(
-    "/:id",
-    authenticateToken, // Add authentication requirement
-    // requireSubscription, // Require active subscription
-    createRateLimiter("getUserByIdRL", {
-        maxAttemptsIP: 100, // 100 requests per 10 minutes from same IP
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 30, // 30 requests per 5 minutes per user
-        durationUserIP: 60 * 5,
-    }),
-    validateRequestSchema({
-        paramsSchema: {
-            id: { required: true, type: "string" },
-        },
-    }),
-    handleMiddlewareErrors,
-    getUserById,
-);
 
 // Update a user with optional avatar upload
 userRouter.patch(

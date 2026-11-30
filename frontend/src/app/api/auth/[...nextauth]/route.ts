@@ -1,4 +1,4 @@
-import NextAuth, { Account, Profile, Session, User } from "next-auth";
+import NextAuth, { Account, Session, User } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { JWT } from "next-auth/jwt";
@@ -64,22 +64,16 @@ const authOptions = {
   ],
 
   callbacks: {
-    async signIn({
-      account,
-      profile,
-    }: {
-      account?: Account;
-      profile?: Profile;
-    }) {
-      if (account?.provider === "google" && profile?.email) {
+    async signIn({ account }: { account?: Account }) {
+      if (account?.provider === "google") {
+        // The backend verifies Google's ID token and takes the email and
+        // name from it, so it is the only thing sent
+        if (!account.id_token) return false;
         try {
           const res = await fetch(`${BACKEND_URI}/api/auth/google`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: profile.email,
-              name: profile.name,
-            }),
+            body: JSON.stringify({ idToken: account.id_token }),
           });
 
           if (!res.ok) throw new Error("Backend Google auth failed");

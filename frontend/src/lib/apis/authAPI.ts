@@ -124,43 +124,6 @@ export const authApi = {
   },
 
   /**
-   * Get a fresh token for an already authenticated user (for NextAuth users)
-   * This is used when NextAuth users need a backend JWT token
-   */
-  getToken: async (email: string): Promise<{ token: string }> => {
-    try {
-      const api = getApi();
-      const response = await api.post("/auth/get-token", { email });
-      return response.data;
-    } catch (error) {
-      console.error("Get token error:", error);
-      return handleApiError(error as AxiosError);
-    }
-  },
-
-  /**
-   * Handle Google authentication
-   * This is called by NextAuth during the Google OAuth flow
-   */
-  handleGoogleAuth: async (
-    email: string,
-    name: string,
-  ): Promise<AuthResponse> => {
-    try {
-      const api = getApi();
-      const response = await api.post("/auth/google", {
-        email,
-        name,
-      });
-
-      return response.data;
-    } catch (error) {
-      console.error("Google auth error:", error);
-      return handleApiError(error as AxiosError);
-    }
-  },
-
-  /**
    * Get current session
    */
   getCurrentSession,

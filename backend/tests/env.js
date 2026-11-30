@@ -10,5 +10,6 @@ export const testEnv = {
   REDIS_URL: process.env.TEST_REDIS_URL || "redis://localhost:6379/1",
   JWT_SECRET: "test-secret",
   CLIENT_URI: "http://localhost:3000",
+  GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
   STRIPE_ENABLED: "false",
 };
