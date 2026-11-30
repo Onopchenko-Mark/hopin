@@ -10,11 +10,18 @@ import corsOptions from "./utils/corsOptions.js";
 import groupRouter from "./routes/group-router.js";
 import { STRIPE_ENABLED } from "./lib/stripe.js";
 import { AVATAR_DIR, AVATAR_URL_PATH } from "./lib/avatars.js";
+import { errorHandler, notFound } from "./middleware/error-handler.js";
 
 // Builds the Express app without listening or touching Redis, so tests can
 // mount it on their own http server. server.js does the listening.
 export function createApp() {
   const app = express();
+
+  // In production the API sits behind exactly one reverse proxy (nginx), so
+  // req.ip is the client address from the X-Forwarded-For entry that proxy
+  // appended. Without this every client shares the proxy's IP and its rate
+  // limits. Trusting more hops would let clients pick their own address.
+  app.set("trust proxy", 1);
 
   // Security headers with Helmet
   app.use(
@@ -104,19 +111,8 @@ export function createApp() {
   // TODO: uncomment line 71
   // app.use("/api/groups/:groupId/fares", fareRouter);
 
-  // Errors passed to next(), such as a body parser's 413, answer in JSON
-  app.use((err, req, res, next) => {
-    if (res.headersSent) return next(err);
-    const status = err.status || err.statusCode || 500;
-    if (status >= 500)
-      console.error(`[Express] ${req.method} ${req.url}:`, err);
-    res.status(status).json({
-      error:
-        status < 500 && err.expose !== false
-          ? err.message
-          : "Internal server error",
-    });
-  });
+  app.use(notFound);
+  app.use(errorHandler);
 
   return app;
 }

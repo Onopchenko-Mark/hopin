@@ -1,47 +1,45 @@
+import { randomUUID } from "node:crypto";
 import redisClient from "../lib/redis.js";
 
-// To lock endpoints
-export function createLock(keyPrefix, expireAfter = 10) {
+// Deletes the key only while it still holds this request's token, so a
+// request whose lock expired cannot delete the lock a later request now holds
+const RELEASE = `if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0`;
+
+// Lets one request per user through at a time for the given action; another
+// one arriving meanwhile gets 409. The lock is released when the response has
+// been sent (or the connection closed), however the request ended, and
+// expires after ttlMs in case the process dies first.
+export function createLock(keyPrefix, ttlMs = 10_000) {
   return async function lock(req, res, next) {
-    let lockKey;
+    const key = `${keyPrefix}:${req.user.id}`;
+    const token = randomUUID();
     try {
-      const userId = req.user?.id;
-      if (!userId) {
-        const error = new Error("Authentication required");
-        error.status = 401;
-        throw error;
-      }
-
-      lockKey = `${keyPrefix}:${userId}`;
-      const acquired = await redisClient.set(lockKey, "1", {
+      const acquired = await redisClient.set(key, token, {
         NX: true,
-        EX: expireAfter,
+        PX: ttlMs,
       });
-
       if (!acquired) {
-        const error = new Error("LOCKED");
-        error.status = 403;
-        error.message =
-          "Another request is already in progress for this user and action";
-        throw error;
+        return res.status(409).json({
+          error: "Another request for this action is still in progress",
+        });
       }
-
-      req.lockKey = lockKey;
-      next();
     } catch (error) {
-      console.error("Lock middleware error:", error);
-      if (lockKey) {
-        await redisClient.del(lockKey).catch(console.error);
-      }
-      next(error);
+      return next(error);
     }
-  };
-}
 
-export async function releaseLock(lockKey) {
-  try {
-    await redisClient.del(lockKey);
-  } catch (error) {
-    console.error("Failed to release lock:", error);
-  }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      redisClient
+        .eval(RELEASE, { keys: [key], arguments: [token] })
+        .catch((error) => console.error("Failed to release lock:", error));
+    };
+    res.once("finish", release);
+    res.once("close", release);
+    next();
+  };
 }

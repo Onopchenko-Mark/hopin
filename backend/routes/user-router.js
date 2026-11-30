@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { authenticateToken } from "../middleware/auth.js";
+import { z } from "zod";
+import { authenticateToken, requireSelf } from "../middleware/auth.js";
 import { requireSubscription } from "../middleware/subscription-check.js";
 import multer from "multer";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -18,6 +19,7 @@ import {
     getUserGroup,
 } from "../controllers/user-controller.js";
 import { MAX_AVATAR_BYTES } from "../lib/avatars.js";
+import { nameSchema } from "../utils/validateInput.js";
 
 export const userRouter = Router();
 
@@ -42,18 +44,16 @@ function parseUpload(req, res, next) {
     });
 }
 
-// Refuses another user's profile before the request body is read
-function requireSelf(req, res, next) {
-    if (req.params.id !== req.user.id) {
-        return res
-            .status(403)
-            .json({ error: "You can only update your own profile" });
-    }
-    next();
-}
+// Every /:id route is only for the signed-in user's own account, and checks
+// that before reading the body. Failures still count toward the rate limit of
+// the routes that have one, which is why the limiter comes first there.
+
+const coordinate = (limit) => z.number().min(-limit).max(limit);
 
 // Update the user's name and avatar. The lock is taken last, so a request
-// rejected before the controller runs does not hold it.
+// rejected before the controller runs does not wait on it. Two uploads at
+// once would otherwise each delete only the avatar they replaced and leave
+// one file behind.
 userRouter.patch(
     "/:id",
     authenticateToken,
@@ -61,14 +61,13 @@ userRouter.patch(
     checkContentType("multipart/form-data"),
     parseUpload,
     validateRequestSchema({
-        bodySchema: {
-            name: { required: false, type: "string" },
-            avatar: { required: false, type: "string" },
-        },
-        paramsSchema: { id: { required: true, type: "string" } },
+        body: z.strictObject({
+            name: nameSchema.optional(),
+            avatar: z.string().optional(),
+        }),
     }),
-    createLock("updateProfileLock"),
     handleMiddlewareErrors,
+    createLock("updateProfileLock"),
     updateProfile,
 );
 
@@ -80,47 +79,42 @@ userRouter.get(
         durationIP: 60,
         maxAttemptsUserIP: 50,
     }),
-    validateRequestSchema({
-        paramsSchema: { id: { required: true, type: "string" } },
-    }),
+    requireSelf,
     handleMiddlewareErrors,
     getSubscriptionstatus,
 );
 
+// A single UPDATE, so concurrent calls need no lock: the last one wins
 userRouter.patch(
     "/:id/position",
     authenticateToken,
+    requireSelf,
     requireSubscription,
-    createLock("updatePositionLock"),
     checkContentType("application/json"),
     validateRequestSchema({
-        bodySchema: {
-            longitude: { required: true, type: "number", coerce: true },
-            latitude: { required: true, type: "number", coerce: true },
-        },
-        querySchema: { field: { required: true, type: "string" } },
-        paramsSchema: { id: { required: true, type: "string" } },
+        query: z.object({ field: z.literal("location") }),
+        body: z.object({
+            latitude: coordinate(90),
+            longitude: coordinate(180),
+        }),
     }),
-    handleMiddlewareErrors,
     updatePostion,
 );
 
-// The content type is checked before the lock is taken, so a rejected request
-// does not hold the lock
+// updateDestination locks the user's row, so concurrent calls run one after
+// another without a Redis lock
 userRouter.patch(
     "/:id/destination",
     authenticateToken,
+    requireSelf,
     checkContentType("application/json"),
-    createLock("updateDestinationLock"),
-    handleMiddlewareErrors,
     updateDestination,
 );
 
 userRouter.delete(
     "/:id/destination",
     authenticateToken,
-    createLock("updateDestinationLock"),
-    handleMiddlewareErrors,
+    requireSelf,
     updateDestination,
 );
 
@@ -128,21 +122,10 @@ userRouter.delete(
     "/:id",
     authenticateToken,
     createRateLimiter("deleteUserRL"),
-    createLock("deleteUserLock"),
-    validateRequestSchema({
-        paramsSchema: { id: { required: true, type: "string" } },
-    }),
+    requireSelf,
     handleMiddlewareErrors,
+    createLock("deleteUserLock"),
     deleteUser,
 );
 
-userRouter.get(
-    "/me/group",
-    authenticateToken,
-    createRateLimiter("getSubscriptionStatusRL", {
-        maxAttemptsIP: 100,
-        durationIP: 60,
-        maxAttemptsUserIP: 50,
-    }),
-    getUserGroup,
-);
+userRouter.get("/me/group", authenticateToken, getUserGroup);

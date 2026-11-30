@@ -17,8 +17,9 @@ export function sanitizeName(name: string) {
   return nameRegex.test(sanitized) ? sanitized : "";
 }
 
+// Emails are case-insensitive; the backend stores them lowercase
 export function sanitizeEmail(email: string) {
-  const sanitized = sanitizeText(email).trim();
+  const sanitized = sanitizeText(email).trim().toLowerCase();
   const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
   return emailRegex.test(sanitized) ? sanitized : "";
 }

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { prisma, userSafeSelect } from "./prisma.js";
+import { memberSelect, prisma } from "./prisma.js";
 import { closeGroupRoom, io, setGroupRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";
@@ -15,9 +15,9 @@ export const MAX_GROUP_SIZE = Math.floor(MAX_ROUTE_COORDINATES / 2);
 const memberOrder = [{ joinedGroupAt: "asc" }, { id: "asc" }];
 
 export const groupInclude = {
-  members: { select: userSafeSelect, orderBy: memberOrder },
-  owner: { select: userSafeSelect },
-  driver: { select: userSafeSelect },
+  members: { select: memberSelect, orderBy: memberOrder },
+  owner: { select: memberSelect },
+  driver: { select: memberSelect },
 };
 
 // 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
@@ -117,7 +117,7 @@ export async function announceRemoval(removal) {
   if (newOwnerId) {
     const owner = await prisma.user.findUnique({
       where: { id: newOwnerId },
-      select: userSafeSelect,
+      select: memberSelect,
     });
     io.to(groupId).emit(SocketEvents.OWNER_CHANGED, {
       owner,

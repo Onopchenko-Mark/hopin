@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import redisClient from "../lib/redis.js";
 import { verifyJWT } from "../utils/jwt.js";
+import { HttpError } from "../utils/httpError.js";
 
 // Redis-based token blacklist for production scalability
 export const blacklistToken = {
@@ -47,18 +48,14 @@ export async function authenticateToken(req, res, next) {
   const token = authHeader?.split(" ")[1];
 
   if (!token) {
-    const error = new Error("Authentication required");
-    error.status = 401;
-    return next(error);
+    return next(new HttpError(401, "Authentication required"));
   }
 
   // Check if token is blacklisted
   try {
     const isBlacklisted = await blacklistToken.isBlacklisted(token);
     if (isBlacklisted) {
-      const error = new Error("Token has been revoked");
-      error.status = 401;
-      return next(error);
+      return next(new HttpError(401, "Token has been revoked"));
     }
   } catch (error) {
     console.error("Error checking token blacklist:", error);
@@ -70,8 +67,15 @@ export async function authenticateToken(req, res, next) {
     req.user = user;
     next();
   } catch (err) {
-    const error = new Error("Invalid or expired token");
-    error.status = 403;
-    return next(error);
+    return next(new HttpError(403, "Invalid or expired token"));
   }
+}
+
+// For routes about one account (/users/:id/...): only its owner may use them
+export function requireSelf(req, res, next) {
+  next(
+    req.params.id === req.user.id
+      ? undefined
+      : new HttpError(403, "You can only access your own account"),
+  );
 }

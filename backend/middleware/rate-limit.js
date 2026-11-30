@@ -1,21 +1,23 @@
 import redisClient from "../lib/redis.js";
 import { RateLimiterRedis } from "rate-limiter-flexible";
 
-// baseDelay, maxDelay in seconds, return delay in seconds
-export function calculateExponentialBackoff(
-  attempts,
-  baseDelay = 60,
-  maxDelay = 3600,
-) {
-  const delay = Math.min(
-    baseDelay * Math.pow(2, Math.max(attempts - 1, 0)),
-    maxDelay,
-  );
-  const jitter = Math.random() * 0.1 * delay; // Add jitter
-  return Math.floor(delay + jitter);
-}
-// Failed requests from an IP is rate limited to maxAttemptsIP per durationIP seconds
-// and requests from a user at an ip is rate limited to maxAttemptsUserIP per durationUSserIP seconds
+// The account a request is about: the signed-in user, or the email it signs in
+// or up with (normalized like the account's email, so case does not matter)
+const accountOf = (req) =>
+  req.user?.id ??
+  (typeof req.body?.email === "string"
+    ? req.body.email.trim().toLowerCase()
+    : "anon");
+
+// Limits failed requests (a wrong password, an unknown group code, ...) in two
+// fixed windows: per client IP across all accounts (maxAttemptsIP failures per
+// durationIP seconds) and per account from that IP (maxAttemptsUserIP per
+// durationUserIP seconds). The failure that reaches a limit is still answered
+// normally; requests after it get 429 with Retry-After until the window that
+// counted them ends. Controllers record failures with checkRateLimit or
+// consumeFailedAttempts and call resetFailAttempts on success, which clears
+// only the per-account window: signing in to one account must not wipe the
+// failures an IP has piled up against others.
 export function createRateLimiter(
   actionKeyPrefix,
   {
@@ -23,128 +25,78 @@ export function createRateLimiter(
     durationIP = 60,
     maxAttemptsUserIP = 5,
     durationUserIP = 5 * 60,
-    enableProgressive = false,
   } = {},
 ) {
-  // Limit by IP
-  const limiterByIP = new RateLimiterRedis({
+  const byIP = new RateLimiterRedis({
     storeClient: redisClient,
     keyPrefix: `${actionKeyPrefix}-ip`,
     points: maxAttemptsIP,
     duration: durationIP,
-    blockDuration: 60 * 60, // Block for 1 hour, if points exceed maximum fail attempts
   });
-
-  // Limit by userId + IP
-  const limiterByUserIP = new RateLimiterRedis({
+  const byUserIP = new RateLimiterRedis({
     storeClient: redisClient,
     keyPrefix: `${actionKeyPrefix}-user-ip`,
     points: maxAttemptsUserIP,
     duration: durationUserIP,
-    blockDuration: 60 * 60,
   });
-
-  const progressiveBlocker = enableProgressive
-    ? new RateLimiterRedis({
-        storeClient: redisClient,
-        keyPrefix: `${actionKeyPrefix}-progressive`,
-        points: 1,
-        duration: 60 * 60 * 12, // 12 hours for faster reset
-        blockDuration: 60 * 60 * 12, // 12 hours progressive block
-      })
-    : null;
 
   return async (req, res, next) => {
     try {
       const ipKey = req.ip;
-      const userIPKey = `${req.user?.id || req.body?.email || "anon"}_${ipKey}`;
-      const progressiveKey = enableProgressive ? userIPKey : null;
-
-      const [resIP, resUserIP, resProgressive] = await Promise.all([
-        limiterByIP.get(ipKey),
-        limiterByUserIP.get(userIPKey),
-        progressiveBlocker ? progressiveBlocker.get(progressiveKey) : null,
+      const userIPKey = `${accountOf(req)}_${ipKey}`;
+      const [resIP, resUserIP] = await Promise.all([
+        byIP.get(ipKey),
+        byUserIP.get(userIPKey),
       ]);
+      const waits = [
+        [resIP, maxAttemptsIP],
+        [resUserIP, maxAttemptsUserIP],
+      ]
+        .filter(([state, max]) => state && state.consumedPoints >= max)
+        .map(([state]) => state.msBeforeNext);
+      if (waits.length > 0) return tooManyRequests(res, Math.max(...waits));
 
-      let retrySecs = 0;
-      const progressiveDelay = enableProgressive
-        ? calculateExponentialBackoff(resProgressive?.consumedPoints || 0)
-        : 0;
-
-      // Check if IP or userId+IP is already blocked
-      if (resIP && resIP.consumedPoints > maxAttemptsIP) {
-        retrySecs = Math.max(
-          Math.round(resIP.msBeforeNext / 1000) || 1,
-          progressiveDelay,
-        );
-      } else if (resUserIP && resUserIP.consumedPoints > maxAttemptsUserIP) {
-        retrySecs = Math.max(
-          Math.round(resUserIP.msBeforeNext / 1000) || 1,
-          progressiveDelay,
-        );
-      }
-
-      if (retrySecs > 0) {
-        console.log(
-          `[Rate Limit] BLOCKED: ${actionKeyPrefix} - IP/UserIP exceeded limits, retry in ${retrySecs}s (progressive: ${progressiveDelay}s)`,
-        );
-        const error = new Error("Rate limit exceeded");
-        error.status = 429;
-        error.retryAfter = retrySecs;
-        throw error;
-      } else {
-        req.rlIPKey = ipKey;
-        req.rlUserIPKey = userIPKey;
-        req.rlProgressiveKey = progressiveKey;
-        req.limiterByIP = limiterByIP;
-        req.limiterByUserIP = limiterByUserIP;
-        req.progressiveBlocker = progressiveBlocker;
-        return next();
-      }
+      req.rateLimit = { byIP, byUserIP, ipKey, userIPKey };
+      next();
     } catch (error) {
-      console.error("Rate limiter error:", error);
       next(error);
     }
   };
 }
 
+function tooManyRequests(res, msBeforeNext) {
+  res.set("Retry-After", String(Math.max(1, Math.ceil(msBeforeNext / 1000))));
+  res.status(429).json({ error: "Too many failed attempts. Try again later." });
+}
+
+// Records a failure. Resolves to the milliseconds to wait if this failure
+// went over a limit (only possible when requests race past the check above).
 export async function consumeFailedAttempts(req) {
+  const rl = req.rateLimit;
+  if (!rl) return 0;
   try {
-    if (!req.limiterByIP || !req.rlIPKey) return;
-    const consume = [req.limiterByIP.consume(req.rlIPKey)];
-
-    if (req.limiterByUserIP && req.rlUserIPKey)
-      consume.push(req.limiterByUserIP.consume(req.rlUserIPKey));
-    if (req.progressiveBlocker && req.rlProgressiveKey)
-      consume.push(req.progressiveBlocker.consume(req.rlProgressiveKey));
-
-    await Promise.all(consume);
+    await Promise.all([
+      rl.byIP.consume(rl.ipKey),
+      rl.byUserIP.consume(rl.userIPKey),
+    ]);
+    return 0;
   } catch (error) {
-    if (error?.msBeforeNext) return Math.round(error.msBeforeNext / 1000) || 1;
+    if (error?.msBeforeNext !== undefined) return error.msBeforeNext;
     throw error;
   }
 }
 
+// Records a failure and, if it went over a limit, answers 429 and returns true
 export async function checkRateLimit(req, res) {
-  const retrySecs = await consumeFailedAttempts(req);
-  if (retrySecs) {
-    res.setHeader("Retry-After", retrySecs);
-    res.status(429).json({ error: "Too many requests. Try again later." });
+  const msBeforeNext = await consumeFailedAttempts(req);
+  if (msBeforeNext > 0) {
+    tooManyRequests(res, msBeforeNext);
     return true;
   }
   return false;
 }
 
 export async function resetFailAttempts(req) {
-  if (!req.limiterByIP || !req.rlIPKey) return;
-  const reset = [
-    req.limiterByIP.delete(req.rlIPKey),
-    req.limiterByUserIP.delete(req.rlUserIPKey),
-  ];
-
-  if (req.progressiveBlocker && req.rlProgressiveKey) {
-    reset.push(req.progressiveBlocker.delete(req.rlProgressiveKey));
-  }
-
-  await Promise.all(reset);
+  const rl = req.rateLimit;
+  if (rl) await rl.byUserIP.delete(rl.userIPKey);
 }

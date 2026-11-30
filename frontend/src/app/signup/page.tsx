@@ -3,7 +3,6 @@ import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useState } from "react";
 import { authApi } from "@/lib/apis/authAPI";
-import axios from "axios";
 import {
   sanitizeName,
   sanitizeEmail,
@@ -57,13 +56,11 @@ export default function SignUp() {
         window.location.href = afterSignUp; // Manual redirect after successful login
       }
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 409) {
-        setErrorMessage("An account with this email already exists.");
-      } else {
-        setErrorMessage("Failed to sign up. Please try again.");
-      }
-      // const error = err as Error & { error?: string };
-      // throw new Error(error.error || "Failed to sign up");
+      // authApi.signup rethrows the server's message, e.g. that the email is
+      // taken or which rule the password breaks
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to sign up. Please try again.",
+      );
     }
   };
 ///

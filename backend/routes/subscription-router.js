@@ -1,5 +1,7 @@
 import { Router } from "express";
-import { authenticateToken } from "../middleware/auth.js";
+import { z } from "zod";
+import { text } from "../utils/validateInput.js";
+import { authenticateToken, requireSelf } from "../middleware/auth.js";
 import { requireSubscription } from "../middleware/subscription-check.js";
 import { createLock } from "../middleware/lock.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
@@ -25,16 +27,14 @@ subscriptionRouter.post(
     durationIP: 60 * 10,
     maxAttemptsUserIP: 3,
     durationUserIP: 60 * 15,
-    enableProgressive: true,
   }),
-  createLock("checkoutLock"),
   checkContentType("application/json"),
   validateRequestSchema({
-    bodySchema: {
-      plan: { required: true, type: "string" },
-    },
+    body: z.object({ plan: text().trim().toLowerCase() }),
   }),
   handleMiddlewareErrors,
+  // One checkout session at a time per user
+  createLock("checkoutLock"),
   checkoutSubscription,
 );
 
@@ -48,18 +48,18 @@ subscriptionRouter.post(
     durationIP: 60 * 10,
     maxAttemptsUserIP: 5,
     durationUserIP: 60 * 10,
-    enableProgressive: true,
   }),
-  createLock("customerPortalLock", 3),
   handleMiddlewareErrors,
+  createLock("customerPortalLock", 3000),
   createPortalSession,
 );
 
 // Get subscription details
 subscriptionRouter.get(
-  "/:userId",
+  "/:id",
   authenticateToken,
   createRateLimiter("subscriptionDetailRL"),
+  requireSelf,
   handleMiddlewareErrors,
   getSubscriptionDetail,
 );

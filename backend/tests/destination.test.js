@@ -130,8 +130,8 @@ describe("setting a destination", () => {
       const results = await Promise.all(
         Array.from({ length: 10 }, () => setDestination(a, cnTower)),
       );
-      // Requests that lose the lock get 403; none may hit a 500
-      expect(results.map((r) => r.status)).not.toContain(500);
+      // The row lock queues them, so every one succeeds
+      expect(results.map((r) => r.status)).toEqual(Array(10).fill(200));
       expect(await prisma.place.count()).toBe(1);
     }
   });

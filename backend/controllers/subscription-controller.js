@@ -5,7 +5,6 @@ import {
   consumeFailedAttempts,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
-import { releaseLock } from "../middleware/lock.js";
 
 // Constants for subscription status and intervals
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -46,8 +45,7 @@ export async function checkoutSubscription(req, res, next) {
         .json({ error: "User already has an active subscription" });
     }
 
-    let { plan } = req.body;
-    plan = plan.trim().toLowerCase();
+    const { plan } = req.body;
     const existingPlan = await prisma.plan.findUnique({
       where: { name: plan },
     });
@@ -99,8 +97,6 @@ export async function checkoutSubscription(req, res, next) {
     if (!res.headersSent) {
       res.status(500).json({ error: "Failed to create checkout session" });
     }
-  } finally {
-    await releaseLock(req.lockKey);
   }
 }
 
@@ -153,12 +149,7 @@ export async function createPortalSession(req, res, next) {
   } catch (error) {
     await consumeFailedAttempts(req);
     console.error("Error creating portal session:", error);
-    res.status(500).json({
-      error: "Failed to create portal session",
-      details: error.message,
-    });
-  } finally {
-    await releaseLock(req.lockKey);
+    res.status(500).json({ error: "Failed to create portal session" });
   }
 }
 
@@ -166,13 +157,6 @@ export async function createPortalSession(req, res, next) {
 export async function getSubscriptionDetail(req, res, next) {
   try {
     const userId = req.user.id;
-
-    if (req.params.userId !== userId) {
-      if (await checkRateLimit(req, res)) return;
-      return res
-        .status(403)
-        .json({ error: "Unauthorized subscription access attempt" });
-    }
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -234,9 +218,7 @@ export async function getSubscriptionDetail(req, res, next) {
     });
   } catch (error) {
     await consumeFailedAttempts(req);
-    return res.status(500).json({
-      error: "Error getting subscription data",
-      code: "INTERNAL_ERROR",
-    });
+    console.error("Error getting subscription data:", error);
+    return res.status(500).json({ error: "Error getting subscription data" });
   }
 }

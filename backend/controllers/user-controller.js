@@ -1,4 +1,4 @@
-import { prisma, userSafeSelect } from "../lib/prisma.js";
+import { memberSelect, prisma, userSafeSelect } from "../lib/prisma.js";
 import { STRIPE_ENABLED, stripe } from "../lib/stripe.js";
 import {
   consumeFailedAttempts,
@@ -7,17 +7,15 @@ import {
 } from "../middleware/rate-limit.js";
 import { disconnectUser, io } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
-import { releaseLock } from "../middleware/lock.js";
 import { announceRemoval, groupInclude, removeMember } from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
-import { validateName } from "../utils/validateInput.js";
 
-// Helper function to broadcast user updates to group members
+// Sends the user's public fields (no email) to the rest of their group
 const broadcastUserUpdate = async (userId, updateType = "update") => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { ...userSafeSelect, groupId: true },
+      select: { ...memberSelect, groupId: true },
     });
 
     if (user && user.groupId) {
@@ -33,45 +31,10 @@ const broadcastUserUpdate = async (userId, updateType = "update") => {
   }
 };
 
-// Helper function to validate and find user with authorization
-const findAndAuthorizeUser = async (
-  userId,
-  requestingUserId,
-  requireOwnership = true,
-) => {
-  if (!userId) {
-    if (await checkRateLimit(req, res)) return;
-    throw new Error("Invalid user ID format");
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (!user) {
-    if (await checkRateLimit(req, res)) return;
-    throw new Error("User not found");
-  }
-
-  if (requireOwnership && user.id !== requestingUserId) {
-    if (await checkRateLimit(req, res)) return;
-    throw new Error("You can only update your own profile");
-  }
-
-  return user;
-};
-
 // Get subscription status of a user
-export async function getSubscriptionstatus(req, res, next) {
+export async function getSubscriptionstatus(req, res) {
   try {
-    const userId = req.params.id;
-    if (!userId || userId !== req.user?.id) {
-      if (await checkRateLimit(req, res)) return;
-      return res
-        .status(403)
-        .json({ error: "No userId passed or unauthorized to update account" });
-    }
-
+    const userId = req.user.id;
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { subscription: { select: { status: true } } },
@@ -90,13 +53,13 @@ export async function getSubscriptionstatus(req, res, next) {
     });
   } catch (error) {
     console.error("Error getting subscription status:", error);
-    await consumeFailedAttempts(req, next);
+    await consumeFailedAttempts(req);
     return res.status(500).json({ error: "Failed to get subscription status" });
   }
 }
 
 // Update the user's name and avatar. The route has already checked that the
-// user is updating their own profile.
+// user is updating their own profile and validated the name.
 export async function updateProfile(req, res) {
   try {
     const user = await prisma.user.findUnique({
@@ -106,14 +69,7 @@ export async function updateProfile(req, res) {
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const updateData = {};
-    if (req.body.name !== undefined) {
-      try {
-        updateData.name = validateName(req.body.name);
-      } catch (error) {
-        if (await checkRateLimit(req, res)) return;
-        return res.status(400).json({ error: error.message });
-      }
-    }
+    if (req.body.name !== undefined) updateData.name = req.body.name;
     if (req.file) {
       updateData.avatar = await saveAvatar(req.file.buffer);
       if (!updateData.avatar) {
@@ -145,77 +101,24 @@ export async function updateProfile(req, res) {
     console.error("Error updating user:", error);
     await consumeFailedAttempts(req);
     res.status(500).json({ error: "Failed to update user" });
-  } finally {
-    await releaseLock(req.lockKey);
   }
 }
 
 // Update user location. Destinations are Places and have their own endpoint.
-export async function updatePostion(req, res, next) {
+// The route has validated the coordinates.
+export async function updatePostion(req, res) {
   try {
-    const userId = req.params.id;
-    if (req.query.field !== "location") {
-      if (await checkRateLimit(req, res)) return;
-      return res.status(400).json({
-        error: "Invalid field parameter. Must be 'location'",
-      });
-    }
-
-    // Find and authorize user (allow self-updates only for security)
-    const user = await findAndAuthorizeUser(userId, req.user.id, true);
-
     const { latitude, longitude } = req.body;
-
-    // Validate coordinates
-    if (latitude === undefined || longitude === undefined) {
-      return res.status(400).json({
-        error: "Both latitude and longitude are required",
-      });
-    }
-
-    const lat = parseFloat(latitude);
-    const lng = parseFloat(longitude);
-
-    if (
-      isNaN(lat) ||
-      isNaN(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
-    ) {
-      return res.status(400).json({
-        error:
-          "Invalid coordinates. Latitude must be between -90 and 90, longitude between -180 and 180",
-      });
-    }
-
     const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { location: { latitude: lat, longitude: lng } },
+      where: { id: req.user.id },
+      data: { location: { latitude, longitude } },
       select: userSafeSelect,
     });
-
-    // Broadcast position update to group members
-    await broadcastUserUpdate(userId, "locationUpdate");
-    await resetFailAttempts(req);
+    await broadcastUserUpdate(req.user.id, "locationUpdate");
     return res.status(200).json(updatedUser);
   } catch (error) {
     console.error("Error updating location:", error);
-    await consumeFailedAttempts(req);
-    if (error.message === "Invalid user ID format") {
-      return res.status(400).json({ error: error.message });
-    }
-    if (error.message === "User not found") {
-      return res.status(404).json({ error: error.message });
-    }
-    if (error.message === "You can only update your own profile") {
-      return res.status(403).json({ error: error.message });
-    }
-
     res.status(500).json({ error: "Failed to update location" });
-  } finally {
-    await releaseLock(req.lockKey);
   }
 }
 
@@ -248,13 +151,7 @@ const placeError = ({ name, address, location } = {}) => {
 // transaction, so no orphan Place rows are left behind.
 export async function updateDestination(req, res) {
   try {
-    const userId = req.params.id;
-    if (userId !== req.user.id) {
-      return res
-        .status(403)
-        .json({ error: "You can only update your own destination" });
-    }
-
+    const userId = req.user.id;
     let place = null;
     if (req.method === "PATCH") {
       const error = placeError(req.body);
@@ -292,22 +189,13 @@ export async function updateDestination(req, res) {
   } catch (error) {
     console.error("Error updating destination:", error);
     return res.status(500).json({ error: "Failed to update destination" });
-  } finally {
-    await releaseLock(req.lockKey);
   }
 }
 
 // Delete a user
-export async function deleteUser(req, res, next) {
+export async function deleteUser(req, res) {
   try {
-    const userId = req.params.id;
-    if (!userId || userId !== req.user?.id) {
-      if (await checkRateLimit(req, res)) return;
-      return res
-        .status(403)
-        .json({ error: "No userId passed or unauthorized to delete account" });
-    }
-
+    const userId = req.user.id;
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { subscription: true },
@@ -351,10 +239,8 @@ export async function deleteUser(req, res, next) {
     return res.status(204).end();
   } catch (error) {
     console.error("Error deleting user:", error);
-    await consumeFailedAttempts(req, next);
+    await consumeFailedAttempts(req);
     return res.status(500).json({ error: "Failed to delete user" });
-  } finally {
-    await releaseLock(req.lockKey);
   }
 }
 

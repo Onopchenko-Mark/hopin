@@ -102,7 +102,8 @@ describe("forged Google sign-in is rejected", () => {
       email: "victim@example.com",
       name: "Pwned",
     });
-    expect(res.status).toBe(401);
+    // A body without a token is invalid input; every token here is refused
+    expect(res.status).toBe(body.idToken ? 401 : 400);
     expect(res.body.accessToken).toBeUndefined();
     expect(await prisma.user.findUnique({ where: { id: victim.id } })).toEqual(
       victim,
@@ -158,6 +159,29 @@ describe("valid Google sign-in", () => {
     expect(user).toMatchObject({ id: res.body.id, name: "New Person" });
     expect(await prisma.user.count()).toBe(2);
   });
+});
+
+test.each([
+  ["accents", "Jos\u00e9 Pe\u00f1a", "Jos\u00e9 Pe\u00f1a"],
+  ["a non-Latin script and digits", "\u674e\u96f7 2", "\u674e\u96f7 2"],
+  ["symbols a name may not hold", "Ann <Work> \u{1F697}", "Ann Work"],
+  ["nothing usable", "\u{1F697}", "new.person"],
+])("a Google name with %s still signs in", async (_, name, stored) => {
+  const res = await googleSignIn({
+    idToken: idToken({ email: "new.person@example.com", name }),
+  });
+  expect(res.status).toBe(200);
+  const user = await prisma.user.findUnique({ where: { id: res.body.id } });
+  expect(user.name).toBe(stored);
+});
+
+test("a Google email in another case signs in to the same account", async () => {
+  const res = await googleSignIn({
+    idToken: idToken({ email: "Victim@Example.COM" }),
+  });
+  expect(res.status).toBe(200);
+  expect(res.body.id).toBe(victim.id);
+  expect(await prisma.user.count()).toBe(1);
 });
 
 test("the email-only token endpoint is gone", async () => {

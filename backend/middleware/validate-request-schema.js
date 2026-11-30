@@ -1,91 +1,29 @@
-/*
-Copilot: Give me a middleware that validates the schema of query, params, and body parameters
-*/
+import { HttpError } from "../utils/httpError.js";
 
 export function checkContentType(type = "application/json") {
-  return (req, res, next) => {
-    if (!req.is(type)) {
-      return res.status(400).json({ error: "Unexpected content-type" });
-    }
-    next();
-  };
+  return (req, res, next) =>
+    next(
+      req.is(type) ? undefined : new HttpError(400, "Unexpected content-type"),
+    );
 }
 
+// Checks req.params, req.query and req.body against the given zod schemas.
+// The parsed body (trimmed, lowercased, ... as the schema says) replaces the
+// raw one. The first problem found is passed on as a 400.
 export function validateRequestSchema(schemas) {
   return (req, res, next) => {
-    const { querySchema, paramsSchema, bodySchema } = schemas;
-    const errors = [];
-
-    const validatePart = (part, schema, partName) => {
-      if (!schema) return;
-
-      // Check for unexpected parameters
-      const schemaKeys = Object.keys(schema);
-      const partKeys = Object.keys(part);
-      const unexpectedKeys = partKeys.filter(
-        (key) => !schemaKeys.includes(key),
-      );
-      unexpectedKeys.forEach((key) => {
-        errors.push(`Unexpected ${partName} parameter: ${key}`);
-      });
-
-      // Validate and coerce expected parameters
-      for (const [key, { required, type, coerce = false }] of Object.entries(
-        schema,
-      )) {
-        let value = part[key];
-        if (required && value === undefined) {
-          errors.push(`Missing required ${partName} parameter: ${key}`);
-          continue;
-        }
-
-        if (value !== undefined) {
-          if (coerce && typeof value !== type) {
-            if (type === "number" && typeof value === "string") {
-              const numValue = parseFloat(value);
-              if (!isNaN(numValue)) {
-                part[key] = numValue; // Coerce and update the value
-              } else {
-                errors.push(
-                  `Invalid ${partName} parameter ${key}: cannot coerce "${value}" to ${type}`,
-                );
-              }
-            } else if (type === "boolean" && typeof value === "string") {
-              if (typeof value === "string") {
-                const boolValue = value.toLowerCase();
-                if (boolValue === "true") req.body[key] = true;
-                else if (boolValue === "false") req.body[key] = false;
-                else
-                  errors.push(
-                    `Invalid body parameter ${key}: Cannot coerce "${value}" to boolean`,
-                  );
-              } else if (typeof value === "number") {
-                req.body[key] = Boolean(value);
-              } else if (typeof value !== "boolean") {
-                errors.push(
-                  `Invalid body parameter ${key}: Cannot coerce "${value}" to boolean`,
-                );
-              }
-            } else {
-              errors.push(
-                `Cannot coerce ${partName} parameter ${key} to ${type}`,
-              );
-            }
-          } else if (typeof value !== type) {
-            errors.push(
-              `Invalid type for ${partName} parameter ${key}: expected ${type}, got ${typeof value}`,
-            );
-          }
-        }
+    for (const part of ["params", "query", "body"]) {
+      if (!schemas[part]) continue;
+      const result = schemas[part].safeParse(req[part] ?? {});
+      if (!result.success) {
+        const [issue] = result.error.issues;
+        const field = issue.path.join(".");
+        // Unknown keys are reported in the message itself
+        const prefix =
+          field && issue.code !== "unrecognized_keys" ? `${field}: ` : "";
+        return next(new HttpError(400, prefix + issue.message));
       }
-    };
-
-    validatePart(req.query, querySchema, "query");
-    validatePart(req.params, paramsSchema, "params");
-    validatePart(req.body, bodySchema, "body");
-
-    if (errors.length > 0) {
-      return res.status(400).json({ errors });
+      if (part === "body") req.body = result.data;
     }
     next();
   };

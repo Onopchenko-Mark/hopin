@@ -9,9 +9,9 @@ import {
     checkRateLimit,
 } from "../middleware/rate-limit.js";
 import {
-    validateEmail,
-    validateName,
-    validatePassword,
+    emailSchema,
+    nameSchema,
+    toNameChars,
 } from "../utils/validateInput.js";
 import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
@@ -28,6 +28,13 @@ const generateUserColor = (seed) => {
 
 const googleClient = new OAuth2Client();
 
+// A Google name may hold any character, so keep those a name may have and,
+// if none are left, fall back to the email's local part
+const nameFromGoogle = (name, email) => {
+    const usable = (value) => nameSchema.safeParse(toNameChars(value)).data;
+    return usable(name) ?? usable(email.split("@")[0]) ?? "HopIn user";
+};
+
 // Google authentication. The NextAuth server forwards the ID token Google
 // issued; the identity comes only from its verified payload, never from the
 // request body. A verified Google email signs in to (links) an existing
@@ -35,7 +42,9 @@ const googleClient = new OAuth2Client();
 export async function googleAuth(req, res, next) {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
-        return res.status(401).json({ error: "Google sign-in is not configured" });
+        return res
+            .status(401)
+            .json({ error: "Google sign-in is not configured" });
     }
 
     let payload;
@@ -46,21 +55,21 @@ export async function googleAuth(req, res, next) {
             audience: clientId,
         });
         payload = ticket.getPayload();
-        if (payload?.email_verified !== true) throw new Error("Email not verified");
+        if (payload?.email_verified !== true)
+            throw new Error("Email not verified");
     } catch {
         await consumeFailedAttempts(req);
         return res.status(401).json({ error: "Invalid Google ID token" });
     }
 
     try {
-        let email, name;
-        try {
-            email = validateEmail(payload.email);
-            name = validateName(payload.name);
-        } catch (validationError) {
-            await consumeFailedAttempts(req);
-            return res.status(400).json({ error: validationError.message });
+        const email = emailSchema.safeParse(payload.email).data;
+        if (!email) {
+            return res
+                .status(400)
+                .json({ error: "The Google account has no usable email" });
         }
+        const name = nameFromGoogle(payload.name, email);
 
         const id = uuidv4(); // Generate a unique ID for the user
 
@@ -88,32 +97,20 @@ export async function googleAuth(req, res, next) {
     }
 }
 
-// User signup
-export async function signup(req, res, next) {
+// User signup. The route has validated and normalized the body.
+export async function signup(req, res) {
     try {
-        const { name: rawName, email: rawEmail, password } = req.body;
-
-        // Validate and sanitize inputs
-        let name, email;
-        try {
-            name = validateName(rawName);
-            email = validateEmail(rawEmail);
-            validatePassword(password); // Password validation only, no sanitization
-        } catch (validationError) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(400).json({ error: validationError.message });
-        }
+        const { name, email, password } = req.body;
 
         const existingUser = await prisma.user.findUnique({ where: { email } });
         if (existingUser) {
-            return res.status(409).json({ error: "User already exists" });
+            return res
+                .status(409)
+                .json({ error: "An account with this email already exists" });
         }
 
-        const saltRounds = 10;
-        const salt = bcrypt.genSaltSync(saltRounds);
-        const hashedPassword = bcrypt.hashSync(password, salt);
-
-        const id = uuidv4(); // Generate a unique ID for the user
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const id = uuidv4();
         await prisma.user.create({
             data: {
                 id,
@@ -134,41 +131,33 @@ export async function signup(req, res, next) {
             user: { email, name },
         });
     } catch (error) {
+        // Two sign-ups with the same email at once: the second one hits the
+        // unique index
+        if (error?.code === "P2002") {
+            return res
+                .status(409)
+                .json({ error: "An account with this email already exists" });
+        }
         console.error("Signup error:", error);
-        await consumeFailedAttempts(req);
-        return res.status(500).json({ message: "Internal server error" });
+        return res.status(500).json({ error: "Internal server error" });
     }
 }
 
-// User signin
-export async function signin(req, res, next) {
-    const { email: rawEmail, password } = req.body;
+// User signin. The route has validated the body and lowercased the email.
+export async function signin(req, res) {
+    const { email, password } = req.body;
 
     try {
-        // Validate and sanitize email
-        let email;
-        try {
-            email = validateEmail(rawEmail);
-        } catch (validationError) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(400).json({ message: validationError.message });
-        }
-
-        // Check if user exists
         const user = await prisma.user.findUnique({
             where: { email },
             select: { id: true, email: true, password: true },
         });
-        if (!user || !user.password) {
+        if (
+            !user?.password ||
+            !(await bcrypt.compare(password, user.password))
+        ) {
             if (await checkRateLimit(req, res)) return;
-            return res.status(401).json({ message: "Invalid credentials" });
-        }
-
-        // Verify password
-        const valid = bcrypt.compareSync(password, user.password);
-        if (!valid) {
-            if (await checkRateLimit(req, res)) return;
-            return res.status(401).json({ message: "Invalid credentials" });
+            return res.status(401).json({ error: "Invalid email or password" });
         }
 
         // Invalidate old token (rotate jti on login)
@@ -178,21 +167,17 @@ export async function signin(req, res, next) {
             await disconnectToken(oldToken);
         }
 
-        // Generate a JWT token for the user
         const token = await signJWT(user.id, user.email);
 
         await resetFailAttempts(req);
 
-        // Don't return the password
         return res.json({
             id: user.id,
             accessToken: token,
         });
-
     } catch (error) {
         console.error("Signin error:", error);
-        await consumeFailedAttempts(req);
-        return res.status(500).json({ message: "Internal server error" });
+        return res.status(500).json({ error: "Internal server error" });
     }
 }
 

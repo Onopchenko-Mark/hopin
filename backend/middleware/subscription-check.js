@@ -5,6 +5,7 @@ import {
 } from "./rate-limit.js";
 import { prisma } from "../lib/prisma.js";
 import { STRIPE_ENABLED } from "../lib/stripe.js";
+import { HttpError } from "../utils/httpError.js";
 
 export async function requireSubscription(req, res, next) {
   if (!STRIPE_ENABLED) return next();
@@ -12,9 +13,7 @@ export async function requireSubscription(req, res, next) {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      const error = new Error("Authentication required");
-      error.status = 401;
-      return next(error);
+      return next(new HttpError(401, "Authentication required"));
     }
 
     // get user subscription status

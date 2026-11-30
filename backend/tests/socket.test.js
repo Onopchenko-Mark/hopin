@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import request from "supertest";
+import { io as ioClient } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
@@ -149,7 +150,9 @@ describe("payloads", () => {
     const a = await createUser();
     const b = await createUser();
     const groupId = await makeGroup(a, b);
-    const driver = await as(a.token).post(`/api/groups/${groupId}/become-driver`);
+    const driver = await as(a.token).post(
+      `/api/groups/${groupId}/become-driver`,
+    );
     expect(driver.status).toBe(200);
     const socket = await connect(a.token);
     const watcher = await connect(b.token);
@@ -197,16 +200,16 @@ describe("group rooms", () => {
     expect(roomsOf(spy)).not.toContain(groupId);
 
     await move(a);
-    const driver = await as(b.token).post(`/api/groups/${groupId}/become-driver`);
+    const driver = await as(b.token).post(
+      `/api/groups/${groupId}/become-driver`,
+    );
     expect(driver.status).toBe(200);
-    const route = await as(b.token)
-      .put(`/api/groups/${groupId}/route`)
-      .send({
-        geometry: "??_ibE_ibE",
-        distance: 1,
-        duration: 1,
-        checkpoints: [],
-      });
+    const route = await as(b.token).put(`/api/groups/${groupId}/route`).send({
+      geometry: "??_ibE_ibE",
+      distance: 1,
+      duration: 1,
+      checkpoints: [],
+    });
     expect(route.status).toBe(200);
     await settle();
     expect(delivered.map((e) => e.event)).toEqual([
@@ -231,6 +234,58 @@ describe("group rooms", () => {
       name: "Alice",
       location: { latitude: 43.7, longitude: -79.4 },
     });
+  });
+
+  test("members never see each other's emails", async () => {
+    const a = await createUser({ name: "Alice", email: "alice@example.com" });
+    const b = await createUser({ email: "bob@example.com" });
+    const c = await createUser({ email: "carol@example.com" });
+    const groupId = await makeGroup(a, b);
+    const member = await connect(b.token);
+    const got = record(member);
+
+    await as(c.token).post(`/api/groups/${groupId}/join`);
+    await move(a);
+    await as(a.token).post(`/api/groups/${groupId}/become-driver`);
+    await as(a.token)
+      .post(`/api/groups/${groupId}/leave`)
+      .send({ action: "transfer", newOwnerId: b.user.id });
+    await settle();
+
+    expect(got.map((e) => e.event)).toEqual(
+      expect.arrayContaining([
+        E.NEW_MEMBER,
+        E.MEMBER_UPDATED,
+        E.DRIVER_CHANGED,
+        E.OWNER_CHANGED,
+      ]),
+    );
+    const group = await as(b.token).get(`/api/groups/${groupId}`);
+    expect(group.body.members).toHaveLength(2);
+    for (const body of [got, group.body]) {
+      expect(JSON.stringify(body)).not.toContain("@example.com");
+    }
+  });
+
+  test("an event sent the moment a socket connects is handled", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    await as(b.token).post(`/api/groups/${groupId}/become-driver`);
+    const passenger = await connect(a.token);
+    const heading = next(passenger, E.DRIVER_HEADING_UPDATED);
+
+    // Emitted before the handshake completes: the client sends it right
+    // after, so the server must already be listening for it
+    const driver = ioClient(srv.url, {
+      auth: { token: b.token },
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+    });
+    open.push(driver);
+    driver.emit(E.UPDATE_HEADING, { heading: 45 });
+    expect(await heading).toEqual({ userId: b.user.id, heading: 45 });
   });
 
   test("two tabs of one user both receive events, and closing one keeps the other", async () => {

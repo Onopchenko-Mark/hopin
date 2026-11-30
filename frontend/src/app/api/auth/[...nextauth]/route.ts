@@ -2,10 +2,24 @@ import NextAuth, { Account, Session, User } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { JWT } from "next-auth/jwt";
+import { headers } from "next/headers";
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? "";
 const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
+
+// The backend limits failed sign-ins per client address, which it takes from
+// the last X-Forwarded-For entry. Sign-ins reach it from this server, so pass
+// on the header the proxy in front of this server set (Next.js fills it in
+// when there is none); otherwise every user would share this server's address
+// and one limit.
+const backendHeaders = async () => {
+  const forwardedFor = (await headers()).get("x-forwarded-for");
+  return {
+    "Content-Type": "application/json",
+    ...(forwardedFor && { "X-Forwarded-For": forwardedFor }),
+  };
+};
 
 const authOptions = {
   session: {
@@ -25,7 +39,7 @@ const authOptions = {
         try {
           const res = await fetch(`${BACKEND_URI}/api/auth/signin`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: await backendHeaders(),
             body: JSON.stringify({
               email: credentials.email,
               password: credentials.password,
@@ -33,8 +47,8 @@ const authOptions = {
           });
 
           if (!res.ok) {
-            const error = await res.json();
-            throw new Error(error.message || "Failed to sign in");
+            const body = await res.json().catch(() => null);
+            throw new Error(body?.error || "Failed to sign in");
           }
 
           const user = await res.json();
@@ -72,7 +86,7 @@ const authOptions = {
         try {
           const res = await fetch(`${BACKEND_URI}/api/auth/google`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: await backendHeaders(),
             body: JSON.stringify({ idToken: account.id_token }),
           });
 

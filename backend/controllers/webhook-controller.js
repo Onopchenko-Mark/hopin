@@ -1,7 +1,6 @@
 import { stripe } from "../lib/stripe.js";
 import redisClient from "../lib/redis.js";
 import { prisma } from "../lib/prisma.js";
-import { withLock } from "../utils/withLock.js";
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SIGNING_SECRET;
 
@@ -23,7 +22,7 @@ function verifyWebhookSignature(req, res) {
     return event;
   } catch (error) {
     console.log("Webhook signature verification failed");
-    res.status(400).send("Invalid signature");
+    res.status(400).json({ error: "Invalid signature" });
     return null;
   }
 }
@@ -40,7 +39,7 @@ export async function handleWebhook(req, res) {
   });
 
   if (!newEvent) {
-    return res.json({ error: "The webhook event has already been received" });
+    return res.json({ received: true, duplicate: true });
   }
 
   try {
@@ -161,27 +160,18 @@ async function handleCheckoutCompleted(event) {
       status: subscription.status,
     };
 
-    try {
-      await withLock(`checkoutCompleted:${userId}`, 10, async () => {
-        const result = await prisma.subscription.upsert({
-          where: { userId },
-          update: {
-            ...subscriptionData,
-            plan: { connect: { id: existingPlan.id } },
-          },
-          create: {
-            ...subscriptionData,
-            user: { connect: { id: userId } },
-            plan: { connect: { id: existingPlan.id } },
-          },
-        });
-
-        return result;
-      });
-    } catch (lockError) {
-      console.log("Lock/Database error:", lockError);
-      throw lockError;
-    }
+    await prisma.subscription.upsert({
+      where: { userId },
+      update: {
+        ...subscriptionData,
+        plan: { connect: { id: existingPlan.id } },
+      },
+      create: {
+        ...subscriptionData,
+        user: { connect: { id: userId } },
+        plan: { connect: { id: existingPlan.id } },
+      },
+    });
 
     // Automatically onboard user to Stripe Connect after successful subscription
     // try {
@@ -242,27 +232,18 @@ async function handleCheckoutExpired(event) {
     status: "inactive",
   };
 
-  try {
-    await withLock(`checkoutExpired:${userId}`, 10, async () => {
-      const result = await prisma.subscription.upsert({
-        where: { userId },
-        update: {
-          ...subscriptionData,
-          plan: { connect: { id: existingPlan.id } },
-        },
-        create: {
-          ...subscriptionData,
-          user: { connect: { id: userId } },
-          plan: { connect: { id: existingPlan.id } },
-        },
-      });
-
-      return result;
-    });
-  } catch (lockError) {
-    console.log("Lock/Database error:", lockError);
-    throw lockError;
-  }
+  await prisma.subscription.upsert({
+    where: { userId },
+    update: {
+      ...subscriptionData,
+      plan: { connect: { id: existingPlan.id } },
+    },
+    create: {
+      ...subscriptionData,
+      user: { connect: { id: userId } },
+      plan: { connect: { id: existingPlan.id } },
+    },
+  });
   console.log("checkout.session.expired successfully handled");
 }
 
@@ -311,27 +292,18 @@ async function handleSubscriptionUpdated(event) {
     status: updatedSubscription.status,
   };
 
-  try {
-    await withLock(`subscriptionUpdate:${userId}`, 10, async () => {
-      const result = await prisma.subscription.upsert({
-        where: { userId },
-        update: {
-          ...subscriptionData,
-          plan: { connect: { id: existingPlan.id } },
-        },
-        create: {
-          ...subscriptionData,
-          user: { connect: { id: userId } },
-          plan: { connect: { id: existingPlan.id } },
-        },
-      });
-
-      return result;
-    });
-  } catch (lockError) {
-    console.log("Lock/Database error:", lockError);
-    throw lockError;
-  }
+  await prisma.subscription.upsert({
+    where: { userId },
+    update: {
+      ...subscriptionData,
+      plan: { connect: { id: existingPlan.id } },
+    },
+    create: {
+      ...subscriptionData,
+      user: { connect: { id: userId } },
+      plan: { connect: { id: existingPlan.id } },
+    },
+  });
   console.log("customer.subscription.updated successfully handled");
 }
 
@@ -353,16 +325,9 @@ async function handleSubscriptionDeleted(event) {
     throw Error("No subscription to delete");
   }
 
-  try {
-    await withLock(`subscriptionDeleted:${user.id}`, 10, async () => {
-      await prisma.subscription.delete({
-        where: { subscriptionId: deletedSubscription.id },
-      });
-    });
-  } catch (lockError) {
-    console.log("Lock/Database error:", lockError);
-    throw lockError;
-  }
+  await prisma.subscription.delete({
+    where: { subscriptionId: deletedSubscription.id },
+  });
 
   console.log("customer.subscription.deleted successfully handled");
 }
@@ -396,25 +361,14 @@ async function handleInvoicePaymentSucceded(event) {
     const newStartDate = new Date(subscriptionItem.current_period_start * 1000);
     const newEndDate = new Date(subscriptionItem.current_period_end * 1000);
 
-    try {
-      await withLock(
-        `paymentSuccess:${userSubscription.userId}`,
-        10,
-        async () => {
-          await prisma.subscription.update({
-            where: { customerId, subscriptionId },
-            data: {
-              startDate: newStartDate,
-              endDate: newEndDate,
-              status: "active",
-            },
-          });
-        },
-      );
-    } catch (lockError) {
-      console.log("Lock/Database error:", lockError);
-      throw lockError;
-    }
+    await prisma.subscription.update({
+      where: { customerId, subscriptionId },
+      data: {
+        startDate: newStartDate,
+        endDate: newEndDate,
+        status: "active",
+      },
+    });
 
     console.log("invoice.payment_succeeded handled successfully");
   }
@@ -436,23 +390,12 @@ async function handleInvoicePaymentFailed(event) {
       throw Error("No matching subscription to update");
     }
 
-    try {
-      await withLock(
-        `paymentFailed:${userSubscription.userId}`,
-        10,
-        async () => {
-          await prisma.subscription.update({
-            where: { customerId, subscriptionId },
-            data: {
-              status: "inactive",
-            },
-          });
-        },
-      );
-    } catch (lockError) {
-      console.log("Lock/Database error:", lockError);
-      throw lockError;
-    }
+    await prisma.subscription.update({
+      where: { customerId, subscriptionId },
+      data: {
+        status: "inactive",
+      },
+    });
 
     console.log("invoice.payment_succeeded handled successfully");
   }
@@ -463,20 +406,7 @@ async function handleCustomerDeleted(event) {
   const customerId = customer.id;
   if (!customer || !customerId) throw Error("Customer unavailable");
 
-  try {
-    await withLock(`deleteCustomer:${customerId}`, 10, async () => {
-      const deleteSubscription = await prisma.subscription.findUnique({
-        where: { customerId },
-      });
-      console.log(deleteSubscription);
-      if (deleteSubscription) {
-        await prisma.subscription.deleteMany({ where: { customerId } });
-      }
-    });
-  } catch (lockError) {
-    console.log("Lock/Database error:", lockError);
-    throw lockError;
-  }
+  await prisma.subscription.deleteMany({ where: { customerId } });
 
   console.log("customer.deleted handled successfully");
 }

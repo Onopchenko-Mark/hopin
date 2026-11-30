@@ -10,6 +10,7 @@ RUN npx prisma generate
 FROM node:24-alpine3.21
 
 WORKDIR /app
+ENV NODE_ENV=production
 
 COPY --from=builder /app /app
 

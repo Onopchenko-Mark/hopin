@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
 import {
     googleAuth,
@@ -10,9 +11,22 @@ import {
 } from "../controllers/auth-controller.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { validateRequestSchema } from "../middleware/validate-request-schema.js";
+import {
+    emailSchema,
+    nameSchema,
+    newPasswordSchema,
+    text,
+} from "../utils/validateInput.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 
 export const authRouter = Router();
+
+// Failed attempts are limited per email and IP, so a few typos are fine but a
+// guessing run is not, and more loosely per IP across all emails, so a shared
+// IP (an office or campus network) does not lock its users out. Sign-in allows
+// 5 failures per email and IP and 30 per IP in 15 minutes; after that the
+// answer is 429 until the 15 minutes since the first failure are over. A
+// successful sign-in clears only that email's count. See createRateLimiter.
 
 // Google authentication
 authRouter.post(
@@ -24,7 +38,7 @@ authRouter.post(
         durationUserIP: 60 * 5,
     }),
     validateRequestSchema({
-        idToken: { required: true, type: "string" },
+        body: z.object({ idToken: text().min(1) }),
     }),
     handleMiddlewareErrors,
     googleAuth,
@@ -34,16 +48,17 @@ authRouter.post(
 authRouter.post(
     "/signup",
     createRateLimiter("signupRL", {
-        maxAttemptsIP: 10,
+        maxAttemptsIP: 20,
         durationIP: 60 * 10,
-        maxAttemptsUserIP: 5,
-        durationUserIP: 60 * 15,
-        enableProgressive: true,
+        maxAttemptsUserIP: 10,
+        durationUserIP: 60 * 10,
     }),
     validateRequestSchema({
-        email: { required: true, type: "string" },
-        name: { required: true, type: "string" },
-        password: { required: true, type: "string" },
+        body: z.object({
+            name: nameSchema,
+            email: emailSchema,
+            password: newPasswordSchema,
+        }),
     }),
     handleMiddlewareErrors,
     signup,
@@ -53,15 +68,16 @@ authRouter.post(
 authRouter.post(
     "/signin",
     createRateLimiter("signinRL", {
-        maxAttemptsIP: 8,
-        durationIP: 60 * 10,
-        maxAttemptsUserIP: 3,
+        maxAttemptsIP: 30,
+        durationIP: 60 * 15,
+        maxAttemptsUserIP: 5,
         durationUserIP: 60 * 15,
-        enableProgressive: true,
     }),
     validateRequestSchema({
-        email: { required: true, type: "string" },
-        password: { required: true, type: "string" },
+        body: z.object({
+            email: emailSchema,
+            password: text().min(1, "is required"),
+        }),
     }),
     handleMiddlewareErrors,
     signin,

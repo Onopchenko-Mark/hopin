@@ -1,32 +1,27 @@
-// Helper function to get authenticated axios instance with session token
-
 import { AxiosError } from "axios";
 
-// Helper function to handle axios errors
-export const handleApiError = (error: AxiosError): never => {
-  if (error.response) {
-    const status = error.response.status;
-    const data = error.response.data as { error?: string } | undefined;
-    const message = data?.error || error.message;
+const fallbackMessages: Record<number, string> = {
+  401: "Authentication required. Please sign in again.",
+  403: "You are not authorized to perform this action.",
+  404: "Resource not found. Please refresh and try again.",
+  429: "Too many attempts. Please try again later.",
+};
 
-    if (status === 404) {
-      throw new Error(
-        data?.error || "Resource not found. Please refresh and try again.",
-      );
-    } else if (status === 403) {
-      throw new Error("You are not authorized to perform this action.");
-    } else if (status === 401) {
-      throw new Error("Authentication required. Please sign in again.");
-    } else if (status === 409 || status === 429) {
-      throw new Error(message);
-    } else {
-      throw new Error(`Request failed: ${status} - ${message}`);
-    }
-  } else if (error.request) {
+// Rethrows a failed request as an Error whose message can be shown to the
+// user. The API answers every error with { error: "message" }.
+export const handleApiError = (error: AxiosError): never => {
+  if (!error.response) {
     throw new Error(
-      "Network error. Please check your connection and try again.",
+      error.request
+        ? "Network error. Please check your connection and try again."
+        : `Request error: ${error.message}`,
     );
-  } else {
-    throw new Error(`Request error: ${error.message}`);
   }
+  const { status, data } = error.response;
+  const message = (data as { error?: unknown } | undefined)?.error;
+  throw new Error(
+    typeof message === "string" && message
+      ? message
+      : (fallbackMessages[status] ?? `Request failed with status ${status}`),
+  );
 };
