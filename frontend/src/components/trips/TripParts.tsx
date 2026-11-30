@@ -40,8 +40,11 @@ export const MemberChip = ({
 
 const statusStyles: Record<ShareStatus, [string, string]> = {
   unpaid: ["Unpaid", "bg-red-50 text-red-800 border-red-200"],
-  marked_paid: ["Marked paid", "bg-amber-50 text-amber-900 border-amber-300"],
-  confirmed: ["Confirmed", "bg-green-50 text-green-800 border-green-200"],
+  marked_paid: [
+    "Marked paid by rider",
+    "bg-amber-50 text-amber-900 border-amber-300",
+  ],
+  confirmed: ["Paid", "bg-green-50 text-green-800 border-green-200"],
 };
 
 export const ShareStatusBadge = ({ status }: { status: ShareStatus }) => {

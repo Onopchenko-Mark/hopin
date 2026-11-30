@@ -695,53 +695,136 @@ describe("leaving and deleting", () => {
 });
 
 describe("shares", () => {
-  test("rider marks paid, may undo, the driver declines or confirms", async () => {
+  // The example trip, finished, with what each of its people hear of shares
+  const finishedExample = async () => {
     const g = await exampleGroup();
     const trip = await finishExample(g);
-    const ben = g.participant(g.ben);
-    const cal = g.participant(g.cal);
-    const benSocket = await connect(g.ben);
-    const danaSocket = await connect(g.dana);
-    const calEvents = record(await connect(g.cal));
+    const events = {};
+    for (const name of ["dana", "ben", "cal"]) {
+      events[name] = record(await connect(g[name]));
+    }
     const expectStatus = async (u, participant, status, code) => {
       const res = await setShare(u, trip.id, participant.id, status);
       expect(res.status).toBe(code);
       return res;
     };
+    return { ...g, trip, events, expectStatus };
+  };
+  const shareEvents = (events) =>
+    events
+      .filter((e) => e.event === E.SHARE_UPDATED)
+      .map((e) => [e.payload.share.name, e.payload.share.share.status]);
 
-    // Ben and Dana both hear about Ben's share; Cal does not
-    const toBen = next(benSocket, E.SHARE_UPDATED);
-    const toDana = next(danaSocket, E.SHARE_UPDATED);
-    const marked = await expectStatus(g.ben, ben, "marked_paid", 200);
-    expect(marked.body).toMatchObject({
+  test("the driver confirms a share straight from unpaid and may undo it", async () => {
+    const g = await finishedExample();
+    const ben = g.participant(g.ben);
+    const confirmed = await g.expectStatus(g.dana, ben, "confirmed", 200);
+    expect(confirmed.body).toMatchObject({
       id: ben.id,
       name: "Ben",
-      share: { amountCents: 185, status: "marked_paid" },
+      share: { amountCents: 185, status: "confirmed" },
     });
-    for (const event of await Promise.all([toBen, toDana])) {
-      expect(event).toEqual({ tripId: trip.id, share: marked.body });
-    }
+    // The rider can no longer change it; the driver can undo it
+    await g.expectStatus(g.ben, ben, "unpaid", 403);
+    await g.expectStatus(g.ben, ben, "marked_paid", 409);
+    await g.expectStatus(g.dana, ben, "confirmed", 409);
+    await g.expectStatus(g.dana, ben, "unpaid", 200);
+    await g.expectStatus(g.ben, ben, "marked_paid", 200);
 
-    await expectStatus(g.ben, ben, "unpaid", 200);
-    // Confirming needs a share marked paid, and only the driver confirms
-    await expectStatus(g.dana, ben, "confirmed", 409);
-    await expectStatus(g.dana, ben, "marked_paid", 403);
-    await expectStatus(g.ben, ben, "marked_paid", 200);
-    await expectStatus(g.ben, ben, "confirmed", 403);
-    // Somebody else's share is not there for a rider
-    await expectStatus(g.cal, ben, "unpaid", 404);
-    // Declined, marked again, confirmed for good
-    await expectStatus(g.dana, ben, "unpaid", 200);
-    await expectStatus(g.ben, ben, "marked_paid", 200);
-    await expectStatus(g.dana, ben, "confirmed", 200);
-    await expectStatus(g.ben, ben, "unpaid", 409);
-    await expectStatus(g.dana, ben, "unpaid", 409);
-
-    // The driver has no share
-    await expectStatus(g.dana, g.participant(g.dana), "marked_paid", 404);
-    await expectStatus(g.cal, cal, "paid", 400);
     await settle();
-    expect(calEvents).toEqual([]);
+    // Ben and Dana hear of every change to Ben's share, with the trip's date
+    // for a notice; Cal hears nothing
+    const changes = [
+      ["Ben", "confirmed"],
+      ["Ben", "unpaid"],
+      ["Ben", "marked_paid"],
+    ];
+    expect(shareEvents(g.events.ben)).toEqual(changes);
+    expect(shareEvents(g.events.dana)).toEqual(changes);
+    expect(g.events.dana[0].payload).toEqual({
+      tripId: g.trip.id,
+      finishedAt: g.trip.finishedAt,
+      share: confirmed.body,
+    });
+    expect(g.events.cal).toEqual([]);
+  });
+
+  test("the rider's mark is optional: undone by them, declined or confirmed by the driver", async () => {
+    const g = await finishedExample();
+    const ben = g.participant(g.ben);
+    await g.expectStatus(g.ben, ben, "marked_paid", 200);
+    await g.expectStatus(g.ben, ben, "unpaid", 200);
+    await g.expectStatus(g.ben, ben, "marked_paid", 200);
+    // Only the rider marks; only the driver confirms
+    await g.expectStatus(g.dana, ben, "marked_paid", 409);
+    await g.expectStatus(g.ben, ben, "confirmed", 403);
+    await g.expectStatus(g.dana, ben, "unpaid", 200);
+    await g.expectStatus(g.ben, ben, "confirmed", 403);
+    await g.expectStatus(g.dana, ben, "marked_paid", 403);
+    await g.expectStatus(g.ben, ben, "marked_paid", 200);
+    await g.expectStatus(g.dana, ben, "confirmed", 200);
+    // Somebody else's share is not there for a rider
+    const cal = g.participant(g.cal);
+    for (const status of ["unpaid", "marked_paid", "confirmed"]) {
+      await g.expectStatus(g.cal, ben, status, 404);
+      await g.expectStatus(g.ben, cal, status, 404);
+    }
+    // The driver has no share
+    await g.expectStatus(g.dana, g.participant(g.dana), "confirmed", 404);
+    await g.expectStatus(g.cal, cal, "paid", 400);
+  });
+
+  test("the driver can settle a deleted rider's share", async () => {
+    const g = await finishedExample();
+    const ben = g.participant(g.ben);
+    expect((await as(g.ben).delete(`/api/users/${g.ben.user.id}`)).status).toBe(
+      204,
+    );
+    const res = await g.expectStatus(g.dana, ben, "confirmed", 200);
+    expect(res.body).toMatchObject({
+      userId: null,
+      name: "Deleted user",
+      share: { amountCents: 185, status: "confirmed" },
+    });
+    await g.expectStatus(g.dana, ben, "unpaid", 200);
+    await settle();
+    expect(shareEvents(g.events.dana)).toEqual([
+      ["Deleted user", "confirmed"],
+      ["Deleted user", "unpaid"],
+    ]);
+  });
+
+  test("the driver's confirm and the rider's undo at once: one applies", async () => {
+    const g = await finishedExample();
+    const ben = g.participant(g.ben);
+    await g.expectStatus(g.ben, ben, "marked_paid", 200);
+    await settle();
+    g.events.dana.length = 0;
+    // Both requests have read the share as marked paid when they line up
+    // behind the lock this transaction holds on its row
+    let changes;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT 1 FROM "TripParticipant" WHERE id = ${ben.id} FOR UPDATE`;
+      changes = Promise.all([
+        setShare(g.dana, g.trip.id, ben.id, "confirmed"),
+        setShare(g.ben, g.trip.id, ben.id, "unpaid"),
+      ]);
+      for (let waiting = 0, tries = 0; waiting < 2 && tries < 50; tries++) {
+        await settle();
+        [{ waiting }] = await tx.$queryRaw`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+      }
+    });
+    const results = await changes;
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winner = results.find((r) => r.status === 200).body;
+    expect((await getTrip(g.ben, g.trip.id)).body.participants[1]).toEqual(
+      winner,
+    );
+    await settle();
+    expect(shareEvents(g.events.dana)).toEqual([["Ben", winner.share.status]]);
   });
 
   test("outsiders can neither read a trip nor touch its shares", async () => {
@@ -750,10 +833,16 @@ describe("shares", () => {
     const outsider = await createUser();
     expect((await getTrip(outsider, trip.id)).status).toBe(403);
     expect((await getTrip(outsider, "no-such-trip")).status).toBe(404);
-    expect(
-      (await setShare(outsider, trip.id, g.participant(g.ben).id, "unpaid"))
-        .status,
-    ).toBe(404);
+    for (const status of ["unpaid", "marked_paid", "confirmed"]) {
+      expect(
+        (await setShare(outsider, trip.id, g.participant(g.ben).id, status))
+          .status,
+      ).toBe(404);
+    }
+    expect((await getTrip(g.ben, trip.id)).body.participants[1].share).toEqual({
+      amountCents: 185,
+      status: "unpaid",
+    });
     expect((await as(outsider).get("/api/trips")).body).toEqual({
       trips: [],
       nextCursor: null,

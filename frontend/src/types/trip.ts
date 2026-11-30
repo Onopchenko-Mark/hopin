@@ -17,6 +17,13 @@ export type Participant = {
   share: { amountCents: number; status: ShareStatus } | null;
 };
 
+// A share changed: sent to its rider and the trip's driver
+export type ShareUpdate = {
+  tripId: string;
+  finishedAt: string;
+  share: Participant;
+};
+
 // What the group's members see of the trip in progress
 export type ActiveTrip = {
   id: string;

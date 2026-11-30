@@ -10,6 +10,7 @@ import TripBreakdown from "@/components/trips/TripBreakdown";
 import { formatDate } from "@/components/trips/TripParts";
 import { loadTrip, updateShare, useTripStore } from "@/stores/TripStore";
 import { useUserStore } from "@/stores/UserStore";
+import { shareActions } from "@/lib/shares";
 import { Participant, ShareStatus } from "@/types/trip";
 
 const small = "px-3 py-1 text-sm";
@@ -42,55 +43,24 @@ export default function TripPage() {
     }
   };
 
-  // The rider marks their share paid and may undo that; the driver confirms
-  // a marked share, which is final, or declines it back to unpaid
-  const actions = (p: Participant) => {
-    const status = p.share?.status;
-    const disabled = busy === p.id;
-    if (p.userId === userId && status === "unpaid") {
-      return (
-        <Button
-          text="Mark paid"
-          className={small}
-          disabled={disabled}
-          onClick={() => change(p, "marked_paid")}
-        />
-      );
-    }
-    if (p.userId === userId && status === "marked_paid") {
-      return (
-        <Button
-          text="Undo"
-          variant="outline"
-          className={small}
-          disabled={disabled}
-          onClick={() => change(p, "unpaid")}
-        />
-      );
-    }
-    if (isDriver && status === "marked_paid") {
-      return (
-        <>
-          <Button
-            text="Confirm"
-            className={small}
-            disabled={disabled}
-            aria-label={`Confirm ${p.name}'s payment`}
-            onClick={() => change(p, "confirmed")}
-          />
-          <Button
-            text="Decline"
-            variant="outline"
-            className={small}
-            disabled={disabled}
-            aria-label={`Decline ${p.name}'s payment`}
-            onClick={() => change(p, "unpaid")}
-          />
-        </>
-      );
-    }
-    return null;
-  };
+  const actions = (p: Participant) =>
+    shareActions(p, userId, isDriver).map((a) => (
+      <Button
+        key={a.status}
+        text={a.label}
+        variant={a.variant}
+        className={small}
+        disabled={busy === p.id}
+        aria-label={a.ariaLabel}
+        onClick={() => change(p, a.status)}
+      />
+    ));
+  const mine = trip?.participants.some((p) => p.userId === userId && p.share);
+  const sharesNote = isDriver
+    ? "Confirm a share once you have the money, however it was paid. A rider marking it paid is only a heads-up. Undo a confirmation made by mistake."
+    : mine
+      ? `Pay ${driver?.name} directly, in cash or however you agree. Marking your share paid is optional: it lets the driver know. It is paid once the driver confirms it.`
+      : undefined;
 
   return (
     <div className="container mx-auto p-4 min-h-screen bg-gray-50">
@@ -119,7 +89,11 @@ export default function TripPage() {
               </p>
             </div>
             {trip.status === "finished" ? (
-              <TripBreakdown trip={trip} actions={actions} />
+              <TripBreakdown
+                trip={trip}
+                actions={actions}
+                sharesNote={sharesNote}
+              />
             ) : (
               <p className="text-gray-700">
                 This trip is in progress. What everyone owes shows here once the

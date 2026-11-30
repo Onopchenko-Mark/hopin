@@ -28,8 +28,9 @@ tripRouter.get(
 tripRouter.get("/defaults", authenticateToken, getTripDefaults);
 tripRouter.get("/:id", authenticateToken, getTrip);
 
-// { status }: the rider marks their share "marked_paid" or back "unpaid"; the
-// driver "confirmed" it or declines it back to "unpaid"
+// { status }: the driver sets any share "confirmed" and back to "unpaid"; the
+// rider may mark theirs "marked_paid" for the driver, and back to "unpaid"
+// until it is confirmed
 tripRouter.patch(
   "/:id/shares/:participantId",
   authenticateToken,

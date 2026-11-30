@@ -399,12 +399,14 @@ export const getTrip = async (req, res) => {
   }
 };
 
-// Who may move a share from one status to another: the rider marks it paid
-// and may undo that; the driver confirms it, which is final, or declines it
+// Who may move a share from one status to another. The driver settles it:
+// confirms it at any time, for example when paid in cash, declines a rider's
+// mark and may undo a confirmation. The rider's mark is an optional heads-up
+// to the driver, which they may undo until the share is confirmed.
 const TRANSITIONS = {
-  unpaid: { marked_paid: ["rider"] },
+  unpaid: { marked_paid: ["rider"], confirmed: ["driver"] },
   marked_paid: { unpaid: ["rider", "driver"], confirmed: ["driver"] },
-  confirmed: {},
+  confirmed: { unpaid: ["driver"] },
 };
 
 export const updateShare = async (req, res) => {
@@ -417,7 +419,7 @@ export const updateShare = async (req, res) => {
       select: {
         userId: true,
         shareStatus: true,
-        trip: { select: { driverId: true } },
+        trip: { select: { driverId: true, finishedAt: true } },
       },
     });
     const roles = [
@@ -454,7 +456,12 @@ export const updateShare = async (req, res) => {
       where: { id: participantId },
       select: participantSelect,
     });
-    const payload = { tripId, share: formatParticipant(updated) };
+    // finishedAt names the trip in a notice
+    const payload = {
+      tripId,
+      finishedAt: share.trip.finishedAt,
+      share: formatParticipant(updated),
+    };
     io.to(
       [share.userId, share.trip.driverId].filter(Boolean).map(userRoom),
     ).emit(SocketEvents.SHARE_UPDATED, payload);

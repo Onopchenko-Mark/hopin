@@ -11,7 +11,8 @@ import {
   endActiveTrip,
 } from "@/stores/GroupStore";
 import { applyShare, tripFinished } from "@/stores/TripStore";
-import { ActiveTrip, Participant } from "@/types/trip";
+import { ActiveTrip, ShareUpdate } from "@/types/trip";
+import { shareNotice } from "@/lib/shares";
 import Link from "next/link";
 import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
@@ -30,6 +31,21 @@ const droveTrip = (tripId: string) => {
   const trip = useGroupStore.getState().group?.activeTrip;
   return trip?.id === tripId && drives(trip);
 };
+
+// A notice that links to the trip, shown wherever the user is in the app
+const tripToast = (message: string, tripId: string) =>
+  toast(
+    <span>
+      {message}{" "}
+      <Link
+        href={`/account/trips/${tripId}`}
+        className="font-semibold text-orange-700 underline"
+      >
+        View trip
+      </Link>
+    </span>,
+    { duration: 10_000 },
+  );
 
 export const initSocketHandlers = (socket: Socket) => {
   // The server puts the socket in its group room. Events sent while it was
@@ -116,28 +132,17 @@ export const initSocketHandlers = (socket: Socket) => {
   socket.on(
     SocketEvents.TRIP_FINISHED,
     ({ tripId, message }: { tripId: string; message: string }) => {
-      if (!droveTrip(tripId)) {
-        toast(
-          <span>
-            {message}{" "}
-            <Link
-              href={`/account/trips/${tripId}`}
-              className="font-semibold text-orange-700 underline"
-            >
-              View trip
-            </Link>
-          </span>,
-          { duration: 10_000 },
-        );
-      }
+      if (!droveTrip(tripId)) tripToast(message, tripId);
       endActiveTrip(tripId);
       tripFinished(tripId);
     },
   );
 
-  socket.on(
-    SocketEvents.SHARE_UPDATED,
-    ({ tripId, share }: { tripId: string; share: Participant }) =>
-      applyShare(tripId, share),
-  );
+  // The driver hears when a rider marks a share paid, the rider when the
+  // driver confirms it
+  socket.on(SocketEvents.SHARE_UPDATED, (update: ShareUpdate) => {
+    applyShare(update.tripId, update.share);
+    const notice = shareNotice(update, useUserStore.getState().user?.id);
+    if (notice) tripToast(notice, update.tripId);
+  });
 };

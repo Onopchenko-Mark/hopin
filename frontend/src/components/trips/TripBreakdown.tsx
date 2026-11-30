@@ -8,13 +8,16 @@ const cell = "px-2 sm:px-3 py-2 align-top";
 const wide = "hidden sm:table-cell";
 
 // A finished trip: what each leg cost and who shared it, the extras, the
-// totals and every share. actions renders the buttons for a share.
+// totals and every share. actions renders the buttons for a share, and
+// sharesNote explains them.
 export default function TripBreakdown({
   trip,
   actions,
+  sharesNote,
 }: {
   trip: Trip;
   actions?: (participant: Participant) => React.ReactNode;
+  sharesNote?: React.ReactNode;
 }) {
   const byId = new Map(trip.participants.map((p) => [p.id, p]));
   const overridden = trip.totalCents !== trip.computedTotalCents;
@@ -119,6 +122,7 @@ export default function TripBreakdown({
 
       <section className="flex flex-col gap-2">
         <h2 className={heading}>Shares</h2>
+        {sharesNote && <p className="label">{sharesNote}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-gray-700">Distance</dt>
           <dd className="text-right">{formatKm(trip.totalMeters)}</dd>
@@ -141,7 +145,9 @@ export default function TripBreakdown({
           {trip.participants.map((p) => (
             <li
               key={p.id}
-              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${
+                p.share?.status === "marked_paid" ? "bg-amber-50" : ""
+              }`}
             >
               <MemberChip name={p.name} color={p.color} />
               <div className="flex flex-wrap items-center justify-end gap-2 text-sm">

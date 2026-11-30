@@ -16,7 +16,8 @@ import { TripListItem } from "@/types/trip";
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Could not load your trips.";
 
-// Riders' shares from the driver's side: how many are settled
+// Riders' shares from the driver's side: how many are paid, and how many
+// riders say they paid
 const DriverSummary = ({ trip }: { trip: TripListItem }) => {
   const confirmed = trip.shares.filter((s) => s.status === "confirmed").length;
   const marked = trip.shares.filter((s) => s.status === "marked_paid").length;
@@ -25,9 +26,11 @@ const DriverSummary = ({ trip }: { trip: TripListItem }) => {
   }
   return (
     <span className="text-gray-700">
-      {confirmed} of {trip.shares.length} confirmed
+      {confirmed} of {trip.shares.length} paid
       {marked > 0 && (
-        <strong className="text-amber-900">, {marked} to confirm</strong>
+        <strong className="text-amber-900">
+          , {marked} marked paid by {marked === 1 ? "a rider" : "riders"}
+        </strong>
       )}
     </span>
   );
@@ -99,8 +102,9 @@ export default function TripsPage() {
         </h1>
         <p className="text-gray-700">
           Trips you drove or rode on. Each leg&apos;s fuel is shared by everyone
-          in the car, the driver included. Pay the driver directly, then mark
-          your share paid.
+          in the car, the driver included. Pay the driver directly; they confirm
+          your share once they have the money. Marking it paid yourself is
+          optional and lets them know.
         </p>
         {error ? (
           <p role="alert" className="text-red-700">

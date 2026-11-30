@@ -7,6 +7,7 @@ import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
 import { SocketEvents } from "./socketEvents";
 import { initSocketHandlers } from "./initSocketHandlers";
+import { applyShare } from "@/stores/TripStore";
 
 vi.mock("react-hot-toast", () => ({ default: vi.fn() }));
 vi.mock("@/stores/UserStore", async () => {
@@ -76,4 +77,31 @@ test("a rider who drives another trip now still hears of this one", () => {
   handlers[SocketEvents.TRIP_FINISHED]({ tripId: "T1", message: "Over" });
   expect(toast).toHaveBeenCalledOnce();
   expect(useGroupStore.getState().group?.activeTrip?.id).toBe("T2");
+});
+
+test("share changes apply live and notify the other side only", () => {
+  const update = (status: "marked_paid" | "confirmed") => ({
+    tripId: "T",
+    finishedAt: "2026-11-30T12:00:00Z",
+    share: {
+      ...tripDrivenBy("T", "ben").participants[0],
+      isDriver: false,
+      name: "Ben",
+      share: { amountCents: 185, status },
+    },
+  });
+  // Dana drives: Ben's mark reaches her, her own confirmation does not
+  handlers[SocketEvents.SHARE_UPDATED](update("marked_paid"));
+  expect(applyShare).toHaveBeenCalledWith("T", update("marked_paid").share);
+  expect(toast).toHaveBeenCalledOnce();
+  handlers[SocketEvents.SHARE_UPDATED](update("confirmed"));
+  expect(applyShare).toHaveBeenCalledTimes(2);
+  expect(toast).toHaveBeenCalledOnce();
+
+  // Ben hears of the confirmation, not of his own mark
+  useUserStore.setState({ user: { ...dana, id: "ben" } });
+  handlers[SocketEvents.SHARE_UPDATED](update("marked_paid"));
+  expect(toast).toHaveBeenCalledOnce();
+  handlers[SocketEvents.SHARE_UPDATED](update("confirmed"));
+  expect(toast).toHaveBeenCalledTimes(2);
 });
