@@ -6,7 +6,8 @@ import { AxiosError } from "axios";
 export const handleApiError = (error: AxiosError): never => {
   if (error.response) {
     const status = error.response.status;
-    const message = error.response.data || error.message;
+    const data = error.response.data as { error?: string } | undefined;
+    const message = data?.error || error.message;
 
     if (status === 404) {
       throw new Error("Resource not found. Please refresh and try again.");

@@ -159,18 +159,15 @@ export async function updateProfile(req, res, next) {
   }
 }
 
-// Update user location or destination
+// Update user location. Destinations are Places and have their own endpoint.
 export async function updatePostion(req, res, next) {
   try {
     const userId = req.params.id;
-    const field = req.query.field;
-    if (field !== "location" && field !== "destination") {
+    if (req.query.field !== "location") {
       if (await checkRateLimit(req, res)) return;
-      return res
-        .status(400)
-        .json({
-          error: "Invalid field parameter. Must be 'location' or 'destination'",
-        });
+      return res.status(400).json({
+        error: "Invalid field parameter. Must be 'location'",
+      });
     }
 
     // Find and authorize user (allow self-updates only for security)
@@ -204,21 +201,16 @@ export async function updatePostion(req, res, next) {
 
     const updatedUser = await prisma.user.update({
       where: { id: userId },
-      data: {
-        [field]: {
-          latitude: lat,
-          longitude: lng,
-        },
-      },
+      data: { location: { latitude: lat, longitude: lng } },
       select: userSafeSelect,
     });
 
     // Broadcast position update to group members
-    await broadcastUserUpdate(userId, `${field}Update`);
+    await broadcastUserUpdate(userId, "locationUpdate");
     await resetFailAttempts(req);
     return res.status(200).json(updatedUser);
   } catch (error) {
-    console.error(`Error updating ${req.query.field}:`, error);
+    console.error("Error updating location:", error);
     await consumeFailedAttempts(req);
     if (error.message === "Invalid user ID format") {
       return res.status(400).json({ error: error.message });
@@ -230,9 +222,85 @@ export async function updatePostion(req, res, next) {
       return res.status(403).json({ error: error.message });
     }
 
-    res
-      .status(500)
-      .json({ error: `Failed to update ${req.query.field || "position"}` });
+    res.status(500).json({ error: "Failed to update location" });
+  } finally {
+    await releaseLock(req.lockKey);
+  }
+}
+
+const isText = (value, maxLength) =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  value.trim().length <= maxLength;
+const isCoordinate = (value, limit) =>
+  typeof value === "number" && Math.abs(value) <= limit;
+
+// Returns why a { name, address, location } body is not a valid Place, or null
+const placeError = ({ name, address, location } = {}) => {
+  if (!isText(name, 200)) {
+    return "name must be a non-empty string of at most 200 characters";
+  }
+  if (!isText(address, 500)) {
+    return "address must be a non-empty string of at most 500 characters";
+  }
+  if (
+    !isCoordinate(location?.latitude, 90) ||
+    !isCoordinate(location?.longitude, 180)
+  ) {
+    return "location must have a latitude between -90 and 90 and a longitude between -180 and 180";
+  }
+  return null;
+};
+
+// PATCH sets the user's destination to the Place in the body, DELETE clears
+// it. The new Place is linked and the previous one deleted in one
+// transaction, so no orphan Place rows are left behind.
+export async function updateDestination(req, res) {
+  try {
+    const userId = req.params.id;
+    if (userId !== req.user.id) {
+      return res
+        .status(403)
+        .json({ error: "You can only update your own destination" });
+    }
+
+    let place = null;
+    if (req.method === "PATCH") {
+      const error = placeError(req.body);
+      if (error) return res.status(400).json({ error });
+      const { name, address, location } = req.body;
+      place = {
+        name: name.trim(),
+        address: address.trim(),
+        location: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+        },
+      };
+    }
+
+    const user = await prisma.$transaction(async (tx) => {
+      // Lock the user's row so concurrent writes run one after another.
+      // Otherwise both read the same old destinationId and one new Place is
+      // left orphaned (or the second delete fails with a 500).
+      const [{ destinationId }] = await tx.$queryRaw`
+        SELECT "destinationId" FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { destination: place ? { create: place } : { disconnect: true } },
+        select: userSafeSelect,
+      });
+      if (destinationId) {
+        await tx.place.delete({ where: { id: destinationId } });
+      }
+      return updated;
+    });
+
+    await broadcastUserUpdate(userId, "destinationUpdate");
+    return res.status(200).json(user);
+  } catch (error) {
+    console.error("Error updating destination:", error);
+    return res.status(500).json({ error: "Failed to update destination" });
   } finally {
     await releaseLock(req.lockKey);
   }
@@ -285,7 +353,8 @@ export async function updateReadyStatus(req, res, next) {
   }
 }
 
-// Comprehensive user update endpoint - handles multiple fields in one request
+// Comprehensive user update endpoint - handles multiple fields in one request.
+// Destinations are Places and have their own endpoint.
 export async function updateUserComprehensive(req, res) {
   try {
     const userId = req.params.id;
@@ -293,7 +362,7 @@ export async function updateUserComprehensive(req, res) {
     // Find and authorize user
     const user = await findAndAuthorizeUser(userId, req.user.id, true);
 
-    const { location, destination, isReady } = req.body;
+    const { location, isReady } = req.body;
     const updateData = {};
     let updateTypes = [];
 
@@ -328,44 +397,6 @@ export async function updateUserComprehensive(req, res) {
 
       updateData.location = { latitude: lat, longitude: lng };
       updateTypes.push("locationUpdate");
-    }
-
-    // Validate and prepare destination update
-    if (destination !== undefined) {
-      if (destination === null) {
-        updateData.destination = null;
-        updateTypes.push("destinationUpdate");
-      } else if (typeof destination === "object") {
-        const { latitude, longitude } = destination;
-        if (latitude === undefined || longitude === undefined) {
-          return res.status(400).json({
-            error: "Destination must include both latitude and longitude",
-          });
-        }
-
-        const lat = parseFloat(latitude);
-        const lng = parseFloat(longitude);
-
-        if (
-          isNaN(lat) ||
-          isNaN(lng) ||
-          lat < -90 ||
-          lat > 90 ||
-          lng < -180 ||
-          lng > 180
-        ) {
-          return res.status(400).json({
-            error: "Invalid destination coordinates",
-          });
-        }
-
-        updateData.destination = { latitude: lat, longitude: lng };
-        updateTypes.push("destinationUpdate");
-      } else {
-        return res
-          .status(400)
-          .json({ error: "Destination must be an object or null" });
-      }
     }
 
     // Validate and prepare ready status update
@@ -414,6 +445,8 @@ export async function updateUserComprehensive(req, res) {
     }
 
     res.status(500).json({ error: "Failed to update user status" });
+  } finally {
+    await releaseLock(req.lockKey);
   }
 }
 
@@ -438,8 +471,14 @@ export async function deleteUser(req, res, next) {
       return res.status(404).json({ error: "User not found" });
     }
 
-    // delete from db (subscription will be deleted via cascade)
-    await prisma.user.delete({ where: { id: userId } });
+    // delete from db (subscription will be deleted via cascade). The
+    // destination Place is not owned by a cascade, so delete it too.
+    await prisma.$transaction([
+      prisma.user.delete({ where: { id: userId } }),
+      ...(user.destinationId
+        ? [prisma.place.delete({ where: { id: user.destinationId } })]
+        : []),
+    ]);
     disconnectUser(userId);
 
     // Best effort: the account is already gone, so a Stripe failure must not

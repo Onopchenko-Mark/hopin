@@ -1,4 +1,5 @@
 import { Coordinates, Place } from "@/types/location";
+import { User } from "@/types/user";
 import { getApi, getAuthenticatedApi } from "./api";
 import { AxiosError } from "axios";
 import { handleApiError } from "@/utils/apiUtils";
@@ -32,10 +33,7 @@ export const userApi = {
     }
   },
 
-  updateLocationOrDestination: async (
-    field: "location" | "destination",
-    coordinates: Coordinates,
-  ) => {
+  updateLocation: async (coordinates: Coordinates) => {
     try {
       const session = await getSession();
       if (!session?.accessToken || !session?.userId) {
@@ -45,16 +43,40 @@ export const userApi = {
       const authenticatedApi = getAuthenticatedApi();
       const response = await authenticatedApi.then((api) =>
         api.patch(
-          `/users/${session.userId}/position?field=${field}`,
+          `/users/${session.userId}/position?field=location`,
           coordinates,
         ),
       );
 
-      console.log(`Updated user ${field}:`, response.data[field]);
       return response.data;
     } catch (error) {
       console.error(`Failed to update user location:`, error);
       handleApiError(error as AxiosError);
+    }
+  },
+
+  // Sets the user's destination, or clears it when place is null. Resolves
+  // to the updated user.
+  setDestination: async (place: Place | null): Promise<User> => {
+    const session = await getSession();
+    if (!session?.accessToken || !session?.userId) {
+      throw new Error("Authentication required. Please sign in again.");
+    }
+
+    try {
+      const api = await getAuthenticatedApi();
+      const url = `/users/${session.userId}/destination`;
+      const response = place
+        ? await api.patch(url, {
+            name: place.name,
+            address: place.address,
+            location: place.location,
+          })
+        : await api.delete(url);
+      return response.data;
+    } catch (error) {
+      console.error("Failed to update destination:", error);
+      return handleApiError(error as AxiosError);
     }
   },
 
@@ -79,10 +101,9 @@ export const userApi = {
     }
   },
 
-  // Comprehensive status update - can update location, destination, and ready status in one request
+  // Comprehensive status update - can update location and ready status in one request
   updateUserStatus: async (statusData: {
     location?: Coordinates;
-    destination?: Coordinates | null;
     isReady?: boolean;
   }) => {
     try {
@@ -97,7 +118,7 @@ export const userApi = {
 
       return response.data;
     } catch (error) {
-      console.error("Failed to update user destination:", error);
+      console.error("Failed to update user status:", error);
       handleApiError(error as AxiosError);
     }
   },

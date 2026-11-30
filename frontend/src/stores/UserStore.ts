@@ -65,10 +65,7 @@ export const useUserStore = create<UserState>((set) => ({
 
   updateLocation: async (location) => {
     try {
-      const updatedUser = await userApi.updateLocationOrDestination(
-        "location",
-        location,
-      );
+      await userApi.updateLocation(location);
 
       const currentUser = useUserStore.getState().user;
       if (!currentUser) return;

@@ -17,6 +17,7 @@ import {
     updateProfile,
     updateReadyStatus,
     updateUserComprehensive,
+    updateDestination,
     getUserGroup,
 } from "../controllers/user-controller.js";
 import fs from "fs";
@@ -108,6 +109,25 @@ userRouter.patch(
     }),
     handleMiddlewareErrors,
     updatePostion,
+);
+
+// The content type is checked before the lock is taken, so a rejected request
+// does not hold the lock
+userRouter.patch(
+    "/:id/destination",
+    authenticateToken,
+    checkContentType("application/json"),
+    createLock("updateDestinationLock"),
+    handleMiddlewareErrors,
+    updateDestination,
+);
+
+userRouter.delete(
+    "/:id/destination",
+    authenticateToken,
+    createLock("updateDestinationLock"),
+    handleMiddlewareErrors,
+    updateDestination,
 );
 
 userRouter.patch(
