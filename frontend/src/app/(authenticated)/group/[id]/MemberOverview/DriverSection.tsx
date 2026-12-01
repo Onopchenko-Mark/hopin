@@ -38,7 +38,7 @@ const DriverInfo = ({
   const avatar = avatarSrc(driver.avatar);
 
   return (
-    <div className="w-full flex justify-between items-center bg-surface ">
+    <div className="w-full flex justify-between items-center bg-white ">
       <div className="flex gap-3 items-center">
         {avatar ? (
           <Image

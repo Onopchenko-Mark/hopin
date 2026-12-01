@@ -31,7 +31,7 @@ export default function DemoButton() {
     <div className="flex flex-col gap-2 mt-4">
       <button
         type="button"
-        className="rounded-sm p-2 bg-orange-600 text-white font-semibold hover:brightness-110 disabled:opacity-60"
+        className="rounded-sm p-2 bg-orange-600 text-white font-semibold hover:bg-orange-700 disabled:opacity-60"
         onClick={start}
         disabled={starting}
       >

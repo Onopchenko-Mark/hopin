@@ -138,7 +138,7 @@ const createUserMarker = (user: User, isCurrent: boolean): mapboxgl.Marker => {
   }
 
   const label = document.createElement("span");
-  label.className = "label-sm bg-surface text-gray-900 px-1 shadow-xs rounded";
+  label.className = "label-sm bg-white text-gray-900 px-1 shadow-xs rounded";
   label.textContent = isCurrent ? "You" : user.name;
 
   el.append(withCrown(circle, user), label);
@@ -219,7 +219,7 @@ const createDriverMarker = (
 
   const nameLabel = document.createElement("span");
   nameLabel.className =
-    "label-sm bg-surface text-gray-900 px-1 shadow-xs rounded";
+    "label-sm bg-white text-gray-900 px-1 shadow-xs rounded";
   nameLabel.textContent = isCurrentUser
     ? "You (Driver)"
     : `${driver.name || "Driver"}`;

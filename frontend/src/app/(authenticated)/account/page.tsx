@@ -171,7 +171,7 @@ function UserAccount() {
 
   return (
     <>
-      <div className="max-w-2xl p-6 bg-surface rounded-xl shadow-xs overflow-hidden">
+      <div className="max-w-2xl p-6 bg-white rounded-xl shadow-xs overflow-hidden">
         <div className="flex flex-col items-center md:flex-row md:items-start gap-6">
           {/* Avatar Section */}
           <div className="w-24 h-24 relative rounded-full overflow-hidden bg-gray-200 flex items-center justify-center">

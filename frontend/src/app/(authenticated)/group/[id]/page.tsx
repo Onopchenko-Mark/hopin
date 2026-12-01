@@ -48,7 +48,7 @@ export default function GroupPage() {
         <div className="absolute right-4 top-4 z-20 md:right-6 md:top-6">
           <button
             aria-label="Leave group"
-            className="h-fit aspect-square p-2 bg-surface rounded-full shadow-md hover:bg-gray-100 transition"
+            className="h-fit aspect-square p-2 bg-white rounded-full shadow-md hover:bg-gray-100 transition"
             onClick={leave}
           >
             <X className="w-6 h-6 text-gray-600" />

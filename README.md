@@ -1,6 +1,6 @@
 # HopIn
 
-[![Release](https://github.com/Onopchenko-Mark/hopin/actions/workflows/release.yml/badge.svg)](https://github.com/Onopchenko-Mark/hopin/actions/workflows/release.yml)
+[![CI](https://github.com/Onopchenko-Mark/hopin/actions/workflows/ci.yml/badge.svg)](https://github.com/Onopchenko-Mark/hopin/actions/workflows/ci.yml)
 
 Youtube link: https://youtu.be/3_uhRK9SMtQ
 By Jane Low, Mark Onopchenko, and Julia Park
@@ -60,7 +60,7 @@ npm test                # or npm run test:watch
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request, and on every push to `main` as the first stage of the Release workflow (see "Deploy to production"). The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. The Release workflow (see "Deploy to production") runs this same workflow before it publishes anything. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
 
 The commits listed in `.git-blame-ignore-revs` only reformat code. To have `git blame` skip them:
 
@@ -95,13 +95,13 @@ Both images are multi-stage builds that run as the unprivileged `node` user, wit
 
 ### How a release works
 
-`.github/workflows/release.yml` runs on every push to `main` (unless only Markdown files changed), when started from the Actions tab, or when a `v*` tag is pushed:
+`.github/workflows/release.yml` runs when started from the Actions tab or when a `v*` tag is pushed:
 
 1. It checks the frontend build variables, then runs the whole CI workflow on the commit; nothing is published unless both pass.
 2. It builds both images for `linux/amd64` and pushes them to GHCR tagged with the commit SHA and `latest`.
-3. Unless it was started by hand with "deploy" unticked, it connects to the server over SSH as `deploy` (the host key is pinned), copies `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit to `/srv/hopin`, and runs `deploy/deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, writes the SHA into `IMAGE_TAG` in `.env.prod`, runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
+3. Unless "deploy" was unticked, it connects to the server over SSH as `deploy` (the host key is pinned), copies `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit to `/srv/hopin`, and runs `deploy/deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, writes the SHA into `IMAGE_TAG` in `.env.prod`, runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
 
-Only one release runs at a time, in push order: a newer push waits for the running release and replaces any release still waiting, so production never goes back to an older commit. A running release is never cancelled.
+Only one deploy runs at a time, and a running deploy is never cancelled.
 
 ### One-time setup
 
@@ -136,13 +136,13 @@ Only one release runs at a time, in push order: a newer push waits for the runni
 
 5. **GitHub.** In the repository settings:
    - Under Secrets and variables > Actions > Variables, add the frontend build arguments: `NEXT_PUBLIC_SERVER_URI` (`https://<api-host>`, without a trailing slash), `NEXT_PUBLIC_MAPBOX_TOKEN` (best restricted to `https://<app-host>` in the Mapbox account) and `NEXT_PUBLIC_STRIPE_ENABLED` (`true` or `false`, the same as `STRIPE_ENABLED` in `.env.prod`). The release stops within seconds if one is missing or malformed.
-   - Under Environments, create `production` (optionally limited to the `main` branch and `v*` tags; do not add required reviewers, or every push to `main` waits for an approval) with the secrets `DEPLOY_HOST` (the static IP), `DEPLOY_USER` (`deploy`), `DEPLOY_SSH_KEY` (the whole private key file `hopin-deploy`) and `DEPLOY_KNOWN_HOSTS` (the line `add-app.sh` printed, starting with the static IP). Then delete the private key from your machine; a new pair can always be added with `add-app.sh`.
+   - Under Environments, create `production` (optionally limited to the `main` branch and `v*` tags) with the secrets `DEPLOY_HOST` (the static IP), `DEPLOY_USER` (`deploy`), `DEPLOY_SSH_KEY` (the whole private key file `hopin-deploy`) and `DEPLOY_KNOWN_HOSTS` (the line `add-app.sh` printed, starting with the static IP). Then delete the private key from your machine; a new pair can always be added with `add-app.sh`.
 6. **First release.** Under Actions > Release > Run workflow, untick "deploy" and run it on `main`. That creates both GHCR packages, as private ones. Make each public (the package's settings > Change visibility); the images hold no secrets, since `NEXT_PUBLIC_*` values reach every browser anyway. To keep them private instead, log in once on the server as `deploy` with `docker login ghcr.io -u <github-user>` and a personal access token with the `read:packages` scope.
 7. **First deploy.** Run the workflow again with "deploy" ticked. Certificates are issued within a minute or two. With Google sign-in, add `https://<app-host>/api/auth/callback/google` to the OAuth client's redirect URIs; with Stripe, follow "Stripe donations (optional)" above (the webhook endpoint is `https://<api-host>/api/webhooks`).
 
 ### Deploying and rolling back
 
-Merging or pushing to `main` deploys it: once CI passes, the new images go live within minutes. To deploy by hand, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
+To deploy, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
 
 A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which copies that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone.
 

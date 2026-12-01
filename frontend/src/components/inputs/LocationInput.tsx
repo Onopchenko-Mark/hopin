@@ -31,16 +31,23 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
     const [results, setResults] = useState<PlaceFeature[]>([]);
     const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
     const isSelectionInProgress = useRef(false);
+    // Bumped to drop answers to searches that are no longer wanted
+    const latestSearch = useRef(0);
     const resultsRef = useRef<HTMLUListElement>(null);
     const listId = useId();
     const open = results.length > 0;
+
+    const closeResults = () => {
+      latestSearch.current++;
+      setResults([]);
+      setHighlightedIndex(-1);
+    };
 
     // Expose reset function to parent component
     useImperativeHandle(ref, () => ({
       reset: () => {
         setQuery("");
-        setResults([]);
-        setHighlightedIndex(-1);
+        closeResults();
         isSelectionInProgress.current = false;
         clearRoute("user"); // Clear user route when resetting
       },
@@ -49,6 +56,8 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
     const debouncedFetchSuggestions = useMemo(
       () =>
         debounce(async (searchQuery: string) => {
+          const search = ++latestSearch.current;
+          setHighlightedIndex(-1);
           if (!searchQuery) {
             setResults([]);
             return;
@@ -60,12 +69,11 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
               searchQuery,
               useUserStore.getState().user?.location,
             );
-            if (data?.features) {
-              setResults(data.features);
-            }
+            // A slower, older search must not replace a newer one's results
+            if (search === latestSearch.current) setResults(data.features);
           } catch (error) {
             console.error("Error fetching places:", error);
-            setResults([]);
+            if (search === latestSearch.current) setResults([]);
           }
         }, 300),
       [],
@@ -95,8 +103,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
 
       onSelect(selectedResult);
       setQuery(place.place_name);
-      setResults([]);
-      setHighlightedIndex(-1);
+      closeResults();
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -109,8 +116,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
       } else if (e.key === "Enter" && highlightedIndex >= 0) {
         handleSelect(results[highlightedIndex]);
       } else if (e.key === "Escape") {
-        setResults([]);
-        setHighlightedIndex(-1);
+        closeResults();
       }
     };
 
@@ -135,7 +141,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
           onKeyDown={handleKeyDown}
           onBlur={() => {
             // Close results after a short delay to allow onClick to fire
-            setTimeout(() => setResults([]), 100);
+            setTimeout(closeResults, 100);
           }}
         />
 
@@ -144,7 +150,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
             ref={resultsRef}
             id={listId}
             role="listbox"
-            className="absolute z-20 bg-surface border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
+            className="absolute z-20 bg-white border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
           >
             {results.map((place, index) => (
               <li

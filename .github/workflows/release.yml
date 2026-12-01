@@ -1,9 +1,8 @@
 # Builds both production images, pushes them to GHCR tagged with the commit
 # SHA and "latest", then deploys that SHA to the production server over SSH.
-# Runs on every push to main (except changes to Markdown alone), from the
-# Actions tab, or on a pushed v* tag. See "Deploy to production" in README.md
-# for the repository variables and the production environment's secrets it
-# needs.
+# Run it from the Actions tab, or push a v* tag. See "Deploy to production" in
+# README.md for the repository variables and the production environment's
+# secrets it needs.
 name: Release
 
 on:
@@ -14,18 +13,9 @@ on:
         type: boolean
         default: true
   push:
-    branches: [main]
     tags: ["v*"]
-    paths-ignore: ["**.md"]
 
 permissions: {}
-
-# One release at a time, in push order: a run waits for the one before it, and
-# a newer push replaces a run still waiting, so production never goes back to
-# an older commit. A running release is never cancelled.
-concurrency:
-  group: release
-  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io/onopchenko-mark
@@ -124,6 +114,10 @@ jobs:
     environment: production
     permissions:
       contents: read
+    # One deploy at a time; a running deploy is never cancelled
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

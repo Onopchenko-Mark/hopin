@@ -46,7 +46,7 @@ export default function TripBanner() {
       {trip && (
         <section
           aria-labelledby="trip-banner-title"
-          className="w-full flex flex-col gap-2 p-3 bg-surface rounded-xl shadow-md border-l-4 border-green-700"
+          className="w-full flex flex-col gap-2 p-3 bg-white rounded-xl shadow-md border-l-4 border-green-700"
         >
           <h2
             id="trip-banner-title"

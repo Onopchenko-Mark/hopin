@@ -230,7 +230,7 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
     <div
       ref={setNodeRef}
       style={style}
-      className={`bg-surface w-full flex items-center gap-2 py-2 pl-1 pr-2 rounded-lg border-l-4 ${
+      className={`bg-white w-full flex items-center gap-2 py-2 pl-1 pr-2 rounded-lg border-l-4 ${
         isDragging ? "opacity-60 shadow-md" : ""
       }`}
     >
@@ -244,7 +244,7 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
             ? `Move the pickup of ${item.user.name}`
             : `Move the drop-off of ${item.user.name}`
         }
-        className="cursor-grab rounded-lg p-1 bg-surface hover:bg-gray-100 transition-colors"
+        className="cursor-grab rounded-lg p-1 bg-white hover:bg-gray-100 transition-colors"
       >
         <DragIcon className="w-4 h-4 text-gray-600" />
       </button>

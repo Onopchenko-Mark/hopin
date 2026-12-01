@@ -8,12 +8,7 @@ export default function AppToaster() {
       gutter={8}
       containerStyle={{ top: 64 }}
       toastOptions={{
-        style: {
-          borderRadius: "0.75rem",
-          padding: "8px 12px",
-          background: "var(--color-surface)",
-          color: "var(--color-gray-900)",
-        },
+        style: { borderRadius: "0.75rem", padding: "8px 12px" },
       }}
     />
   );

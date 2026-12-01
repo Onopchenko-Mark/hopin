@@ -42,7 +42,7 @@ const TripRow = ({ trip }: { trip: TripListItem }) => (
   <li>
     <Link
       href={`/account/trips/${trip.id}`}
-      className="flex items-center gap-4 p-4 rounded-xl bg-surface shadow-xs hover:shadow-md transition-shadow"
+      className="flex items-center gap-4 p-4 rounded-xl bg-white shadow-xs hover:shadow-md transition-shadow"
     >
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -109,7 +109,7 @@ export default function TripsPage() {
       ) : !trips ? (
         <p className="text-gray-600">Loading...</p>
       ) : trips.length === 0 ? (
-        <div className="bg-surface rounded-xl shadow-xs">
+        <div className="bg-white rounded-xl shadow-xs">
           <EmptyState
             title="No trips yet"
             action={

@@ -30,7 +30,7 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
     <div
       className={
         showHeader
-          ? "min-h-0 w-full flex flex-col bg-surface md:rounded-xl md:shadow-md"
+          ? "min-h-0 w-full flex flex-col bg-white md:rounded-xl md:shadow-md"
           : "min-h-0 w-full flex flex-col"
       }
     >

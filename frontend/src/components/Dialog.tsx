@@ -31,7 +31,7 @@ export default function Dialog({
       aria-labelledby={labelledBy}
       onClose={onClose}
       className={twMerge(
-        "m-auto bg-surface p-6 rounded-lg shadow-lg backdrop:bg-gray-800/10 backdrop:backdrop-blur-sm",
+        "m-auto bg-white p-6 rounded-lg shadow-lg backdrop:bg-gray-800/10 backdrop:backdrop-blur-sm",
         className,
       )}
     >

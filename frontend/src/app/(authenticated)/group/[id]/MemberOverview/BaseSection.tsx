@@ -60,7 +60,7 @@ const BaseSection = ({ type, children }: BaseSectionProps) => {
           {type === "driver" ? "Driver" : "Passengers"}
         </div>
       </div>
-      <div className="inset-shadow-xs bg-surface p-3 w-full flex flex-col gap-3 rounded-lg">
+      <div className="inset-shadow-xs bg-white p-3 w-full flex flex-col gap-3 rounded-lg">
         {children}
       </div>
     </div>

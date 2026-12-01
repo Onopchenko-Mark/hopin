@@ -83,7 +83,7 @@ const Notice = ({
     className={`flex items-center gap-3 rounded-lg border px-4 py-3 text-sm ${
       tone === "success"
         ? "border-green-200 bg-green-50 text-green-900"
-        : "border-gray-200 bg-surface text-gray-700"
+        : "border-gray-200 bg-white text-gray-700"
     }`}
   >
     {children}
@@ -148,7 +148,7 @@ function DonatePanel() {
         </Notice>
       )}
 
-      <section className="bg-surface rounded-xl shadow-xs p-6 flex flex-col gap-5">
+      <section className="bg-white rounded-xl shadow-xs p-6 flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
             Support HopIn
