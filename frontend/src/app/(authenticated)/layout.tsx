@@ -8,6 +8,7 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { useSyncUser } from "@/lib/hooks/useSyncUser";
 import useSocket from "@/lib/hooks/useSocket";
 import DemoBanner from "@/components/DemoBanner";
+import AccountModal from "@/components/account/AccountModal";
 
 const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   const user = useUserStore((state) => state.user);
@@ -40,6 +41,7 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
       <DemoBanner />
       <Header />
       {children}
+      <AccountModal />
     </div>
   );
 };

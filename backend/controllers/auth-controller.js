@@ -212,6 +212,7 @@ export async function getCurrentUser(req, res) {
         id: true,
         email: true,
         name: true,
+        color: true,
         avatar: true,
         isSupporter: true,
         demoExpiresAt: true,

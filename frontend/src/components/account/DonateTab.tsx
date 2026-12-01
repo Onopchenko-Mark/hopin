@@ -140,7 +140,7 @@ function DonatePanel() {
   };
 
   return (
-    <div className="max-w-md flex flex-col gap-4">
+    <div className="max-w-md flex flex-col gap-4 pt-2">
       {result === "success" && <ThankYou />}
       {result === "canceled" && (
         <Notice tone="neutral">
@@ -148,16 +148,11 @@ function DonatePanel() {
         </Notice>
       )}
 
-      <section className="bg-surface rounded-xl shadow-xs p-6 flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
-            Support HopIn
-          </h1>
-          <p className="text-gray-600">
-            HopIn is free. A one-time donation helps cover hosting and maps. It
-            unlocks no features.
-          </p>
-        </div>
+      <section className="flex flex-col gap-5">
+        <p className="text-gray-600">
+          HopIn is free. A one-time donation helps cover hosting and maps. It
+          unlocks no features.
+        </p>
 
         <p className="flex items-center gap-2 text-sm text-gray-700">
           <SupporterCrown className="w-5 h-5 shrink-0" />
@@ -227,6 +222,4 @@ function DonatePanel() {
   );
 }
 
-export default function Donate() {
-  return <DonatePanel />;
-}
+export default DonatePanel;

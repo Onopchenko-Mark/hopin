@@ -13,6 +13,7 @@ import {
   validateFinishTrip,
 } from "@/lib/finishTripForm";
 import { formatCents } from "@/lib/money";
+import { openAccount } from "@/lib/accountModal";
 import { ActiveTrip, Trip, TripPreview } from "@/types/trip";
 
 const PREVIEW_DELAY_MS = 400;
@@ -254,7 +255,10 @@ export default function FinishTripDialog({
             <Button
               text="Open in trips"
               variant="outline"
-              href={`/account/trips/${finished.id}`}
+              onClick={() => {
+                onClose();
+                openAccount("trips", finished.id);
+              }}
             />
             <Button text="Done" onClick={onClose} />
           </div>

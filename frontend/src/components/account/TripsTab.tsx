@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import Button from "@/components/buttons/Button";
 import {
@@ -14,6 +13,7 @@ import { loadTrips, useTripStore } from "@/stores/TripStore";
 import { TripListItem } from "@/types/trip";
 import EmptyState from "@/components/EmptyState";
 import { useGroupStore } from "@/stores/GroupStore";
+import { openAccount } from "@/lib/accountModal";
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Could not load your trips.";
@@ -40,9 +40,10 @@ const DriverSummary = ({ trip }: { trip: TripListItem }) => {
 
 const TripRow = ({ trip }: { trip: TripListItem }) => (
   <li>
-    <Link
-      href={`/account/trips/${trip.id}`}
-      className="flex items-center gap-4 p-4 rounded-xl bg-surface shadow-xs hover:shadow-md transition-shadow"
+    <button
+      type="button"
+      onClick={() => openAccount("trips", trip.id)}
+      className="w-full flex items-center gap-4 p-4 text-left rounded-xl bg-surface ring-1 ring-gray-200 hover:ring-orange-500 transition-shadow"
     >
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -71,7 +72,7 @@ const TripRow = ({ trip }: { trip: TripListItem }) => (
         </div>
       </div>
       <ChevronRight aria-hidden className="w-5 h-5 shrink-0 text-gray-500" />
-    </Link>
+    </button>
   </li>
 );
 
@@ -98,10 +99,7 @@ export default function TripsPage() {
   };
 
   return (
-    <div className="max-w-2xl flex flex-col gap-4">
-      <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
-        Trips
-      </h1>
+    <div className="max-w-2xl flex flex-col gap-4 pt-2">
       {error ? (
         <p role="alert" className="text-red-700">
           {error}
@@ -109,7 +107,7 @@ export default function TripsPage() {
       ) : !trips ? (
         <p className="text-gray-600">Loading...</p>
       ) : trips.length === 0 ? (
-        <div className="bg-surface rounded-xl shadow-xs">
+        <div>
           <EmptyState
             title="No trips yet"
             action={

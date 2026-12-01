@@ -19,6 +19,24 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // The account pages became a modal over the app (lib/accountModal.ts);
+  // their old addresses open it on the same tab
+  async redirects() {
+    const to = (query: string) => `/home?account=${query}`;
+    return [
+      { source: "/account", destination: to("profile"), permanent: false },
+      {
+        source: "/account/trips/:id",
+        destination: to("trips&trip=:id"),
+        permanent: false,
+      },
+      {
+        source: "/account/:tab(trips|appearance|donate)",
+        destination: to(":tab"),
+        permanent: false,
+      },
+    ];
+  },
   experimental: {
     reactCompiler: true,
   },

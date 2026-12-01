@@ -5,14 +5,11 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { config, middleware } from "./middleware";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn() }));
-const flags = vi.hoisted(() => ({ STRIPE_ENABLED: false }));
-vi.mock("@/lib/flags", () => flags);
 
 // What the backend answers to validate-token, the only call made
 let tokenStatus: number | "down";
 beforeEach(() => {
   tokenStatus = 200;
-  flags.STRIPE_ENABLED = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -55,15 +52,12 @@ describe("signed out", () => {
     ["/home", "/"],
     ["/group", "/"],
     ["/group/ABCD-EFGH", "/"],
-    ["/account", "/"],
-    ["/account/settings", "/"],
     ["/", null],
     ["/signup", null],
     ["/privacy", null],
     // Only the path and what is below it, not every path with that prefix
     ["/groups", null],
     ["/homepage", null],
-    ["/accounting", null],
   ])("%s goes to %s", async (path, to) => {
     expect(await target(path)).toBe(to);
   });
@@ -77,7 +71,6 @@ describe("signed in", () => {
     ["/signup", "/home"],
     ["/home", null],
     ["/group/ABCD-EFGH", null],
-    ["/account", null],
     ["/privacy", null],
   ])("%s goes to %s", async (path, to) => {
     expect(await target(path)).toBe(to);
@@ -110,28 +103,11 @@ describe("signed in", () => {
   );
 });
 
-describe("donations", () => {
-  test("without Stripe the donate page goes to the account page", async () => {
-    signedIn();
-    expect(await target("/account/donate")).toBe("/account");
-    expect(await target("/account/donate?donation=success")).toBe("/account");
-  });
-
-  test("with Stripe every page is open to everyone signed in", async () => {
-    flags.STRIPE_ENABLED = true;
-    signedIn();
-    expect(await target("/home")).toBeNull();
-    expect(await target("/group/ABCD-EFGH")).toBeNull();
-    expect(await target("/account/donate")).toBeNull();
-  });
-});
-
 describe("scope", () => {
   test.each([
     ["/", true],
     ["/home", true],
     ["/group/ABCD-EFGH", true],
-    ["/account/donate", true],
     // Files and images never cost a backend call
     ["/car.png", false],
     ["/favicon.ico", false],

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { setTheme, Theme } from "@/lib/theme";
+import { parseTheme, setTheme } from "@/lib/theme";
 
 const options = [
   {
@@ -15,11 +15,16 @@ const options = [
   { value: "dark", label: "Dark", hint: "Always dark", Icon: Moon },
 ] as const;
 
-export default function ThemePicker({ initial }: { initial: Theme }) {
-  const [theme, setChoice] = useState(initial);
+// A chosen theme is on <html>; without one the page follows the device
+export default function ThemePicker() {
+  const [theme, setChoice] = useState(() =>
+    parseTheme(document.documentElement.dataset.theme),
+  );
   return (
-    <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <legend className="sr-only">Theme</legend>
+    <fieldset className="grid max-w-2xl grid-cols-1 gap-3 pt-2 sm:grid-cols-3">
+      <legend className="mb-4 text-gray-600">
+        Choose how HopIn looks on this device.
+      </legend>
       {options.map(({ value, label, hint, Icon }) => (
         <label
           key={value}

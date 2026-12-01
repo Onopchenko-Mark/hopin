@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authApi } from "@/lib/apis/authAPI";
 import { donationApi } from "@/lib/apis/donationAPI";
 import { useUserStore } from "@/stores/UserStore";
-import Donate from "./page";
+import Donate from "./DonateTab";
 
 vi.mock("@/lib/apis/authAPI", () => ({
   authApi: { getCurrentUser: vi.fn() },
@@ -70,7 +70,11 @@ test("donates the chosen preset through Stripe Checkout", async () => {
 });
 
 test("back from a canceled checkout, says nothing was charged", async () => {
-  window.history.replaceState(null, "", "/account/donate?donation=canceled");
+  window.history.replaceState(
+    null,
+    "",
+    "/home?account=donate&donation=canceled",
+  );
   render(<Donate />);
   expect(
     await screen.findByText("Donation canceled. Nothing was charged."),
@@ -81,7 +85,11 @@ test("back from a canceled checkout, says nothing was charged", async () => {
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 test("back from a paid checkout, thanks the donor and waits for the crown", async () => {
-  window.history.replaceState(null, "", "/account/donate?donation=success");
+  window.history.replaceState(
+    null,
+    "",
+    "/home?account=donate&donation=success",
+  );
   vi.useFakeTimers();
   vi.mocked(authApi.getCurrentUser)
     .mockResolvedValueOnce({ ...ann, isSupporter: false })
@@ -99,7 +107,11 @@ test("back from a paid checkout, thanks the donor and waits for the crown", asyn
 });
 
 test("stops waiting for the crown after 30 seconds and says so", async () => {
-  window.history.replaceState(null, "", "/account/donate?donation=success");
+  window.history.replaceState(
+    null,
+    "",
+    "/home?account=donate&donation=success",
+  );
   vi.useFakeTimers();
   vi.mocked(authApi.getCurrentUser).mockResolvedValue(ann);
   render(<Donate />);

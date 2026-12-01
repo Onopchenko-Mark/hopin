@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
 import type { User } from "@/types/user";
-import Account from "./page";
+import ProfileTab from "./ProfileTab";
 
 const updateProfile = vi.fn();
 
@@ -13,7 +13,7 @@ beforeEach(() => {
     user: { id: "u1", name: "Mark", email: "mark@example.com" } as User,
     updateProfile,
   });
-  render(<Account />);
+  render(<ProfileTab />);
   fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
 });
 afterEach(cleanup);

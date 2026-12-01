@@ -13,7 +13,7 @@ import {
 import { applyShare, tripFinished } from "@/stores/TripStore";
 import { ActiveTrip, ShareUpdate } from "@/types/trip";
 import { shareNotice } from "@/lib/shares";
-import Link from "next/link";
+import { openAccount } from "@/lib/accountModal";
 import { useUserStore } from "@/stores/UserStore";
 import toast from "react-hot-toast";
 import { User } from "@/types/user";
@@ -32,18 +32,24 @@ const droveTrip = (tripId: string) => {
   return trip?.id === tripId && drives(trip);
 };
 
-// A notice that links to the trip, shown wherever the user is in the app
+// A notice that opens the trip, shown wherever the user is in the app
 const tripToast = (message: string, tripId: string) =>
   toast(
-    <span>
-      {message}{" "}
-      <Link
-        href={`/account/trips/${tripId}`}
-        className="font-semibold text-orange-700 underline"
-      >
-        View trip
-      </Link>
-    </span>,
+    (t) => (
+      <span>
+        {message}{" "}
+        <button
+          type="button"
+          onClick={() => {
+            toast.dismiss(t.id);
+            openAccount("trips", tripId);
+          }}
+          className="font-semibold text-orange-700 underline"
+        >
+          View trip
+        </button>
+      </span>
+    ),
     { duration: 10_000 },
   );
 

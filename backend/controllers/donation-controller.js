@@ -22,7 +22,7 @@ export function getDonationOptions(req, res) {
 // has validated. The webhook records it once Stripe reports it paid.
 export async function createDonationCheckout(req, res) {
   const userId = req.user.id;
-  const returnUrl = `${process.env.CLIENT_URI}/account/donate?donation=`;
+  const returnUrl = `${process.env.CLIENT_URI}/home?account=donate&donation=`;
   try {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",

@@ -1,6 +1,5 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { STRIPE_ENABLED } from "@/lib/flags";
 
 const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
 
@@ -87,12 +86,7 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
     // Match a path and everything below it, but not "/groupX" for "/group"
     const under = (p: string) => pathname === p || pathname.startsWith(p + "/");
     const isPublic = ["/", "/signup"].includes(pathname); // Also blocked for already signed in users
-    const requiresAuth = ["/home", "/group", "/account"].some(under);
-
-    // Without Stripe there is no way to donate
-    if (!STRIPE_ENABLED && under("/account/donate")) {
-      return NextResponse.redirect(new URL("/account", req.url));
-    }
+    const requiresAuth = ["/home", "/group"].some(under);
 
     // Not logged in and trying to access non-public routes
     if (!token && requiresAuth) {

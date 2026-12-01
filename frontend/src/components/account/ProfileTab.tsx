@@ -171,7 +171,7 @@ function UserAccount() {
 
   return (
     <>
-      <div className="max-w-2xl p-6 bg-surface rounded-xl shadow-xs overflow-hidden">
+      <div className="max-w-2xl pt-2">
         <div className="flex flex-col items-center md:flex-row md:items-start gap-6">
           {/* Avatar Section */}
           <div className="w-24 h-24 relative rounded-full overflow-hidden bg-gray-200 flex items-center justify-center">
@@ -269,9 +269,9 @@ function UserAccount() {
             {isEditing ? (
               /* Edit Form */
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight mb-4">
+                <h3 className="text-xl font-semibold tracking-tight mb-4">
                   Edit profile
-                </h1>
+                </h3>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -358,10 +358,10 @@ function UserAccount() {
             ) : (
               /* View Mode */
               <div className="flex flex-col items-center md:items-start">
-                <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight mb-4">
+                <h3 className="flex items-center gap-2 text-xl font-semibold tracking-tight mb-4">
                   {user.name || "User"}
                   {user.isSupporter && <SupporterCrown className="w-6 h-6" />}
-                </h1>
+                </h3>
                 <div className="space-y-2 mb-6 text-center md:text-left">
                   <p className="text-gray-600">
                     <span className="font-medium">Email:</span>{" "}
@@ -401,6 +401,4 @@ function UserAccount() {
   );
 }
 
-export default function Account() {
-  return <UserAccount />;
-}
+export default UserAccount;

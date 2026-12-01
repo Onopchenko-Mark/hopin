@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
@@ -11,12 +9,12 @@ import { formatDate } from "@/components/trips/TripParts";
 import { loadTrip, updateShare, useTripStore } from "@/stores/TripStore";
 import { useUserStore } from "@/stores/UserStore";
 import { shareActions } from "@/lib/shares";
+import { openAccount } from "@/lib/accountModal";
 import { Participant, ShareStatus } from "@/types/trip";
 
 const small = "px-3 py-1 text-sm";
 
-export default function TripPage() {
-  const { id } = useParams<{ id: string }>();
+export default function TripDetail({ id }: { id: string }) {
   const trip = useTripStore((s) => (s.trip?.id === id ? s.trip : undefined));
   const userId = useUserStore((s) => s.user?.id);
   const [error, setError] = useState<string | null>(null);
@@ -63,14 +61,15 @@ export default function TripPage() {
       : undefined;
 
   return (
-    <div className="max-w-3xl flex flex-col gap-4">
-      <Link
-        href="/account/trips"
+    <div className="max-w-3xl flex flex-col gap-4 pt-2">
+      <button
+        type="button"
+        onClick={() => openAccount("trips")}
         className="flex items-center gap-1 self-start text-orange-700 hover:underline"
       >
         <ChevronLeft aria-hidden className="w-4 h-4" />
         All trips
-      </Link>
+      </button>
       {error ? (
         <p role="alert" className="text-red-700">
           {error}
@@ -78,11 +77,11 @@ export default function TripPage() {
       ) : !trip ? (
         <p className="text-gray-600">Loading...</p>
       ) : (
-        <div className="flex flex-col gap-6 p-4 md:p-6 bg-surface rounded-lg shadow-md">
+        <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
-            <h1 className="text-3xl font-bold tracking-normal text-gray-900">
+            <h3 className="text-xl font-semibold tracking-tight text-gray-900">
               Trip of {formatDate(trip.finishedAt ?? trip.startedAt)}
-            </h1>
+            </h3>
             <p className="text-gray-700">
               {isDriver ? "You drove" : `Driven by ${driver?.name}`}
             </p>

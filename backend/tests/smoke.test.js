@@ -75,6 +75,7 @@ describe("http", () => {
       id: user.id,
       email: user.email,
       name: "Alice",
+      color: user.color,
       avatar: null,
       isSupporter: false,
       demoExpiresAt: null,

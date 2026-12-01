@@ -175,8 +175,10 @@ describe("checkout", () => {
             price_data: { currency: "cad", unit_amount: amount },
           },
         ],
-        success_url: "http://localhost:3000/account/donate?donation=success",
-        cancel_url: "http://localhost:3000/account/donate?donation=canceled",
+        success_url:
+          "http://localhost:3000/home?account=donate&donation=success",
+        cancel_url:
+          "http://localhost:3000/home?account=donate&donation=canceled",
       });
       // No Stripe customer, product or price is used or made
       expect(params).not.toHaveProperty("customer");
