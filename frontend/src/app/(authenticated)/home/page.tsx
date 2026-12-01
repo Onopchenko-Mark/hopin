@@ -27,7 +27,7 @@ export default function HomePage() {
       <Map />
       {/* A card over the bottom of the map, the same on every screen size */}
       <div className="absolute inset-x-4 bottom-6 z-10 flex justify-center pointer-events-none">
-        <div className="pointer-events-auto w-full max-w-md bg-white rounded-xl shadow-md p-5">
+        <div className="pointer-events-auto w-full max-w-md bg-surface rounded-xl shadow-md p-5">
           {group ? (
             <InGroupCard groupId={group.id} />
           ) : (

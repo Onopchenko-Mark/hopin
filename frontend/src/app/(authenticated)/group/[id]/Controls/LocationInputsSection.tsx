@@ -81,7 +81,7 @@ const LocationInputsSection = () => {
   };
 
   return (
-    <div className="flex flex-col gap-2 h-fit px-4 py-3 bg-white rounded-xl shadow-md w-full">
+    <div className="flex flex-col gap-2 h-fit px-4 py-3 bg-surface rounded-xl shadow-md w-full">
       <div className="flex gap-4 items-center">
         <IconWrapper Icon={EndIcon} />
         <LocationInput

@@ -41,6 +41,30 @@ export const useMapStore = create<MapDomainState>((set) => ({
   setIsLoaded: (isLoaded) => set({ isLoaded }),
 }));
 
+const MAP_STYLES = {
+  light: "mapbox://styles/mapbox/streets-v12",
+  dark: "mapbox://styles/mapbox/dark-v11",
+};
+let currentStyle = "";
+
+// The base map to create the map with
+export const initialMapStyle = (dark: boolean) =>
+  (currentStyle = dark ? MAP_STYLES.dark : MAP_STYLES.light);
+
+// Swaps the base map for the theme. A new style drops the drawn routes:
+// the group route is redrawn once it loads (see Map.tsx), and a previewed
+// one is cleared with its markers.
+export const setMapStyle = (dark: boolean) => {
+  const { map, setIsLoaded } = useMapStore.getState();
+  const style = dark ? MAP_STYLES.dark : MAP_STYLES.light;
+  if (!map || style === currentStyle) return;
+  currentStyle = style;
+  clearRoute("user");
+  setIsLoaded(false);
+  map.once("style.load", () => setIsLoaded(true));
+  map.setStyle(style);
+};
+
 export const clearRoute = (type: RouteTypes) => {
   const map = useMapStore.getState().map;
   const routeId = RouteStyles[type].id;

@@ -78,7 +78,7 @@ export default function TripPage() {
       ) : !trip ? (
         <p className="text-gray-600">Loading...</p>
       ) : (
-        <div className="flex flex-col gap-6 p-4 md:p-6 bg-white rounded-lg shadow-md">
+        <div className="flex flex-col gap-6 p-4 md:p-6 bg-surface rounded-lg shadow-md">
           <div className="flex flex-col gap-1">
             <h1 className="text-3xl font-bold tracking-normal text-gray-900">
               Trip of {formatDate(trip.finishedAt ?? trip.startedAt)}

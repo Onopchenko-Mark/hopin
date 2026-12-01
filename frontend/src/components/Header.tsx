@@ -46,7 +46,7 @@ export default function Header() {
 
   // One slim bar on every signed-in page; maps fill the space below it
   return (
-    <header className="relative z-30 w-full h-14 shrink-0 flex items-center justify-between gap-4 px-4 bg-white border-b border-gray-200 md:px-8">
+    <header className="relative z-30 w-full h-14 shrink-0 flex items-center justify-between gap-4 px-4 bg-surface border-b border-gray-200 md:px-8">
       <HopinLogo />
       <div className="relative" ref={menuRef}>
         <button
@@ -80,7 +80,7 @@ export default function Header() {
         {isMenuOpen && (
           <div
             id="account-menu"
-            className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl bg-white py-1 shadow-md ring-1 ring-black/5"
+            className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl bg-surface py-1 shadow-md ring-1 ring-black/5"
           >
             <Link
               href="/account"

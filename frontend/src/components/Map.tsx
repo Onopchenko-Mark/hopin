@@ -7,10 +7,12 @@ import { useUserMarkers } from "@/lib/hooks/useUserMarkers";
 import {
   clearRoute,
   drawRoute,
+  setMapStyle,
   fitRoute,
   useMapStore,
 } from "@/stores/MapStore";
 import { useGroupStore } from "@/stores/GroupStore";
+import { useIsDark } from "@/lib/hooks/useIsDark";
 
 type MapProps = {
   className?: string;
@@ -24,6 +26,7 @@ export default function Map({ className, fitGroupRoute }: MapProps) {
   const { map, isLoaded, setIsLoaded } = useMapStore();
   const group = useGroupStore((state) => state.group);
   const fitted = useRef(false);
+  const dark = useIsDark();
   useUserMarkers();
 
   useEffect(() => {
@@ -44,6 +47,11 @@ export default function Map({ className, fitGroupRoute }: MapProps) {
       };
     }
   }, [map, setIsLoaded]);
+
+  // Follow the theme
+  useEffect(() => {
+    if (map) setMapStyle(dark);
+  }, [map, dark]);
 
   // Draw or clear group route
   useEffect(() => {

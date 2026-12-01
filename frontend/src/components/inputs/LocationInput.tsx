@@ -144,7 +144,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
             ref={resultsRef}
             id={listId}
             role="listbox"
-            className="absolute z-20 bg-white border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
+            className="absolute z-20 bg-surface border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
           >
             {results.map((place, index) => (
               <li

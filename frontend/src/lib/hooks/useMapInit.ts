@@ -1,6 +1,7 @@
 import mapboxgl from "mapbox-gl";
 import { useCallback } from "react";
-import { useMapStore } from "@/stores/MapStore";
+import { initialMapStyle, useMapStore } from "@/stores/MapStore";
+import { isDark } from "@/lib/hooks/useIsDark";
 
 // Custom hook to manage Mapbox map initialization
 export const useMapInit = () => {
@@ -21,7 +22,7 @@ export const useMapInit = () => {
       const mapInstance = new mapboxgl.Map({
         accessToken: process.env.NEXT_PUBLIC_MAPBOX_TOKEN!,
         container: el,
-        style: "mapbox://styles/mapbox/streets-v12",
+        style: initialMapStyle(isDark()),
         center: [-79.3832, 43.6532], // Toronto
         zoom: 12,
       });
