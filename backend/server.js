@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { connectRedis } from "./lib/redis.js";
 import { setupSocketServer } from "./lib/socket.js";
 import { logger } from "./lib/logger.js";
+import { startDemoSweeper } from "./lib/demo.js";
 
 const PORT = process.env.PORT || 8080;
 
@@ -18,6 +19,7 @@ logger.info("Redis connected");
 
 const server = http.createServer(createApp());
 const io = setupSocketServer(server);
+startDemoSweeper();
 
 server.listen(PORT, "0.0.0.0", () => {
   logger.info(`HTTP server on http://localhost:${PORT}`);

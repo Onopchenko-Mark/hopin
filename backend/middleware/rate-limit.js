@@ -17,7 +17,7 @@ const accountOf = (req) =>
 // counted them ends. Controllers record failures with checkRateLimit or
 // consumeFailedAttempts and call resetFailAttempts on success, which clears
 // only the per-account window: signing in to one account must not wipe the
-// failures an IP has piled up against others.
+// failures an IP has piled up against others. message is what a 429 says.
 export function createRateLimiter(
   actionKeyPrefix,
   {
@@ -25,6 +25,7 @@ export function createRateLimiter(
     durationIP = 60,
     maxAttemptsUserIP = 5,
     durationUserIP = 5 * 60,
+    message = "Too many failed attempts. Try again later.",
   } = {},
 ) {
   const byIP = new RateLimiterRedis({
@@ -54,9 +55,11 @@ export function createRateLimiter(
       ]
         .filter(([state, max]) => state && state.consumedPoints >= max)
         .map(([state]) => state.msBeforeNext);
-      if (waits.length > 0) return tooManyRequests(res, Math.max(...waits));
+      if (waits.length > 0) {
+        return tooManyRequests(res, Math.max(...waits), message);
+      }
 
-      req.rateLimit = { byIP, byUserIP, ipKey, userIPKey };
+      req.rateLimit = { byIP, byUserIP, ipKey, userIPKey, message };
       next();
     } catch (error) {
       next(error);
@@ -64,9 +67,9 @@ export function createRateLimiter(
   };
 }
 
-function tooManyRequests(res, msBeforeNext) {
+function tooManyRequests(res, msBeforeNext, error) {
   res.set("Retry-After", String(Math.max(1, Math.ceil(msBeforeNext / 1000))));
-  res.status(429).json({ error: "Too many failed attempts. Try again later." });
+  res.status(429).json({ error });
 }
 
 // Records a failure. Resolves to the milliseconds to wait if this failure
@@ -90,7 +93,7 @@ export async function consumeFailedAttempts(req) {
 export async function checkRateLimit(req, res) {
   const msBeforeNext = await consumeFailedAttempts(req);
   if (msBeforeNext > 0) {
-    tooManyRequests(res, msBeforeNext);
+    tooManyRequests(res, msBeforeNext, req.rateLimit.message);
     return true;
   }
   return false;

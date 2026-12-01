@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { io, userRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
+import { HttpError } from "../utils/httpError.js";
 
 // Names come from the live account, so a deleted one shows as this
 export const DELETED_USER = "Deleted user";
@@ -71,3 +73,49 @@ export const announceCancelledTrip = ({ groupId, tripId, userIds }, message) =>
     tripId,
     message,
   });
+
+// Freezes the route's stops and the trip's participants: the driver and every
+// member with a stop. A checkpoint id is "<userId>:pickup" or
+// "<userId>:dropoff"; any other stop is nobody's. A pickup is labelled with
+// its participant's live name, so only other stops keep theirs.
+export function snapshotRoute(route, driverId, memberIds) {
+  const participantIds = new Map([[driverId, randomUUID()]]);
+  const stops = route.checkpoints.map(({ id, name }) => {
+    const [, userId, kind] = id.match(/^(.+):(pickup|dropoff)$/) ?? [];
+    if (!memberIds.includes(userId)) {
+      return { participantId: null, kind: null, name };
+    }
+    if (!participantIds.has(userId)) participantIds.set(userId, randomUUID());
+    const participantId = participantIds.get(userId);
+    return { participantId, kind, name: kind === "pickup" ? null : name };
+  });
+  if (participantIds.size < 2) {
+    throw new HttpError(409, "No other member has a stop on the route");
+  }
+  const indexOf = (participantId, kind) =>
+    stops.findIndex(
+      (s) => s.participantId === participantId && s.kind === kind,
+    );
+  for (const id of participantIds.values()) {
+    const dropoff = indexOf(id, "dropoff");
+    if (dropoff !== -1 && indexOf(id, "pickup") > dropoff) {
+      throw new HttpError(
+        409,
+        "Every member must be picked up before their drop-off. Reorder the route first.",
+      );
+    }
+  }
+  const legMeters = route.legs.map(Math.round);
+  return {
+    stops,
+    legMeters,
+    totalMeters: legMeters.reduce((a, b) => a + b, 0),
+    participants: {
+      create: [...participantIds].map(([userId, id]) => ({
+        id,
+        userId,
+        isDriver: userId === driverId,
+      })),
+    },
+  };
+}

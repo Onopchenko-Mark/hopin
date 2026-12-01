@@ -4,21 +4,22 @@ import {
   checkRateLimit,
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
-import { disconnectUser } from "../lib/socket.js";
-import {
-  announceRemoval,
-  broadcastUserUpdate,
-  findGroup,
-  removeMember,
-} from "../lib/groups.js";
+import { broadcastUserUpdate, findGroup } from "../lib/groups.js";
 import { removeAvatar, saveAvatar } from "../lib/avatars.js";
-import { revokeUserTokens } from "../utils/jwt.js";
+import { deleteAccount } from "../lib/accounts.js";
+import { endDemo } from "../lib/demo.js";
 import { logger } from "../lib/logger.js";
 
 // Update the user's name and avatar. The route has already checked that the
 // user is updating their own profile and validated the name.
 export async function updateProfile(req, res) {
   try {
+    // Anyone can start a demo without signing up, so it may not upload files
+    if (req.file && req.user.demo) {
+      return res
+        .status(403)
+        .json({ error: "A demo account cannot have a profile picture" });
+    }
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
       select: { avatar: true },
@@ -67,6 +68,13 @@ export async function updateProfile(req, res) {
 // bring back the position leaving forgot.
 export async function updatePostion(req, res) {
   try {
+    // A demo visitor stays where the demo put them, so their real position
+    // is never stored
+    if (req.user.demo) {
+      return res
+        .status(403)
+        .json({ error: "A demo account keeps its demo position" });
+    }
     const { latitude, longitude } = req.body;
     const { count } = await prisma.user.updateMany({
       where: { id: req.user.id, groupId: { not: null } },
@@ -154,42 +162,17 @@ export async function updateDestination(req, res) {
   }
 }
 
-// Delete a user
+// Delete a user. A demo visitor's whole demo goes with them.
 export async function deleteUser(req, res) {
   try {
     const userId = req.user.id;
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { avatar: true },
-    });
-
-    if (!user) {
+    const deleted = req.user.demo
+      ? await endDemo(userId)
+      : await deleteAccount(userId);
+    if (!deleted) {
       if (await checkRateLimit(req, res)) return;
       return res.status(404).json({ error: "User not found" });
     }
-
-    // Leave the group first (the longest-standing member inherits it, or it
-    // is deleted if nobody is left), then delete the user. Their donations
-    // stay on record without them. The destination Place has no cascade.
-    const removal = await prisma.$transaction(async (tx) => {
-      const { groupId, destinationId } = await tx.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { groupId: true, destinationId: true },
-      });
-      const removal =
-        groupId && (await removeMember(tx, groupId, userId, "auto"));
-      await tx.user.delete({ where: { id: userId } });
-      if (destinationId) {
-        await tx.place.deleteMany({ where: { id: destinationId } });
-      }
-      return removal;
-    });
-    if (removal) await announceRemoval(removal);
-    // Signed in elsewhere too: those tokens now get a 401, which signs out
-    await revokeUserTokens(userId);
-    disconnectUser(userId);
-    await removeAvatar(user.avatar);
-
     await resetFailAttempts(req);
     return res.status(204).end();
   } catch (error) {

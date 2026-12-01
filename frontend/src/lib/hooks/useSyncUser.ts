@@ -16,7 +16,14 @@ export const useSyncUser = () => {
   const setLoading = useUserStore((s) => s.setLoading);
   const refreshUser = useUserStore((s) => s.refreshUser);
   const updateLocation = useUserStore((s) => s.updateLocation);
-  const location = useLocation();
+  // A demo visitor stays where the demo put them: the browser is never asked
+  // for their position, and the page takes the group's copy of it
+  const isDemo = useUserStore((s) => !!s.user?.demoExpiresAt);
+  const deviceLocation = useLocation(!!userId && !isDemo);
+  const demoLocation = useGroupStore(
+    (s) => s.group?.members.find((m) => m.id === userId)?.location,
+  );
+  const location = isDemo ? demoLocation : deviceLocation;
   const inGroup = useGroupStore((s) => !!s.group);
 
   useEffect(() => {
@@ -44,12 +51,12 @@ export const useSyncUser = () => {
   useEffect(() => {
     if (!userId || !location) return;
 
-    updateLocation(location, inGroup).catch((error) => {
+    updateLocation(location, inGroup && !isDemo).catch((error) => {
       // 401: signing out
       if (!(error instanceof ApiError && error.status === 401)) {
         // One toast at a time however often this fails
         toast.error("Failed to update your location.", { id: "location-sync" });
       }
     });
-  }, [userId, location, inGroup, updateLocation]);
+  }, [userId, location, inGroup, isDemo, updateLocation]);
 };

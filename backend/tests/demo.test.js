@@ -1,0 +1,422 @@
+import request from "supertest";
+import jwt from "jsonwebtoken";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { prisma } from "../lib/prisma.js";
+import redisClient from "../lib/redis.js";
+import { SocketEvents as E } from "../lib/socket-events.js";
+import { splitFare } from "../lib/fare.js";
+import {
+  DEMO_LIFETIME_MS,
+  MAX_LIVE_DEMOS,
+  endDemo,
+  sweepDemos,
+} from "../lib/demo.js";
+import { connectSocket, createUser, startServer } from "./helpers.js";
+
+let srv;
+const sockets = [];
+beforeAll(async () => {
+  srv = await startServer();
+});
+afterEach(() => sockets.splice(0).forEach((s) => s.close()));
+afterAll(() => srv.close());
+
+const as = (token) =>
+  new Proxy(
+    {},
+    {
+      get: (_, method) => (url) =>
+        request(srv.server)
+          [method](url)
+          .set("Authorization", `Bearer ${token}`),
+    },
+  );
+
+// The tests set TRUST_PROXY=1, so X-Forwarded-For is the client address
+let ipCount = 0;
+const startDemo = (ip = `198.51.100.${(ipCount += 1)}`) =>
+  request(srv.server).post("/api/auth/demo").set("X-Forwarded-For", ip);
+
+// A started demo: the visitor's id and token, and its group
+const demo = async () => {
+  const res = await startDemo();
+  expect(res.status).toBe(201);
+  const { body: group } = await as(res.body.accessToken).get(
+    "/api/users/me/group",
+  );
+  return { id: res.body.id, token: res.body.accessToken, group };
+};
+
+const connect = async (token) => {
+  const socket = await connectSocket(srv, token);
+  sockets.push(socket);
+  return socket;
+};
+
+const expireAllDemos = () =>
+  prisma.user.updateMany({
+    where: { demoExpiresAt: { not: null } },
+    data: { demoExpiresAt: new Date(Date.now() - 1000) },
+  });
+
+const TABLES = ["user", "place", "group", "trip", "tripParticipant"];
+const countRows = async () =>
+  Object.fromEntries(
+    await Promise.all(TABLES.map(async (t) => [t, await prisma[t].count()])),
+  );
+
+describe("starting a demo", () => {
+  test("creates the visitor's ready-made group, route and finished trip", async () => {
+    const before = Date.now();
+    const res = await startDemo();
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      accessToken: expect.any(String),
+      demoExpiresAt: expect.any(String),
+    });
+    const expiresAt = new Date(res.body.demoExpiresAt).getTime();
+    expect(expiresAt - before).toBeGreaterThanOrEqual(DEMO_LIFETIME_MS);
+    expect(expiresAt - Date.now()).toBeLessThanOrEqual(DEMO_LIFETIME_MS);
+    // The token lasts as long as the demo, to the second
+    const claims = jwt.decode(res.body.accessToken);
+    expect(claims).toMatchObject({ id: res.body.id, demo: true });
+    expect(Math.abs(claims.exp - expiresAt / 1000)).toBeLessThanOrEqual(1);
+
+    const visitor = as(res.body.accessToken);
+    const me = await visitor.get("/api/auth/me");
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({
+      id: res.body.id,
+      name: "Visitor",
+      demoExpiresAt: res.body.demoExpiresAt,
+    });
+
+    const { body: group } = await visitor.get("/api/users/me/group");
+    expect(group.owner.id).toBe(res.body.id);
+    expect(group.driver.id).toBe(res.body.id);
+    expect(group.members.map((m) => m.name)).toEqual([
+      "Visitor",
+      "Maya Chen",
+      "Sam Okafor",
+      "Priya Patel",
+    ]);
+    for (const m of group.members) {
+      expect(m.location).toEqual({
+        latitude: expect.any(Number),
+        longitude: expect.any(Number),
+      });
+      expect(m.destination).toMatchObject({ name: expect.any(String) });
+    }
+    const riders = group.members.slice(1);
+
+    // The route the driver's client would make: from the driver past every
+    // pickup and drop-off, the driver's own last
+    const { route } = group;
+    expect(route.checkpoints.map((c) => c.id)).toEqual([
+      ...riders.map((r) => `${r.id}:pickup`),
+      ...group.members.slice(1).map((r) => `${r.id}:dropoff`),
+      `${res.body.id}:dropoff`,
+    ]);
+    expect(route.legs).toHaveLength(route.checkpoints.length);
+    expect(route.geometry).toMatch(/^[?-~]+$/);
+    expect(route.distance).toBeCloseTo(
+      route.legs.reduce((a, b) => a + b),
+      0,
+    );
+
+    // The riders are demo accounts of this visitor, without a password or a
+    // deliverable email
+    const accounts = await prisma.user.findMany({
+      where: { id: { in: riders.map((r) => r.id) } },
+      select: {
+        email: true,
+        password: true,
+        demoExpiresAt: true,
+        demoVisitorId: true,
+      },
+    });
+    for (const a of accounts) {
+      expect(a).toEqual({
+        email: expect.stringMatching(/^demo-[\w-]+@demo\.invalid$/),
+        password: null,
+        demoExpiresAt: new Date(res.body.demoExpiresAt),
+        demoVisitorId: res.body.id,
+      });
+    }
+
+    // Yesterday's trip is finished and split; Maya has marked hers paid
+    const trips = await visitor.get("/api/trips");
+    expect(trips.body.trips).toHaveLength(1);
+    const [trip] = trips.body.trips;
+    expect(trip.isDriver).toBe(true);
+    expect(trip.shares.map((s) => [s.name, s.status])).toEqual([
+      ["Maya Chen", "marked_paid"],
+      ["Sam Okafor", "unpaid"],
+      ["Priya Patel", "unpaid"],
+    ]);
+    const detail = await visitor.get(`/api/trips/${trip.id}`);
+    const { legs, totalCents } = splitFare({
+      stops: (await prisma.trip.findUnique({ where: { id: trip.id } })).stops,
+      legMeters: route.legs.map(Math.round),
+      driverId: detail.body.participants.find((p) => p.isDriver).id,
+      riderIds: detail.body.participants
+        .filter((p) => !p.isDriver)
+        .map((p) => p.id),
+      gasPrice: detail.body.gasPrice,
+      fuelEfficiency: detail.body.fuelEfficiency,
+      extras: detail.body.extras,
+    });
+    expect(trip.totalCents).toBe(totalCents);
+    expect(detail.body.legs.map((l) => l.costCents)).toEqual(
+      legs.map((l) => l.costCents),
+    );
+
+    // The visitor settles Maya's share and drives the route again
+    const maya = trip.shares[0];
+    expect(
+      (
+        await visitor
+          .patch(`/api/trips/${trip.id}/shares/${maya.participantId}`)
+          .send({ status: "confirmed" })
+      ).status,
+    ).toBe(200);
+    expect((await visitor.post(`/api/groups/${group.id}/trip`)).status).toBe(
+      201,
+    );
+    const finished = await visitor
+      .post(`/api/groups/${group.id}/trip/finish`)
+      .send({ gasPrice: 1.5, fuelEfficiency: 8 });
+    expect(finished.status).toBe(200);
+    expect(finished.body.participants.filter((p) => p.share)).toHaveLength(3);
+  });
+
+  test("is limited to 5 per IP an hour", async () => {
+    for (let i = 0; i < 5; i++) {
+      expect((await startDemo("203.0.113.9")).status).toBe(201);
+    }
+    const blocked = await startDemo("203.0.113.9");
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toBe(
+      "You have started enough demos for now. Try again in an hour.",
+    );
+    expect(Number(blocked.headers["retry-after"])).toBeLessThanOrEqual(3600);
+    expect((await startDemo("203.0.113.10")).status).toBe(201);
+    // Only Redis knows the address, for the hour
+    const keys = await redisClient.keys("*203.0.113.9*");
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(await redisClient.ttl(key)).toBeLessThanOrEqual(3600);
+    }
+  });
+
+  test(`answers 503 while ${MAX_LIVE_DEMOS} demos are running`, async () => {
+    const live = (i, expiresIn) => ({
+      email: `demo-${i}@demo.invalid`,
+      name: "Visitor",
+      color: "hsl(0, 80%, 50%)",
+      demoExpiresAt: new Date(Date.now() + expiresIn),
+    });
+    await prisma.user.createMany({
+      data: Array.from({ length: MAX_LIVE_DEMOS }, (_, i) => live(i, 60_000)),
+    });
+    const full = await startDemo();
+    expect(full.status).toBe(503);
+    expect(full.body.error).toMatch(/try again later/);
+    expect(await prisma.group.count()).toBe(0);
+
+    // Ended demos waiting for the sweep do not count
+    await prisma.user.updateMany({
+      where: { email: "demo-0@demo.invalid" },
+      data: { demoExpiresAt: new Date(Date.now() - 1000) },
+    });
+    expect((await startDemo()).status).toBe(201);
+  });
+});
+
+describe("an ended demo", () => {
+  test("is refused over REST and the socket before the sweep runs", async () => {
+    const { id, token } = await demo();
+    await connect(token);
+    await prisma.user.update({
+      where: { id },
+      data: { demoExpiresAt: new Date(Date.now() - 1000) },
+    });
+    expect((await as(token).get("/api/auth/me")).status).toBe(401);
+    expect((await as(token).post("/api/auth/validate-token")).status).toBe(401);
+    await expect(connectSocket(srv, token)).rejects.toThrow(
+      "Authentication error",
+    );
+  });
+
+  test("is deleted by the sweep with every row and Redis key", async () => {
+    // A real account with a group, destination and trip, which must stay
+    const real = await createUser();
+    const other = await createUser();
+    const { body: realGroup } = await as(real.token).post("/api/groups");
+    await as(other.token).post(`/api/groups/${realGroup.id}/join`);
+    await as(other.token)
+      .patch(`/api/users/${other.user.id}/destination`)
+      .send({
+        name: "Home",
+        address: "1 Main St",
+        location: { latitude: 43.7, longitude: -79.4 },
+      });
+    const before = await countRows();
+
+    const { id, token, group } = await demo();
+    const memberIds = group.members.map((m) => m.id);
+    const socket = await connect(token);
+    const closed = new Promise((resolve) => socket.on("disconnect", resolve));
+    expect((await countRows()).user).toBe(before.user + 4);
+
+    await expireAllDemos();
+    expect(await sweepDemos()).toBe(4);
+    await closed;
+
+    expect(await countRows()).toEqual(before);
+    expect(memberIds).toContain(id);
+    const keys = await redisClient.keys("*");
+    const { jti } = jwt.decode(token);
+    for (const key of keys) {
+      expect(key).not.toContain(jti);
+      for (const memberId of memberIds) expect(key).not.toContain(memberId);
+    }
+    expect(await sweepDemos()).toBe(0);
+  });
+
+  // Real accounts join the demo group and are dropped off on a trip the
+  // visitor drives. Resolves to that trip's id.
+  const rideAlong = async (d, ...reals) => {
+    for (const r of reals) {
+      expect(
+        (await as(r.token).post(`/api/groups/${d.group.id}/join`)).status,
+      ).toBe(200);
+    }
+    const { route } = d.group;
+    const extra = reals.map((r) => ({
+      ...route.checkpoints.at(-1),
+      id: `${r.user.id}:dropoff`,
+    }));
+    const put = await as(d.token)
+      .put(`/api/groups/${d.group.id}/route`)
+      .send({
+        ...route,
+        checkpoints: [...route.checkpoints, ...extra],
+        legs: [...route.legs, ...extra.map(() => 1000)],
+      });
+    expect(put.status).toBe(200);
+    const trip = await as(d.token).post(`/api/groups/${d.group.id}/trip`);
+    expect(trip.status).toBe(201);
+    const finished = await as(d.token)
+      .post(`/api/groups/${d.group.id}/trip/finish`)
+      .send({ gasPrice: 1.5, fuelEfficiency: 8 });
+    expect(finished.status).toBe(200);
+    return trip.body.id;
+  };
+
+  test("takes a real user who joined the demo group out of it, and leaves them be", async () => {
+    const d = await demo();
+    const real = await createUser();
+    const tripId = await rideAlong(d, real);
+    const socket = await connect(real.token);
+    const deleted = new Promise((resolve) =>
+      socket.on(E.GROUP_DELETED, resolve),
+    );
+
+    await expireAllDemos();
+    expect(await sweepDemos()).toBe(4);
+    await deleted;
+
+    const user = await prisma.user.findUnique({ where: { id: real.user.id } });
+    expect(user).toMatchObject({ groupId: null, joinedGroupAt: null });
+    expect(await prisma.group.count()).toBe(0);
+    expect(await prisma.user.count()).toBe(1);
+    expect((await as(real.token).get("/api/auth/me")).status).toBe(200);
+    // The trip they were on stays, the demo's own past trip does not
+    const { body } = await as(real.token).get("/api/trips");
+    expect(body.trips.map((t) => t.id)).toEqual([tripId]);
+    expect(await prisma.trip.count()).toBe(1);
+  });
+
+  test("deletes a trip whose only other rider has deleted their account", async () => {
+    const d = await demo();
+    const real = await createUser();
+    await rideAlong(d, real);
+    expect(
+      (await as(real.token).delete(`/api/users/${real.user.id}`)).status,
+    ).toBe(204);
+    await expireAllDemos();
+    await sweepDemos();
+    expect(await countRows()).toEqual({
+      user: 0,
+      place: 0,
+      group: 0,
+      trip: 0,
+      tripParticipant: 0,
+    });
+  });
+
+  test("two sweeps at once, or a sweep and a sign-out, delete everything once", async () => {
+    const a = await demo();
+    await demo();
+    await expireAllDemos();
+    const results = await Promise.all([sweepDemos(), sweepDemos()]);
+    expect(results.sort()).toEqual([8, null]);
+    expect(await prisma.user.count()).toBe(0);
+
+    const b = await demo();
+    await expireAllDemos();
+    await Promise.all([endDemo(b.id), sweepDemos(), endDemo(a.id)]);
+    expect(await countRows()).toEqual({
+      user: 0,
+      place: 0,
+      group: 0,
+      trip: 0,
+      tripParticipant: 0,
+    });
+  });
+});
+
+describe("a demo visitor", () => {
+  test.each([
+    ["signing out", (d) => as(d.token).post("/api/auth/signout")],
+    ["deleting the account", (d) => as(d.token).delete(`/api/users/${d.id}`)],
+  ])("ends the whole demo by %s", async (_, end) => {
+    const real = await createUser();
+    const d = await demo();
+    expect((await end(d)).status).toBeLessThan(300);
+    expect(await countRows()).toEqual({
+      user: 1,
+      place: 0,
+      group: 0,
+      trip: 0,
+      tripParticipant: 0,
+    });
+    expect(await prisma.user.findFirst()).toMatchObject({ id: real.user.id });
+    expect((await as(d.token).get("/api/auth/me")).status).toBe(401);
+  });
+
+  test("cannot upload a picture or send a position, but can rename", async () => {
+    const { id, token } = await demo();
+    const upload = await as(token)
+      .patch(`/api/users/${id}`)
+      .attach("avatar", Buffer.from("not checked"), {
+        filename: "a.png",
+        contentType: "image/png",
+      });
+    expect(upload.status).toBe(403);
+    const position = await as(token)
+      .patch(`/api/users/${id}/position?field=location`)
+      .send({ latitude: 1, longitude: 2 });
+    expect(position.status).toBe(403);
+    const { location } = await prisma.user.findUnique({ where: { id } });
+    expect(location).not.toEqual({ latitude: 1, longitude: 2 });
+
+    const rename = await as(token)
+      .patch(`/api/users/${id}`)
+      .field("name", "Recruiter");
+    expect(rename.status).toBe(200);
+    expect(rename.body.name).toBe("Recruiter");
+  });
+});

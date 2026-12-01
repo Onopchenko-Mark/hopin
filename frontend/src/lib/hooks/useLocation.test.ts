@@ -26,3 +26,12 @@ test("only a position the browser reports now counts, none is kept", () => {
   expect(localStorage.getItem("location")).toBeNull();
   vi.unstubAllGlobals();
 });
+
+test("until enabled the browser is not asked, so it shows no prompt", () => {
+  const watchPosition = vi.fn();
+  vi.stubGlobal("navigator", { geolocation: { watchPosition } });
+  const { result } = renderHook(() => useLocation(false));
+  expect(result.current).toBeNull();
+  expect(watchPosition).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});

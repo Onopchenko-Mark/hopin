@@ -61,13 +61,15 @@ export async function lockGroup(tx, groupId) {
 // rider who leaves stays on it. The last member leaving deletes the
 // group. An owner leaving other members behind must choose
 // { action: "delete" } (everybody is removed) or
-// { action: "transfer", newOwnerId }; choice "auto" hands the group to the
-// longest-standing member, and returns null if the user has already left
-// (account deletion racing a leave). Returns what announceRemoval needs once
-// the transaction has committed.
+// { action: "transfer", newOwnerId }. When an account is deleted, choice
+// "auto" hands the group to the longest-standing member and "dissolve"
+// deletes it; both return null if the user has already left (account
+// deletion racing a leave). Returns what announceRemoval needs once the
+// transaction has committed.
 export async function removeMember(tx, groupId, userId, choice) {
+  const auto = choice === "auto" || choice === "dissolve";
   const group = await lockGroup(tx, groupId);
-  if (!group && choice !== "auto") throw new HttpError(404, "Group not found");
+  if (!group && !auto) throw new HttpError(404, "Group not found");
   const members = await tx.user.findMany({
     where: { groupId },
     select: { id: true, name: true, destinationId: true },
@@ -75,7 +77,7 @@ export async function removeMember(tx, groupId, userId, choice) {
   });
   const leaver = members.find((m) => m.id === userId);
   if (!leaver) {
-    if (choice === "auto") return null;
+    if (auto) return null;
     throw new HttpError(403, "You are not a member of this group");
   }
   const others = members.filter((m) => m !== leaver);
@@ -89,7 +91,7 @@ export async function removeMember(tx, groupId, userId, choice) {
       if (!newOwnerId) {
         throw new HttpError(400, "newOwnerId must be another member");
       }
-    } else if (choice?.action !== "delete") {
+    } else if (choice !== "dissolve" && choice?.action !== "delete") {
       throw new HttpError(
         400,
         'The owner must choose action "delete" or "transfer" (with newOwnerId)',

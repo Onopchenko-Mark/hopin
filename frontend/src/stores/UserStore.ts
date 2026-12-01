@@ -17,7 +17,7 @@ interface UserState {
   refreshUser: () => Promise<void>;
   updateProfile: (formData: FormData) => Promise<User>;
   updateLocation: (location: Coordinates, share: boolean) => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (callbackUrl?: string) => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
 
@@ -81,8 +81,9 @@ export const useUserStore = create<UserState>((set, get) => ({
   // with a "You must be logged in" error. The socket is closed first: the
   // server closing it for this sign-out would otherwise look like an ended
   // session and start a second sign-out to "/?expired=1". The backend also
-  // forgets the last position; a failed request does not stop the sign-out.
-  signOut: async () => {
+  // forgets the last position (and deletes a demo); a failed request does not
+  // stop the sign-out.
+  signOut: async (callbackUrl = "/") => {
     forgetStoredLocation();
     useSocketStore.getState().disconnectSocket();
     try {
@@ -90,7 +91,7 @@ export const useUserStore = create<UserState>((set, get) => ({
     } catch (error) {
       console.error("Backend sign out failed:", error);
     } finally {
-      await nextAuthSignOut({ callbackUrl: "/" });
+      await nextAuthSignOut({ callbackUrl });
     }
   },
 

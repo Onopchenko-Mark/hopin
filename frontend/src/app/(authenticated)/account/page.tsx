@@ -152,6 +152,9 @@ function UserAccount() {
   }, [deleteAccount]);
 
   const avatar = avatarSrc(user?.avatar);
+  // A demo account cannot upload a picture
+  const isDemo = !!user?.demoExpiresAt;
+  const editAvatar = isEditing && !isDemo;
 
   // No user state
   if (!user) {
@@ -171,7 +174,7 @@ function UserAccount() {
         <div className="flex flex-col items-center md:flex-row md:items-start gap-6">
           {/* Avatar Section */}
           <div className="w-24 h-24 relative rounded-full overflow-hidden bg-gray-200 flex items-center justify-center">
-            {isEditing ? (
+            {editAvatar ? (
               <button
                 type="button"
                 aria-label="Change avatar"
@@ -248,7 +251,7 @@ function UserAccount() {
                 strokeWidth={1}
               />
             )}
-            {isEditing && (
+            {editAvatar && (
               <input
                 id="avatar-upload"
                 name="avatar"
@@ -302,7 +305,7 @@ function UserAccount() {
                     )}
                   </div>
 
-                  <div>
+                  <div hidden={isDemo}>
                     <label
                       className="block text-sm font-medium mb-1"
                       htmlFor="email"
@@ -361,7 +364,9 @@ function UserAccount() {
                 <div className="space-y-2 mb-6 text-center">
                   <p className="text-gray-600">
                     <span className="font-medium">Email:</span>{" "}
-                    {user.email || "Not available"}
+                    {isDemo
+                      ? "None (demo account)"
+                      : user.email || "Not available"}
                   </p>
                   {user.location && (
                     <p className="text-gray-600">

@@ -1,28 +1,39 @@
 import jwt from "jsonwebtoken";
 import { randomUUID } from "crypto";
 import redisClient from "../lib/redis.js";
+import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 
-const signJWT = async (userId, email, isRefresh = false) => {
+// An access token lasts an hour and a refresh token 7 days. A demo visitor
+// has no password to sign in again with, so their access token lasts until
+// the demo ends (demoExpiresAt) and is marked as a demo's.
+const signJWT = async (
+  userId,
+  email,
+  { refresh = false, demoExpiresAt } = {},
+) => {
   const jti = randomUUID();
+  const expireAfter = demoExpiresAt
+    ? Math.ceil((demoExpiresAt.getTime() - Date.now()) / 1000)
+    : refresh
+      ? 7 * 24 * 60 * 60
+      : 60 * 60;
 
   const payload = {
     id: userId,
     email,
-    type: isRefresh ? "refresh" : "access",
+    type: refresh ? "refresh" : "access",
     jti,
+    ...(demoExpiresAt && { demo: true }),
   };
 
-  const options = {
-    expiresIn: isRefresh ? "7d" : "1h",
-  };
-
-  const token = jwt.sign(payload, process.env.JWT_SECRET, options);
+  const token = jwt.sign(payload, process.env.JWT_SECRET, {
+    expiresIn: expireAfter,
+  });
 
   // The jti is also listed under the user, scored by when it expires, so
   // revokeUserTokens can end every session of the account. Entries that have
   // expired are dropped here, so the list of an account in use stays short.
-  const expireAfter = isRefresh ? 7 * 24 * 60 * 60 : 60 * 60;
   const now = Math.floor(Date.now() / 1000);
   await redisClient
     .multi()
@@ -59,6 +70,16 @@ const verifyJWT = async (token, isRefresh = false) => {
     const jtiExists = await redisClient.exists(`jti:${decoded.jti}`);
     if (!jtiExists) {
       throw new Error("Invalid or revoked token");
+    }
+
+    // A demo ends when its time is up, even before the sweep deletes it
+    if (
+      decoded.demo &&
+      !(await prisma.user.count({
+        where: { id: decoded.id, demoExpiresAt: { gt: new Date() } },
+      }))
+    ) {
+      throw new Error("The demo has ended");
     }
 
     return decoded;

@@ -8,6 +8,7 @@ import {
   getCurrentUser,
   signout,
   validateToken,
+  startDemo,
 } from "../controllers/auth-controller.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { validateRequestSchema } from "../middleware/validate-request-schema.js";
@@ -81,6 +82,20 @@ authRouter.post(
   }),
   handleMiddlewareErrors,
   signin,
+);
+
+// Start a demo: at most 5 per IP an hour
+authRouter.post(
+  "/demo",
+  createRateLimiter("demoRL", {
+    maxAttemptsIP: 5,
+    durationIP: 60 * 60,
+    maxAttemptsUserIP: 5,
+    durationUserIP: 60 * 60,
+    message: "You have started enough demos for now. Try again in an hour.",
+  }),
+  handleMiddlewareErrors,
+  startDemo,
 );
 
 // Get current user info (authenticated)

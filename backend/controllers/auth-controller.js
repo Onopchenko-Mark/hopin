@@ -18,16 +18,8 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
 import { logger } from "../lib/logger.js";
-
-const generateUserColor = (seed) => {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash << 5) - hash + seed.charCodeAt(i);
-    hash = hash & hash;
-  }
-  const hue = Math.abs(hash % 360);
-  return `hsl(${hue}, 80%, 50%)`;
-};
+import { userColor } from "../lib/accounts.js";
+import { createDemo, endDemo } from "../lib/demo.js";
 
 const googleClient = new OAuth2Client();
 
@@ -76,7 +68,7 @@ export async function googleAuth(req, res) {
     // Keep the name of an existing account
     const user = await prisma.user.upsert({
       where: { email },
-      create: { id, email, name, color: generateUserColor(id) },
+      create: { id, email, name, color: userColor(id) },
       update: {},
       select: { id: true, email: true },
     });
@@ -117,7 +109,7 @@ export async function signup(req, res) {
         email,
         password: hashedPassword,
         name,
-        color: generateUserColor(id),
+        color: userColor(id),
       },
     });
 
@@ -188,6 +180,27 @@ export async function signin(req, res) {
   }
 }
 
+// Starts a demo and signs its visitor in, answering like signin. Every demo
+// counts toward the route's rate limit, not only failures.
+export async function startDemo(req, res) {
+  try {
+    if (await checkRateLimit(req, res)) return;
+    const visitor = await createDemo();
+    if (!visitor) {
+      return res.status(503).json({
+        error:
+          "Too many people are trying the demo right now. Please try again later.",
+      });
+    }
+    const { id, email, demoExpiresAt } = visitor;
+    const token = await signJWT(id, email, { demoExpiresAt });
+    return res.status(201).json({ id, accessToken: token, demoExpiresAt });
+  } catch (error) {
+    logger.error({ err: error }, "Error starting a demo");
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
 // Get current user info (authenticated)
 export async function getCurrentUser(req, res) {
   const userId = req.user.id;
@@ -201,6 +214,7 @@ export async function getCurrentUser(req, res) {
         name: true,
         avatar: true,
         isSupporter: true,
+        demoExpiresAt: true,
       },
     });
 
@@ -221,7 +235,8 @@ export async function getCurrentUser(req, res) {
 
 // User signout. The last position is forgotten as well, and the group told
 // so their maps drop the marker. That happens after the token is revoked, so
-// a position update sent with it can no longer arrive afterwards.
+// a position update sent with it can no longer arrive afterwards. A demo
+// visitor cannot sign in again, so their demo is deleted right away.
 export async function signout(req, res) {
   try {
     // Get the JWT token from the request
@@ -239,6 +254,7 @@ export async function signout(req, res) {
       data: { location: Prisma.DbNull },
     });
     await broadcastUserUpdate(req.user.id, "locationUpdate");
+    if (req.user.demo) await endDemo(req.user.id);
 
     // Set cache control headers to prevent caching of authenticated pages
     res.set({

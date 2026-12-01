@@ -24,12 +24,14 @@ export const forgetStoredLocation = () => {
 // The device's position, updated only when it moves at least MIN_MOVE_METERS.
 // Only positions the browser reports while the page is open count: none is
 // kept for later, as one from an earlier visit would be sent as current.
-export default function useLocation() {
+// Until enabled the browser is not asked, so it shows no permission prompt.
+export default function useLocation(enabled = true) {
   const [location, setLocation] = useState<Coordinates | null>(null);
 
   useEffect(forgetStoredLocation, []);
 
   useEffect(() => {
+    if (!enabled) return;
     if (!navigator.geolocation) {
       console.error("Geolocation is not supported by this browser.");
       return;
@@ -51,7 +53,7 @@ export default function useLocation() {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, []);
+  }, [enabled]);
 
   return location;
 }

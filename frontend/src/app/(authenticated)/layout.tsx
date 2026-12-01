@@ -7,6 +7,7 @@ import { useUserStore } from "@/stores/UserStore";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { useSyncUser } from "@/lib/hooks/useSyncUser";
 import useSocket from "@/lib/hooks/useSocket";
+import DemoBanner from "@/components/DemoBanner";
 
 const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   const user = useUserStore((state) => state.user);
@@ -35,6 +36,7 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <div className="flex flex-col justify-between items-center h-dvh">
+      <DemoBanner />
       <Header />
       {children}
     </div>

@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { stripe } from "../lib/stripe.js";
 import { MAX_GROUP_SIZE } from "../lib/groups.js";
+import { sweepDemos } from "../lib/demo.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import { connectSocket, createUser, startServer } from "./helpers.js";
 
@@ -371,6 +372,17 @@ describe("webhook", () => {
   test("a donation by a user who no longer exists is still recorded", async () => {
     const payload = completed("00000000-0000-0000-0000-000000000000");
     expect((await deliver(payload)).status).toBe(200);
+    const [donation] = await prisma.donation.findMany();
+    expect(donation).toMatchObject({ amount: 500, userId: null });
+  });
+
+  test("a donation that arrives after the donor's demo was swept is recorded without them", async () => {
+    const { body } = await request(srv.server).post("/api/auth/demo");
+    await prisma.user.updateMany({
+      data: { demoExpiresAt: new Date(Date.now() - 1000) },
+    });
+    expect(await sweepDemos()).toBe(4);
+    expect((await deliver(completed(body.id))).status).toBe(200);
     const [donation] = await prisma.donation.findMany();
     expect(donation).toMatchObject({ amount: 500, userId: null });
   });

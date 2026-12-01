@@ -11,6 +11,7 @@ import {
 } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 import { APP_DESCRIPTION } from "@/lib/site";
+import DemoButton from "@/components/DemoButton";
 
 // New users go straight to the map: the core of the app is free
 const afterSignUp = "/home";
@@ -144,6 +145,7 @@ export default function SignUp() {
               <span>Sign up with Google</span>
             </button>
           )}
+          <DemoButton />
           <div className="flex justify-center items-center gap-4 mt-4">
             <p>Already a member?</p>
             <Link href="/" className="font-bold hover:underline">

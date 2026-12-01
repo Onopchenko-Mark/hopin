@@ -36,9 +36,7 @@ export default function Privacy() {
           <h1 className="text-4xl md:text-5xl font-semibold tracking-tight">
             Privacy Policy
           </h1>
-          <p className="pt-2 text-gray-600">
-            Effective date: November 30, 2026
-          </p>
+          <p className="pt-2 text-gray-600">Effective date: December 1, 2026</p>
         </header>
         <p>
           HopIn is a web app for planning carpools with friends: a group shares
@@ -76,6 +74,39 @@ export default function Privacy() {
             </li>
             <li>
               A map color picked for you, and when the account was created.
+            </li>
+          </ul>
+
+          <h3 className={h3}>Demo accounts</h3>
+          <ul className={list}>
+            <li>
+              &quot;Try the demo&quot; creates a temporary demo account without
+              asking for anything about you: no name, email address or password.
+              HopIn makes up the rest: a visitor account named Visitor, three
+              simulated riders who never move or act, their positions and
+              destinations in Toronto, a group you own and drive, a planned
+              route and one past trip with its fare split. All of it is fake
+              data.
+            </li>
+            <li>
+              During a demo your browser is not asked for your location and no
+              position of yours is sent: you stay at the demo&apos;s starting
+              point, which is also what place search and directions send to
+              Mapbox. A demo account cannot upload a profile picture. Anything
+              else you do in the demo, such as renaming yourself, picking
+              destinations, finishing trips or making a test-mode donation, is
+              stored like for any account.
+            </li>
+            <li>
+              The demo account, its riders, its group, its destinations and the
+              trips only they were on are deleted a few minutes after the
+              demo&apos;s 24 hours are up, or right away when you sign out or
+              delete the account. Someone who joined a demo group with their own
+              account is taken out of it and keeps their account, and trips they
+              were on stay with the demo accounts shown as &quot;Deleted
+              user&quot;. A donation made during a demo stays as a record of the
+              payment, no longer linked to any account. Like other deleted data,
+              a demo can remain in a backup for about two more weeks.
             </li>
           </ul>
 
@@ -247,7 +278,8 @@ export default function Privacy() {
               keeps you signed in. It holds your account id, email address and
               HopIn&apos;s sign-in token and, after a Google sign-in, the name
               and profile picture address Google shared. A sign-in lasts an
-              hour.
+              hour, and a demo until it is deleted. The cookie expires a day
+              after you last used HopIn, or when the sign-in ends.
             </li>
             <li>
               <code>next-auth.csrf-token</code> protects sign-in against forged
@@ -294,6 +326,11 @@ export default function Privacy() {
               an unknown group code and the like) are counted per IP address,
               and per account or email address from that IP address. The
               counters expire after 1 to 15 minutes.
+            </li>
+            <li>
+              An IP address can start at most 5 demos an hour. Demos started are
+              counted per IP address in HopIn&apos;s cache (Redis), never in the
+              database, and the counter expires after an hour.
             </li>
           </ul>
         </section>

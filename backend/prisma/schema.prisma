@@ -44,6 +44,14 @@ model User {
   fuelEfficiency Decimal?          @db.Decimal(5, 2)
   drivenTrips    Trip[]
   trips          TripParticipant[]
+
+  // Set on demo accounts, which are deleted with everything in them once
+  // this has passed. A demo's simulated riders also name its visitor.
+  demoExpiresAt DateTime?
+  demoVisitorId String?
+
+  @@index([demoExpiresAt])
+  @@index([demoVisitorId])
 }
 
 model Place {

@@ -11,6 +11,8 @@ export type User = Locatable & {
   joinedGroupAt?: string;
   // Has donated; shows a crown and unlocks nothing
   isSupporter?: boolean;
+  // Only for the signed-in user: set on a demo account, which is deleted then
+  demoExpiresAt?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
 };

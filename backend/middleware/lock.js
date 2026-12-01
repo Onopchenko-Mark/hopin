@@ -9,6 +9,9 @@ const RELEASE = `if redis.call("get", KEYS[1]) == ARGV[1] then
 end
 return 0`;
 
+export const releaseLock = (key, token) =>
+  redisClient.eval(RELEASE, { keys: [key], arguments: [token] });
+
 // Lets one request per user through at a time for the given action; another
 // one arriving meanwhile gets 409. The lock is released when the response has
 // been sent (or the connection closed), however the request ended, and
@@ -35,9 +38,9 @@ export function createLock(keyPrefix, ttlMs = 10_000) {
     const release = () => {
       if (released) return;
       released = true;
-      redisClient
-        .eval(RELEASE, { keys: [key], arguments: [token] })
-        .catch((err) => logger.error({ err, key }, "Failed to release lock"));
+      releaseLock(key, token).catch((err) =>
+        logger.error({ err, key }, "Failed to release lock"),
+      );
     };
     res.once("finish", release);
     res.once("close", release);

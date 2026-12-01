@@ -23,9 +23,12 @@ const backendHeaders = async () => {
 };
 
 const authOptions = {
+  // The backend token decides when a sign-in ends: after an hour for an
+  // account, when the demo ends for a demo visitor, who has no password to
+  // sign in again with. The middleware ends the session then.
   session: {
     strategy: "jwt" as const,
-    maxAge: 60 * 60, // 1 hour session
+    maxAge: 24 * 60 * 60,
   },
 
   providers: [
@@ -64,6 +67,22 @@ const authOptions = {
           const e = err as { message?: string };
           throw new Error(e.message ?? "Something went wrong during login.");
         }
+      },
+    }),
+
+    // A temporary demo visitor with a ready-made group
+    CredentialsProvider({
+      id: "demo",
+      name: "Demo",
+      credentials: {},
+      async authorize() {
+        const res = await fetch(`${BACKEND_URI}/api/auth/demo`, {
+          method: "POST",
+          headers: await backendHeaders(),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(body?.error || "Failed to start the demo");
+        return { id: body.id, accessToken: body.accessToken };
       },
     }),
 
@@ -115,8 +134,8 @@ const authOptions = {
       user?: User;
       account?: Account;
     }) {
-      // On initial sign-in from credentials provider
-      if (user && account?.provider === "credentials") {
+      // On initial sign-in with a password or as a demo visitor
+      if (user && account?.type === "credentials") {
         return {
           ...token,
           id: user.id,

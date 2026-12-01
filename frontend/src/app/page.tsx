@@ -9,6 +9,7 @@ import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 import { APP_DESCRIPTION } from "@/lib/site";
 import SiteFooter from "@/components/SiteFooter";
+import DemoButton from "@/components/DemoButton";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
@@ -129,6 +130,7 @@ export default function SignIn() {
               <span>Sign in with Google</span>
             </button>
           )}
+          <DemoButton />
           <div className="flex justify-center items-center gap-4 mt-4">
             <p>New member?</p>
             <Link href="/signup" className="font-bold hover:underline">

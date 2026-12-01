@@ -77,6 +77,7 @@ describe("http", () => {
       name: "Alice",
       avatar: null,
       isSupporter: false,
+      demoExpiresAt: null,
     });
   });
 
@@ -125,7 +126,7 @@ describe("http", () => {
       "a refresh token",
       async () => {
         const { user } = await createUser();
-        return signJWT(user.id, user.email, true);
+        return signJWT(user.id, user.email, { refresh: true });
       },
     ],
     [

@@ -56,7 +56,7 @@ export default function GroupPage() {
         </div>
         {dialog}
         {/* Map */}
-        <Map />
+        <Map fitGroupRoute />
       </main>
     </>
   );

@@ -14,6 +14,8 @@ Commuting across Toronto and the Greater Toronto Area (GTA) can be time-consumin
 
 The app was deployed at hop-in.dev for the course term and is no longer hosted. The [demo video](https://youtu.be/3_uhRK9SMtQ) walks through the full application.
 
+To look around without signing up, press "Try the demo" on the sign-in page. It signs you in as a temporary visitor who owns and drives a ready-made group of simulated riders in Toronto, with a planned route and a past trip. The demo and everything in it is deleted after 24 hours, or as soon as you sign out.
+
 ## Run locally
 
 You need Docker with Compose 2.24 or later and a free [Mapbox access token](https://account.mapbox.com/access-tokens/).

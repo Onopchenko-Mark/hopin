@@ -22,3 +22,8 @@ test("the sign-in page says what HopIn is and links to the policy", () => {
   );
   expect(github.getAttribute("rel")).toBe("noopener noreferrer");
 });
+
+test("the sign-in page offers the demo", () => {
+  render(<SignIn />);
+  expect(screen.getByRole("button", { name: "Try the demo" })).toBeTruthy();
+});

@@ -1,0 +1,30 @@
+"use client";
+
+import { useUserStore } from "@/stores/UserStore";
+
+// Says that a demo visitor's account is temporary and how to get a real one
+export default function DemoBanner() {
+  const expiresAt = useUserStore((s) => s.user?.demoExpiresAt);
+  const signOut = useUserStore((s) => s.signOut);
+  if (!expiresAt) return null;
+
+  const when = new Date(expiresAt).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return (
+    <div
+      role="status"
+      className="relative z-40 w-full bg-orange-100 text-orange-950 text-sm text-center px-4 py-2"
+    >
+      This is a demo account. It and everything in it will be deleted on {when}.{" "}
+      <button
+        type="button"
+        className="font-semibold underline underline-offset-2 hover:text-orange-700"
+        onClick={() => signOut("/signup")}
+      >
+        End the demo and sign up
+      </button>
+    </div>
+  );
+}
