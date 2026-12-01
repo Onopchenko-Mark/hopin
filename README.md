@@ -60,7 +60,9 @@ npm test                # or npm run test:watch
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request, and on every push to `main` as the first stage of the Release workflow (see "Deploy to production"). The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
+`.github/workflows/ci.yml` runs on every push to a branch other than `main`, on every pull request, and on every push to `main` as the first stage of the Release workflow (see "Deploy to production"). The backend job starts Postgres 17 and Redis 8 as service containers, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
+
+The `main-protect` ruleset makes these checks required: `main` only accepts a commit whose `backend`, `frontend` and `docker` jobs have already passed. Push the commit on a branch (or open a pull request) first, wait for CI, then fast-forward `main` to it; a push of a commit that has not passed is rejected. The ruleset also blocks force-pushes to `main` and deleting it.
 
 The commits listed in `.git-blame-ignore-revs` only reformat code. To have `git blame` skip them:
 
@@ -142,7 +144,7 @@ Only one release runs at a time, in push order: a newer push waits for the runni
 
 ### Deploying and rolling back
 
-Merging or pushing to `main` deploys it: once CI passes, the new images go live within minutes. To deploy by hand, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
+Merging or pushing to `main` (once CI has passed on the commit, see "Continuous integration") deploys it: once CI passes, the new images go live within minutes. To deploy by hand, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
 
 A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which copies that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone.
 

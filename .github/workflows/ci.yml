@@ -1,19 +1,23 @@
 name: CI
 
 # A push to main runs it through the Release workflow, before the production
-# images are built
+# images are built. A push to any other branch runs it directly: the main-protect
+# ruleset only accepts a push to main whose commit has already passed the
+# backend, frontend and docker jobs here.
 on:
+  push:
+    branches-ignore: [main]
   pull_request:
   workflow_call:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; a run within a release is
-# not interrupted
+# A new push to a branch or pull request cancels its older run; a run within a
+# release (where github.workflow is the caller's, "Release") is not interrupted
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
 
 jobs:
   backend:
