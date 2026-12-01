@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { lockGroup } from "../lib/groups.js";
+import { rerouteTrip } from "../lib/trips.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import {
   connectSocket,
@@ -208,7 +209,7 @@ describe("starting", () => {
     expect(await prisma.trip.count()).toBe(1);
   });
 
-  test("needs a route with leg distances and another member's stop", async () => {
+  test("needs a route with leg distances and every pickup before its drop-off", async () => {
     const dana = await createUser({ name: "Dana" });
     const ben = await createUser({ name: "Ben" });
     const groupId = await makeGroup(dana, ben);
@@ -227,17 +228,6 @@ describe("starting", () => {
     await prisma.group.update({ where: { id: groupId }, data: { route: old } });
     expect(await startError()).toMatch(/Regenerate/);
 
-    // Only the driver's own stop, and one of somebody not in the group
-    await putRoute(
-      dana,
-      groupId,
-      route(
-        [stop("someone:pickup", "X"), stop(`${dana.user.id}:dropoff`, "Home")],
-        [100, 200],
-      ),
-    );
-    expect(await startError()).toMatch(/No other member/);
-
     // Ben dropped off before he is picked up
     await putRoute(
       dana,
@@ -254,21 +244,43 @@ describe("starting", () => {
     expect(await prisma.trip.count()).toBe(0);
   });
 
-  test("the route cannot change while a trip is in progress", async () => {
-    const g = await exampleGroup();
-    const changed = exampleRoute(g.dana, g.cal, g.ben);
-    const res = await putRoute(g.dana, g.groupId, changed);
-    expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/trip is in progress/);
-    expect((await putRoute(g.dana, g.groupId, {})).status).toBe(409);
-    // Still only the driver hears about it
-    expect((await putRoute(g.ben, g.groupId, changed)).status).toBe(403);
+  test("the driver can go alone, and nobody owes anything", async () => {
+    const dana = await createUser({ name: "Dana" });
+    const groupId = await makeGroup(dana);
+    await as(dana).post(`/api/groups/${groupId}/become-driver`);
+    const here = { latitude: 43.7, longitude: -79.4 };
+    await prisma.user.update({
+      where: { id: dana.user.id },
+      data: { location: here },
+    });
+    // A stop of somebody not in the group is nobody's
+    await putRoute(
+      dana,
+      groupId,
+      route(
+        [stop("someone:pickup", "X"), stop(`${dana.user.id}:dropoff`, "Home")],
+        [1000, 2000],
+      ),
+    );
+    const res = await start(dana, groupId);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ doneStops: 0, resumeFrom: here });
+    expect(res.body.participants).toEqual([
+      expect.objectContaining({ userId: dana.user.id, isDriver: true }),
+    ]);
+    expect(res.body.stops.map((s) => [s.id, s.kind])).toEqual([
+      ["someone:pickup", null],
+      [`${dana.user.id}:dropoff`, "dropoff"],
+    ]);
 
-    await finishExample(g);
-    expect((await putRoute(g.dana, g.groupId, changed)).status).toBe(200);
+    const trip = await finish(dana, groupId, fuel);
+    expect(trip.status).toBe(200);
+    expect(trip.body).toMatchObject({ totalCents: 45, driverCents: 45 });
+    const list = await as(dana).get("/api/trips");
+    expect(list.body.trips[0]).toMatchObject({ isDriver: true, shares: [] });
   });
 
-  test("a member who joins during the trip is not on it", async () => {
+  test("a member who joins during the trip is not on it until the route has their stop", async () => {
     const g = await exampleGroup();
     const late = await createUser();
     expect((await as(late).post(`/api/groups/${g.groupId}/join`)).status).toBe(
@@ -277,6 +289,275 @@ describe("starting", () => {
     const trip = await finishExample(g);
     expect(trip.participants.map((p) => p.userId)).not.toContain(late.user.id);
     expect((await getTrip(late, trip.id)).status).toBe(403);
+  });
+});
+
+describe("checking off stops", () => {
+  const progress = (u, groupId, doneStops) =>
+    as(u).put(tripUrl(groupId, "progress")).send({ doneStops });
+
+  test("the driver checks stops off in order and undoes the last, and the group hears it", async () => {
+    const g = await exampleGroup();
+    const socket = await connect(g.ben);
+    const updated = next(socket, E.TRIP_UPDATED);
+
+    const res = await progress(g.dana, g.groupId, 1);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: g.trip.id, doneStops: 1 });
+    expect((await updated).trip).toEqual(res.body);
+
+    // A repeated tap changes nothing; skipping a stop is refused
+    expect((await progress(g.dana, g.groupId, 1)).body.doneStops).toBe(1);
+    expect((await progress(g.dana, g.groupId, 3)).status).toBe(409);
+    expect((await progress(g.dana, g.groupId, 2)).body.doneStops).toBe(2);
+    expect((await progress(g.dana, g.groupId, 1)).body.doneStops).toBe(1);
+    expect((await progress(g.dana, g.groupId, -1)).status).toBe(400);
+
+    for (let i = 2; i <= 5; i += 1) {
+      expect((await progress(g.dana, g.groupId, i)).status).toBe(200);
+    }
+    // There are only five stops
+    expect((await progress(g.dana, g.groupId, 6)).status).toBe(409);
+  });
+
+  test("only the driver can, and only during a trip", async () => {
+    const g = await exampleGroup({ startTrip: false });
+    expect((await progress(g.dana, g.groupId, 1)).status).toBe(409);
+    await start(g.dana, g.groupId);
+    expect((await progress(g.ben, g.groupId, 1)).status).toBe(403);
+    expect((await progress(g.dana, "NOPE-NOPE", 1)).status).toBe(404);
+    const row = await prisma.trip.findFirst();
+    expect(row.doneStops).toBe(0);
+  });
+});
+
+describe("changing the route during a trip", () => {
+  const progress = (u, groupId, doneStops) =>
+    as(u).put(tripUrl(groupId, "progress")).send({ doneStops });
+
+  // Ben and Cal are picked up, Eve joins and the driver, 3 km past Cal, takes
+  // the rest of the route through Eve's stops
+  const lateRider = async () => {
+    const g = await exampleGroup();
+    await progress(g.dana, g.groupId, 1);
+    await progress(g.dana, g.groupId, 2);
+    const eve = await createUser({ name: "Eve" });
+    await as(eve).post(`/api/groups/${g.groupId}/join`);
+    const rest = {
+      ...route(
+        [
+          stop(`${eve.user.id}:pickup`, "Eve"),
+          stop(`${g.cal.user.id}:dropoff`, "Union Station"),
+          stop(`${eve.user.id}:dropoff`, "Museum"),
+          stop(`${g.ben.user.id}:dropoff`, "Airport"),
+          stop(`${g.dana.user.id}:dropoff`, "Home"),
+        ],
+        [2000, 5000, 4000, 6000, 8000],
+      ),
+      drivenMeters: 3000,
+    };
+    return { ...g, eve, rest };
+  };
+
+  test("keeps the stops done and their legs, and a new rider joins the trip", async () => {
+    const g = await lateRider();
+    const socket = await connect(g.ben);
+    const updated = next(socket, E.TRIP_UPDATED);
+
+    const res = await putRoute(g.dana, g.groupId, g.rest);
+    expect(res.status).toBe(200);
+    // The group's route is only what is left
+    expect(res.body.route.checkpoints).toHaveLength(5);
+    expect(res.body.route).not.toHaveProperty("drivenMeters");
+    const trip = res.body.activeTrip;
+    expect((await updated).trip).toEqual(trip);
+    expect(trip.doneStops).toBe(2);
+    expect(trip.participants.map((p) => p.name).sort()).toEqual([
+      "Ben",
+      "Cal",
+      "Dana",
+      "Eve",
+    ]);
+    expect(trip.stops.map((s) => s.id)).toEqual([
+      `${g.ben.user.id}:pickup`,
+      `${g.cal.user.id}:pickup`,
+      ...g.rest.checkpoints.map((c) => c.id),
+    ]);
+    const row = await prisma.trip.findUnique({ where: { id: trip.id } });
+    // The leg to Eve also has the 3 km driven since Cal
+    expect(row.legMeters).toEqual([4000, 6000, 5000, 5000, 4000, 6000, 8000]);
+    expect(row.totalMeters).toBe(38000);
+
+    // Eve pays only for the legs she was aboard
+    const finished = await finishExample(g);
+    const share = (name) =>
+      finished.participants.find((p) => p.name === name).share?.amountCents;
+    // 75/4 + 60/3 cents
+    expect(share("Eve")).toBe(38);
+    // 90/2 + 75/3 + 75/4 + 60/3 + 90/2
+    expect(share("Ben")).toBe(153);
+    // 75/3 + 75/4
+    expect(share("Cal")).toBe(43);
+    expect(finished.totalCents).toBe(570);
+  });
+
+  test("refuses a stop already done, or a route that does not start at the driver", async () => {
+    const g = await lateRider();
+    const again = route(
+      [stop(`${g.ben.user.id}:pickup`, "Ben"), ...g.rest.checkpoints],
+      [1000, ...g.rest.legs],
+    );
+    const res = await putRoute(g.dana, g.groupId, again);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/already done/);
+
+    const fromFirstStop = { ...g.rest, legs: g.rest.legs.slice(1) };
+    expect((await putRoute(g.dana, g.groupId, fromFirstStop)).status).toBe(409);
+    expect(
+      (await putRoute(g.dana, g.groupId, { ...g.rest, drivenMeters: -1 }))
+        .status,
+    ).toBe(400);
+    // Still only the driver may
+    expect((await putRoute(g.ben, g.groupId, g.rest)).status).toBe(403);
+
+    // Nothing changed
+    const row = await prisma.trip.findFirst();
+    expect(row.legMeters).toEqual([4000, 6000, 10000, 12000, 8000]);
+    expect(await prisma.tripParticipant.count()).toBe(3);
+  });
+
+  test("a rider who leaves before their pickup leaves the trip, and a newcomer joins only with a pickup", async () => {
+    const g = await lateRider();
+    expect((await putRoute(g.dana, g.groupId, g.rest)).status).toBe(200);
+    expect(
+      (await as(g.eve).post(`/api/groups/${g.groupId}/leave`)).status,
+    ).toBe(200);
+    // Fay shares no location, so the route has only her drop-off
+    const fay = await createUser({ name: "Fay" });
+    await as(fay).post(`/api/groups/${g.groupId}/join`);
+    const rest = route(
+      [
+        stop(`${g.cal.user.id}:dropoff`, "Union Station"),
+        stop(`${fay.user.id}:dropoff`, "Mall"),
+        stop(`${g.ben.user.id}:dropoff`, "Airport"),
+        stop(`${g.dana.user.id}:dropoff`, "Home"),
+      ],
+      [5000, 1000, 6000, 8000],
+    );
+    const res = await putRoute(g.dana, g.groupId, rest);
+    expect(res.status).toBe(200);
+    const trip = res.body.activeTrip;
+    expect(trip.participants.map((p) => p.name).sort()).toEqual([
+      "Ben",
+      "Cal",
+      "Dana",
+    ]);
+    expect(trip.stops[3]).toMatchObject({ participantId: null, kind: null });
+    expect(await prisma.tripParticipant.count()).toBe(3);
+
+    // Neither pays for the legs before they would have come
+    const finished = await finishExample(g);
+    expect(finished.participants.map((p) => p.name).sort()).toEqual([
+      "Ben",
+      "Cal",
+      "Dana",
+    ]);
+  });
+
+  test("members see no stop's location, and the driver the one to measure from", async () => {
+    const g = await exampleGroup();
+    const here = { latitude: 43.7, longitude: -79.4 };
+    await prisma.trip.updateMany({ data: { startLocation: here } });
+    const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
+    expect(group.body.activeTrip.resumeFrom).toEqual(here);
+    expect(JSON.stringify(group.body.activeTrip)).not.toMatch(
+      /latitude.*43\.65/,
+    );
+
+    const res = await progress(g.dana, g.groupId, 1);
+    expect(res.body.resumeFrom).toEqual(stop("x", "x").location);
+    expect(res.body.stops[0]).not.toHaveProperty("location");
+    expect(res.body).not.toHaveProperty("startLocation");
+
+    // Nor are the locations kept once the trip is over
+    await finishExample(g);
+    const row = await prisma.trip.findFirst();
+    expect(row.startLocation).toBeNull();
+    expect(row.stops.every((s) => !("location" in s))).toBe(true);
+  });
+
+  test("a trip started before stops had ids can be checked off but not rerouted", async () => {
+    const g = await exampleGroup();
+    const row = await prisma.trip.findFirst();
+    const stops = row.stops.map(({ participantId, kind, name }) => ({
+      participantId,
+      kind,
+      name,
+    }));
+    await prisma.trip.update({ where: { id: row.id }, data: { stops } });
+    expect((await progress(g.dana, g.groupId, 1)).status).toBe(200);
+    const res = await putRoute(
+      g.dana,
+      g.groupId,
+      exampleRoute(g.dana, g.ben, g.cal),
+    );
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/Finish it first/);
+    expect((await finishExample(g)).totalCents).toBe(600);
+  });
+
+  test("refuses a trip too long for its cents", () => {
+    const trip = {
+      stops: [{ id: "a", participantId: null, kind: null }],
+      legMeters: [999_000_000],
+      doneStops: 1,
+      participants: [{ id: "pd", userId: "d", isDriver: true }],
+    };
+    const reroute = (meters) =>
+      rerouteTrip(
+        trip,
+        {
+          checkpoints: [{ id: "b", name: "B" }],
+          legs: [meters],
+        },
+        [],
+      );
+    expect(reroute(1_000_000).totalMeters).toBe(1_000_000_000);
+    expect(() => reroute(1_000_001)).toThrow(/too long/);
+  });
+
+  test("clearing the route leaves only the stops done", async () => {
+    const g = await lateRider();
+    expect((await putRoute(g.dana, g.groupId, {})).status).toBe(200);
+    const row = await prisma.trip.findFirst();
+    expect(row.stops).toHaveLength(2);
+    expect(row.legMeters).toEqual([4000, 6000]);
+  });
+
+  test("a trip that starts at its first stop keeps one leg fewer than stops", () => {
+    const trip = {
+      stops: [
+        { id: "a:pickup", participantId: "pa", kind: "pickup" },
+        { id: "b", participantId: null, kind: null },
+      ],
+      legMeters: [500],
+      doneStops: 0,
+      participants: [{ id: "pd", userId: "d" }],
+    };
+    const legs = (doneStops) =>
+      rerouteTrip(
+        { ...trip, doneStops },
+        {
+          checkpoints: [{ id: "c", name: "C" }],
+          legs: [700],
+          drivenMeters: 100,
+        },
+        [],
+      ).legMeters;
+    // Before the first stop the drive there is not counted
+    expect(legs(0)).toEqual([]);
+    expect(legs(1)).toEqual([800]);
+    expect(legs(2)).toEqual([500, 800]);
   });
 });
 

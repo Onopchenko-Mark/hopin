@@ -19,4 +19,7 @@ export type Route = {
   // saved before legs were kept, which must be regenerated to start a trip.
   legs?: number[];
   checkpoints: Checkpoint[]; // Every stop after the start
+  // Only sent during a trip: meters from the last stop done (or the trip's
+  // start) to where the route starts
+  drivenMeters?: number;
 };

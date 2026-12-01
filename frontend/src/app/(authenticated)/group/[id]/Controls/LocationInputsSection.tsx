@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import LocationInput, {
   LocationInputRef,
 } from "@/components/inputs/LocationInput";
@@ -8,7 +8,7 @@ import { updateGroupMember, useGroupStore } from "@/stores/GroupStore";
 import { MapPin as EndIcon, X as ClearIcon } from "lucide-react";
 import IconWrapper from "@/components/IconWrapper";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
-import { drawRoute } from "@/stores/MapStore";
+import { centerOnLocation, drawRoute, useMapStore } from "@/stores/MapStore";
 import { Check as ConfirmIcon } from "lucide-react";
 import toast from "react-hot-toast";
 import { userApi } from "@/lib/apis/userAPI";
@@ -24,6 +24,7 @@ const LocationInputsSection = () => {
     (s) => s.group?.members.find((m) => m.id === userId)?.destination,
   );
   const locationInputRef = useRef<LocationInputRef>(null);
+  useDestinationPin(userId, currentDestination);
 
   // The place whose route preview should be on the map
   const previewing = useRef<Place | null>(null);
@@ -110,9 +111,14 @@ const LocationInputsSection = () => {
       </div>
       {currentDestination && (
         <div className="flex gap-2 items-center justify-between text-sm text-gray-600">
-          <span className="truncate" title={currentDestination.address}>
+          <button
+            type="button"
+            className="truncate text-left rounded cursor-pointer hover:underline"
+            title={currentDestination.address}
+            onClick={() => centerOnLocation(currentDestination.location)}
+          >
             Going to <strong>{currentDestination.name}</strong>
-          </span>
+          </button>
           <button
             className="p-1 rounded cursor-pointer hover:bg-gray-100"
             aria-label="Clear destination"
@@ -125,6 +131,37 @@ const LocationInputsSection = () => {
       )}
     </div>
   );
+};
+
+// Pins the saved destination on the map in the user's color, unless the
+// group's route already has a pin there for their drop-off. Markers are not
+// part of the map's style, so the pin outlasts a change of theme.
+const useDestinationPin = (userId?: string, destination?: Place | null) => {
+  const map = useMapStore((s) => s.map);
+  const Marker = useMapStore((s) => s.Marker);
+  const color = useUserStore((s) => s.user?.color);
+  const { latitude, longitude } = destination?.location ?? {};
+  const onRoute = useGroupStore(
+    (s) =>
+      !!s.group?.route?.checkpoints.some(
+        (c) =>
+          c.id === `${userId}:dropoff` &&
+          c.location.latitude === latitude &&
+          c.location.longitude === longitude,
+      ),
+  );
+
+  useEffect(() => {
+    if (!map || !Marker || latitude == null || longitude == null || onRoute) {
+      return;
+    }
+    const marker = new Marker({ color })
+      .setLngLat([longitude, latitude])
+      .addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [map, Marker, color, latitude, longitude, onRoute]);
 };
 
 export default LocationInputsSection;

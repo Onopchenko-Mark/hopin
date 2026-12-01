@@ -1,3 +1,5 @@
+import { Coordinates } from "./location";
+
 // Trips as the API returns them. Money is in integer cents CAD.
 
 export type ShareStatus = "unpaid" | "marked_paid" | "confirmed";
@@ -24,10 +26,26 @@ export type ShareUpdate = {
   share: Participant;
 };
 
-// What the group's members see of the trip in progress
+// A stop of a trip. id is the route checkpoint's; kind and participantId
+// are null for a stop that is nobody's. A pickup has no name: it is the
+// participant's. Trips started before ids were kept lack them.
+export type TripStop = {
+  id?: string;
+  participantId: string | null;
+  kind: "pickup" | "dropoff" | null;
+  name: string | null;
+};
+
+// What the group's members see of the trip in progress. The driver checks
+// off its stops in order: doneStops is how many, from the first.
 export type ActiveTrip = {
   id: string;
   startedAt: string;
+  stops: TripStop[];
+  doneStops: number;
+  // Where the last stop done is, or without one the trip's start if the
+  // route started at the driver: a new route measures the drive from there
+  resumeFrom: Coordinates | null;
   participants: Participant[];
 };
 

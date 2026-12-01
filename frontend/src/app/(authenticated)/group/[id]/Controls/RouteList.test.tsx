@@ -6,8 +6,10 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
+import { tripApi } from "@/lib/apis/tripAPI";
+import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
 import type { Route } from "@/types/route";
 import RouteList from "./RouteList";
@@ -16,6 +18,7 @@ vi.mock("@/stores/GroupStore", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createGroupRoute: vi.fn(),
 }));
+vi.mock("@/lib/apis/tripAPI", () => ({ tripApi: { progress: vi.fn() } }));
 
 const member = (name: string, destination?: string): User => ({
   id: name.toLowerCase(),
@@ -283,36 +286,90 @@ test("focus moves on to the next action when the focused one goes away", () => {
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Start trip" }),
   );
-  // The trip starts and the note about the locked route takes its place
-  act(() =>
-    useGroupStore.setState((s) => ({
-      group: {
-        ...s.group!,
-        activeTrip: { id: "T", startedAt: "", participants: [] },
-      },
-    })),
-  );
-  expect(document.activeElement?.textContent).toMatch(/The route is locked/);
 });
 
-test("the route is locked while a trip is in progress", () => {
-  render(<RouteList />);
-  act(() =>
-    useGroupStore.setState((s) => ({
-      group: {
-        ...s.group!,
-        activeTrip: { id: "T", startedAt: "", participants: [] },
+describe("during a trip", () => {
+  // Ann's pickup is done, then Dan's drop-off is next
+  const trip = (doneStops: number): ActiveTrip => ({
+    id: "T",
+    startedAt: "",
+    resumeFrom: null,
+    doneStops,
+    stops: [
+      { id: "ann:pickup", participantId: "pa", kind: "pickup", name: null },
+      {
+        id: "dan:dropoff",
+        participantId: "pd",
+        kind: "dropoff",
+        name: "Airport",
       },
-      isRouteUpToDate: false,
+      { id: "gone:dropoff", participantId: "pg", kind: "dropoff", name: "Zoo" },
+    ],
+    participants: [
+      { id: "pd", name: "Dan", isDriver: true },
+      { id: "pa", name: "Ann", isDriver: false },
+      { id: "pg", name: "Gus", isDriver: false },
+    ].map((p) => ({
+      ...p,
+      removed: false,
+      userId: p.name.toLowerCase(),
+      avatar: null,
+      color: "#123456",
+      share: null,
     })),
+  });
+  const startTrip = (doneStops: number) =>
+    act(() =>
+      useGroupStore.setState((s) => ({
+        group: { ...s.group!, activeTrip: trip(doneStops) },
+      })),
+    );
+  const route = routeThrough(
+    ["pickup", ann],
+    ["dropoff", dan],
+    ["dropoff", ann],
   );
-  expect(screen.queryByText("Update route")).toBeNull();
-  expect(screen.getByText(/The route is locked/)).toBeTruthy();
-  expect(
-    screen
-      .getByRole("button", { name: "Move the pickup of Ann" })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+
+  test("stops done are locked and the rest can be regenerated", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(1);
+    expect(screen.getByText("Picked up Ann")).toBeTruthy();
+    // In the route's order
+    expect(rows()).toEqual([
+      "AirportDrop off DanDropped off",
+      "LibraryDrop off Ann",
+    ]);
+    // Stops checked off since the route was made do not outdate it
+    expect(screen.queryByText("Update route")).toBeNull();
+    expect(screen.queryByText("Start trip")).toBeNull();
+
+    act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+    await act(async () => fireEvent.click(screen.getByText("Update route")));
+    expect(createGroupRoute).toHaveBeenCalledWith([
+      dan,
+      { ...dan.destination, id: "dan:dropoff", color: dan.color },
+      { ...ann.destination, id: "ann:dropoff", color: ann.color },
+    ]);
+  });
+
+  test("the driver checks off the next stop and undoes the last", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(1);
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(2));
+    await act(async () => fireEvent.click(screen.getByText("Dropped off")));
+    expect(tripApi.progress).toHaveBeenLastCalledWith("G", 2);
+    expect(screen.getByText("Dropped off Dan at Airport")).toBeTruthy();
+
+    // Gus left the group, but his stop is still the trip's next
+    expect(screen.getByText("Drop off Gus at Zoo")).toBeTruthy();
+    expect(screen.getAllByText("Undo")).toHaveLength(1);
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(1));
+    await act(async () => fireEvent.click(screen.getByText("Undo")));
+    expect(tripApi.progress).toHaveBeenLastCalledWith("G", 1);
+    expect(screen.getByText("Dropped off")).toBeTruthy();
+  });
 });
 
 test("a driver alone with nowhere to go sees how stops arrive", () => {

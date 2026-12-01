@@ -17,6 +17,7 @@ import {
   finishTrip,
   previewTrip,
   startTrip,
+  updateTripProgress,
 } from "../controllers/trip-controller.js";
 import {
   checkContentType,
@@ -54,6 +55,15 @@ groupRouter.put("/:id/route", authenticateToken, updateGroupRoute);
 // The driver starts a trip from the stored route, and cancels or finishes it
 groupRouter.post("/:id/trip", authenticateToken, startTrip);
 groupRouter.delete("/:id/trip", authenticateToken, cancelTrip);
+groupRouter.put(
+  "/:id/trip/progress",
+  authenticateToken,
+  checkContentType(),
+  validateRequestSchema({
+    body: z.strictObject({ doneStops: z.int().min(0) }),
+  }),
+  updateTripProgress,
+);
 
 // At most the given number of decimals, as the database stores them
 const decimals = (places) => (value) =>

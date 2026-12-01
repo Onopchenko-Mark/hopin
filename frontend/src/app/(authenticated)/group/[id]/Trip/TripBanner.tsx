@@ -9,6 +9,7 @@ import { tripApi } from "@/lib/apis/tripAPI";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import { ActiveTrip } from "@/types/trip";
+import { tripStopLabel } from "@/lib/tripStops";
 import FinishTripDialog from "./FinishTripDialog";
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -27,6 +28,7 @@ export default function TripBanner() {
   const driver = trip?.participants.find((p) => p.isDriver);
   const isDriver = !!userId && driver?.userId === userId;
   const riders = trip?.participants.filter((p) => !p.isDriver) ?? [];
+  const next = trip?.stops[trip.doneStops];
 
   const cancel = async () => {
     if (!trip || !groupId) return;
@@ -73,6 +75,12 @@ export default function TripBanner() {
               />
             ))}
           </div>
+          {trip.stops.length > 0 && (
+            <p className="label">
+              {trip.doneStops} of {trip.stops.length} stops done
+              {next && `. Next: ${tripStopLabel(next, trip)}`}
+            </p>
+          )}
           {isDriver && (
             <div className="flex flex-wrap gap-2">
               <Button

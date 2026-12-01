@@ -12,7 +12,7 @@ import {
 } from "@/types/trip";
 import { getAuthenticatedApi } from "./api";
 
-type Method = "get" | "post" | "delete" | "patch";
+type Method = "get" | "post" | "put" | "delete" | "patch";
 
 // One authenticated request; a failure is rethrown as an ApiError
 const request = async <T>(method: Method, url: string, body?: unknown) => {
@@ -32,6 +32,11 @@ const request = async <T>(method: Method, url: string, body?: unknown) => {
 export const tripApi = {
   start: (groupId: string) =>
     request<ActiveTrip>("post", `/groups/${groupId}/trip`),
+  // Checks off the next stop, or with one fewer undoes the last
+  progress: (groupId: string, doneStops: number) =>
+    request<ActiveTrip>("put", `/groups/${groupId}/trip/progress`, {
+      doneStops,
+    }),
   cancel: (groupId: string) =>
     request<{ message: string }>("delete", `/groups/${groupId}/trip`),
   preview: (groupId: string, body: FinishTripBody) =>

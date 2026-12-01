@@ -12,6 +12,8 @@ export const SocketEvents = {
   DRIVER_HEADING_UPDATED: "driver_heading_updated",
   // Server to the group room and the trip's participants
   TRIP_STARTED: "trip_started",
+  // Server to the group room: stops checked off, or the route changed
+  TRIP_UPDATED: "trip_updated",
   TRIP_CANCELLED: "trip_cancelled",
   TRIP_FINISHED: "trip_finished",
   // Server to the rider and the driver of a share

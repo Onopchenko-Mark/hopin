@@ -176,12 +176,19 @@ export const updateGroupMember = (user: User) => {
     // The driver is also a member, so both copies are kept current
     const { members, driver } = state.group;
     const merge = (m: User) => (m.id === user.id ? { ...m, ...user } : m);
+    const old = members.find((m) => m.id === user.id);
+    // A new or cleared destination means the route needs updating
+    const newDestination =
+      !!old &&
+      "destination" in user &&
+      old.destination?.id !== user.destination?.id;
     return {
       group: {
         ...state.group,
         members: members.map(merge),
         driver: driver && merge(driver),
       },
+      ...(newDestination && { isRouteUpToDate: false }),
     };
   });
 };
@@ -246,18 +253,29 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
     // A driver with nobody to pick up and nowhere to go has no route yet,
     // which the route panel shows; it is not an error
     if (checkpoints.length < 2) {
-      clearRoute("group");
       await groupApi.updateGroupRoute(group.id, null);
+      clearRoute("group");
       useGroupStore.setState({ isRouteUpToDate: true });
       return;
     }
 
     const route = await fetchRoute(checkpoints);
+    // During a trip the route starts where the driver is, and the drive
+    // there from the last stop done (or the trip's start) joins its first
+    // leg. Read now, after a stop may have been checked off meanwhile.
+    const from = useGroupStore.getState().group?.activeTrip?.resumeFrom;
+    const [start] = checkpoints;
+    if (from && start.location) {
+      const driven = await fetchRoute([{ ...start, location: from }, start]);
+      route.drivenMeters = driven.distance;
+    }
     // Updates the entire group's route, i.e. syncs with all members
     await groupApi.updateGroupRoute(group.id, route);
   } catch (error: unknown) {
     console.error("Failed to create group route:", error);
-    toast.error("Failed to create group route. Please try again.");
+    toast.error(
+      errorMessage(error, "Failed to create group route. Please try again."),
+    );
   }
 };
 
@@ -266,6 +284,15 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
 export const setActiveTrip = (trip: ActiveTrip) => {
   useGroupStore.setState((state) =>
     state.group ? { group: { ...state.group, activeTrip: trip } } : state,
+  );
+};
+// A change to the trip in progress, ignored once it has ended: an update
+// may arrive after the end
+export const updateActiveTrip = (trip: ActiveTrip) => {
+  useGroupStore.setState((state) =>
+    state.group?.activeTrip?.id === trip.id
+      ? { group: { ...state.group, activeTrip: trip } }
+      : state,
   );
 };
 export const endActiveTrip = (tripId: string) => {

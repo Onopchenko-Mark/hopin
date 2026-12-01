@@ -31,6 +31,9 @@ const dana: User = { id: "dana", name: "Dana", color: "#000000" };
 const tripDrivenBy = (id: string, userId: string): ActiveTrip => ({
   id,
   startedAt: "2026-11-30T10:00:00Z",
+  stops: [],
+  doneStops: 0,
+  resumeFrom: null,
   participants: [
     {
       id: `p-${userId}`,
@@ -70,6 +73,18 @@ test.each([SocketEvents.TRIP_FINISHED, SocketEvents.TRIP_CANCELLED])(
     expect(useGroupStore.getState().group?.activeTrip).toBeNull();
   },
 );
+
+test("a trip's progress reaches the group", () => {
+  inGroupWith(tripDrivenBy("T1", "dana"));
+  const trip = { ...tripDrivenBy("T1", "dana"), doneStops: 1 };
+  handlers[SocketEvents.TRIP_UPDATED]({ trip });
+  expect(useGroupStore.getState().group?.activeTrip).toEqual(trip);
+
+  // Not once it has ended: the update may arrive after the end
+  inGroupWith(null);
+  handlers[SocketEvents.TRIP_UPDATED]({ trip });
+  expect(useGroupStore.getState().group?.activeTrip).toBeNull();
+});
 
 test("a rider who drives another trip now still hears of this one", () => {
   // Left the group mid-trip and drives in another one since

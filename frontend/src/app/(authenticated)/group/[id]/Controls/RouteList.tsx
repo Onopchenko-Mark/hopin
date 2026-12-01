@@ -20,8 +20,14 @@ import {
   RefreshCcw as RefreshIcon,
   EllipsisVerticalIcon as DragIcon,
   MapPin,
+  Check,
 } from "lucide-react";
-import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
+import toast from "react-hot-toast";
+import {
+  createGroupRoute,
+  updateActiveTrip,
+  useGroupStore,
+} from "@/stores/GroupStore";
 import UserInfo, { LocationButton } from "../MemberOverview/UserInfo";
 import { Route, RouteStop } from "@/types/route";
 import { Coordinates } from "@/types/location";
@@ -30,6 +36,8 @@ import { routeStops, stopLocation } from "@/lib/routeStops";
 import StartTripButton from "../Trip/StartTripButton";
 import EmptyState from "@/components/EmptyState";
 import GroupCode from "@/components/GroupCode";
+import { tripApi } from "@/lib/apis/tripAPI";
+import { checkOffText, tripStopLabel } from "@/lib/tripStops";
 
 // What makes the driver's route out of date: the stops and where drop-offs are
 const stopsKey = (stops: RouteStop[]) =>
@@ -42,11 +50,12 @@ const stopsKey = (stops: RouteStop[]) =>
 // route saved before checkpoints were named by their stop, or before legs
 // were kept, never matches. It must also start at the driver exactly when
 // they have a location: one made before it arrived leaves out the drive to
-// the first stop.
+// the first stop. The trip's stops already done are not compared.
 const routeMatches = (
   route: Route,
   stops: RouteStop[],
   driverHasLocation: boolean,
+  doneIds: (string | undefined)[],
 ) => {
   if (!route.legs) return false;
   const startsAtDriver = route.legs.length === route.checkpoints.length;
@@ -60,12 +69,16 @@ const routeMatches = (
         ? [s.id]
         : [],
   );
-  const have = route.checkpoints.map((c) => key(c.id, c.location));
+  const have = route.checkpoints
+    .filter((c) => !doneIds.includes(c.id))
+    .map((c) => key(c.id, c.location));
   return JSON.stringify(want.sort()) === JSON.stringify(have.sort());
 };
 
 // Main component for the reorderable route list. The driver starts the route
-// and is not in the list, but their drop-off is.
+// and is not in the list, but their drop-off is. During a trip the driver
+// checks its stops off in order: those done stay on top, locked, and the
+// rest can still be reordered and the route regenerated from where they are.
 const RouteList = () => {
   const groupId = useGroupStore((s) => s.group?.id);
   const members = useGroupStore((s) => s.group?.members);
@@ -75,21 +88,27 @@ const RouteList = () => {
   const [isInitialized, setIsInitialized] = useState(false);
   const isRouteUpToDate = useGroupStore((s) => s.isRouteUpToDate);
   const route = useGroupStore((s) => s.group?.route);
-  // The route cannot change while a trip is in progress
-  const locked = useGroupStore((s) => !!s.group?.activeTrip);
+  const trip = useGroupStore((s) => s.group?.activeTrip);
+  const [saving, setSaving] = useState(false);
+
+  const done = trip?.stops.slice(0, trip.doneStops) ?? [];
+  const doneIds = done.map((s) => s.id);
+  const next = trip?.stops[trip.doneStops];
+  const remaining = items.filter((item) => !doneIds.includes(item.id));
 
   // Only show regenerate button after initialization and when there are
   // actual changes, or the stored route misses some (it is not compared
   // when the page loads)
   const canRegenerate =
-    !locked &&
     isInitialized &&
     (hasChanged ||
       !isRouteUpToDate ||
-      (!!route && !routeMatches(route, items, !!driver?.location)));
+      (!!route &&
+        !routeMatches(route, remaining, !!driver?.location, doneIds)));
 
   // Keeps the driver's order for stops that are still there and appends new
-  // ones, with fresh member data
+  // ones, with fresh member data. At first they are in the stored route's
+  // order, so that a trip's next stop comes first.
   useEffect(() => {
     setItems((currentItems) => {
       const fresh = new Map(
@@ -100,7 +119,16 @@ const RouteList = () => {
         fresh.delete(item.id);
         return stop ? [stop] : [];
       });
-      const synchronizedItems = [...kept, ...fresh.values()];
+      const order = isInitialized
+        ? []
+        : (useGroupStore
+            .getState()
+            .group?.route?.checkpoints.map((c) => c.id) ?? []);
+      const rank = (stop: RouteStop) =>
+        order.includes(stop.id) ? order.indexOf(stop.id) : order.length;
+      const synchronizedItems = [...kept, ...fresh.values()].sort(
+        (a, b) => rank(a) - rank(b),
+      );
 
       // Only set hasChanged if component is already initialized
       if (
@@ -147,9 +175,9 @@ const RouteList = () => {
     }
   };
 
-  // Update route gives way to Start trip, and that to the locked note, each
-  // taking the focused button away. A removed button fires no blur, so this
-  // stays set and the next action (or the note) gets focus instead of <body>.
+  // Update route gives way to Start trip, each taking the focused button
+  // away. A removed button fires no blur, so this stays set and the next
+  // action (or the group) gets focus instead of <body>.
   const actions = useRef<HTMLDivElement>(null);
   const actionsFocused = useRef(false);
   useEffect(() => {
@@ -163,12 +191,39 @@ const RouteList = () => {
   const handleRegenerate = async () => {
     if (canRegenerate) {
       setHasChanged(false);
-      await createGroupRoute([driver!, ...items.map(stopLocation)]);
+      await createGroupRoute([driver!, ...remaining.map(stopLocation)]);
     }
   };
 
+  // Checks off the next stop, or with one fewer undoes the last
+  const setDoneStops = async (doneStops: number) => {
+    setSaving(true);
+    try {
+      updateActiveTrip(await tripApi.progress(groupId!, doneStops));
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not update the trip.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+  const stopButton = (text: string, doneStops: number) => (
+    <Button
+      text={text}
+      variant="outline"
+      className="shrink-0 px-3 py-1 text-sm"
+      disabled={saving}
+      onClick={() => setDoneStops(doneStops)}
+    />
+  );
+  const checkOff =
+    trip && next && stopButton(checkOffText(next), done.length + 1);
+  const colorOf = (participantId: string | null) =>
+    trip?.participants.find((p) => p.id === participantId)?.color;
+
   // Nobody to pick up and nowhere to go yet: say how stops get here
-  if (items.length === 0 && !locked && !canRegenerate) {
+  if (items.length === 0 && !trip && !canRegenerate) {
     return (
       <EmptyState
         title="No stops yet"
@@ -187,13 +242,36 @@ const RouteList = () => {
         onDragEnd={handleDragEnd}
       >
         <SortableContext
-          items={items}
+          items={remaining}
           strategy={verticalListSortingStrategy}
-          disabled={locked}
         >
           <div className="w-full flex flex-col gap-2 pt-1">
-            {items.map((item) => (
-              <SortableRouteItem key={item.id} item={item} />
+            {trip &&
+              done.map((stop, i) => (
+                <TripStopRow
+                  key={i}
+                  label={tripStopLabel(stop, trip, true)}
+                  color={colorOf(stop.participantId)}
+                  done
+                  action={
+                    i === done.length - 1 && stopButton("Undo", done.length - 1)
+                  }
+                />
+              ))}
+            {/* A next stop the list does not have: a member who left */}
+            {trip && next && !remaining.some((i) => i.id === next.id) && (
+              <TripStopRow
+                label={tripStopLabel(next, trip)}
+                color={colorOf(next.participantId)}
+                action={checkOff}
+              />
+            )}
+            {remaining.map((item) => (
+              <SortableRouteItem
+                key={item.id}
+                item={item}
+                action={item.id === next?.id && checkOff}
+              />
             ))}
           </div>
         </SortableContext>
@@ -210,12 +288,7 @@ const RouteList = () => {
         }}
         className="flex flex-col items-center outline-none empty:hidden"
       >
-        {locked ? (
-          <p className="label text-center">
-            The route is locked while the trip is in progress. Finish or cancel
-            the trip to change it.
-          </p>
-        ) : canRegenerate ? (
+        {canRegenerate ? (
           <Button
             text="Update route"
             Icon={RefreshIcon}
@@ -223,7 +296,7 @@ const RouteList = () => {
             onClick={handleRegenerate}
           />
         ) : (
-          route && <StartTripButton />
+          !trip && route && <StartTripButton />
         )}
       </div>
     </div>
@@ -232,8 +305,42 @@ const RouteList = () => {
 
 export default RouteList;
 
-// Component for a single sortable route item
-const SortableRouteItem = ({ item }: { item: RouteStop }) => {
+// A stop of the trip outside the reorderable list: one done, or a next one
+// the group no longer has
+const TripStopRow = ({
+  label,
+  color,
+  done = false,
+  action,
+}: {
+  label: string;
+  color?: string | null;
+  done?: boolean;
+  action?: React.ReactNode;
+}) => (
+  <div
+    className="bg-surface w-full flex items-center gap-2 py-2 px-2 rounded-lg border-l-4"
+    style={{ borderLeftColor: color ?? undefined }}
+  >
+    {done && <Check aria-label="Done" className="w-5 h-5 text-green-700" />}
+    <span
+      className={`flex-1 min-w-0 truncate ${done ? "text-gray-600" : "text-gray-800 font-medium"}`}
+    >
+      {label}
+    </span>
+    {action}
+  </div>
+);
+
+// Component for a single sortable route item, with the trip's check-off
+// action when it is the next stop
+const SortableRouteItem = ({
+  item,
+  action,
+}: {
+  item: RouteStop;
+  action?: React.ReactNode;
+}) => {
   const {
     attributes,
     listeners,
@@ -274,7 +381,10 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
       >
         <DragIcon className="w-4 h-4 text-gray-600" />
       </button>
-      <RouteItemContent item={item} />
+      <div className="flex-1 min-w-0">
+        <RouteItemContent item={item} />
+      </div>
+      {action}
     </div>
   );
 };

@@ -123,15 +123,23 @@ model Trip {
   driver    User?      @relation(fields: [driverId], references: [id], onDelete: SetNull)
   startedAt DateTime   @default(now())
 
-  // The route's stops in order, each { participantId, kind, name }: kind is
-  // "pickup" or "dropoff" for a participant's stop, and null (like
-  // participantId) for one that is not a participant's. name is the place's
-  // name; a pickup's label comes from the participant instead.
-  stops       Json
+  // The route's stops in order, each { id, participantId, kind, name,
+  // location }: id is the route checkpoint's, kind is "pickup" or "dropoff"
+  // for a participant's stop, and null (like participantId) for one that is
+  // not a participant's. name is the place's name; a pickup's label comes
+  // from the participant instead. Trips started before id and location were
+  // kept lack them, and finished ones lose location.
+  stops         Json
   // Meters of each leg. One per stop when the route starts at the driver's
   // location, otherwise one fewer: the route starts at the first stop.
-  legMeters   Int[]
-  totalMeters Int
+  legMeters     Int[]
+  totalMeters   Int
+  // How many stops, from the first, the driver has checked off. Changing
+  // the route during the trip keeps those and the legs to them.
+  doneStops     Int       @default(0)
+  // Where the driver was when the trip started, if the route started there.
+  // Cleared once it is finished.
+  startLocation Json?
 
   // Set when finished
   finishedAt         DateTime?
@@ -153,7 +161,8 @@ model Trip {
   @@index([driverId, finishedAt])
 }
 
-// The driver, or a member who had a stop on the route when the trip started.
+// The driver, or a member who had a stop on the route when the trip started
+// or got a pickup on it during the trip.
 // A rider's share is set when the trip finishes, if it is at least a cent.
 model TripParticipant {
   id          String       @id @default(uuid())

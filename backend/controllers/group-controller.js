@@ -11,7 +11,11 @@ import {
   newGroupCode,
   removeMember,
 } from "../lib/groups.js";
-import { announceCancelledTrip, cancelActiveTrip } from "../lib/trips.js";
+import {
+  announceCancelledTrip,
+  cancelActiveTrip,
+  rerouteTrip,
+} from "../lib/trips.js";
 import { checkRateLimit } from "../middleware/rate-limit.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
@@ -246,6 +250,9 @@ const routeError = (route) => {
   ) {
     return `legs must be the distance in meters (at most ${MAX_LEG_METERS}) of each leg: one per checkpoint, or one fewer when the route starts at the first checkpoint`;
   }
+  if (route.drivenMeters !== undefined && !isLeg(route.drivenMeters)) {
+    return `drivenMeters must be a distance in meters (at most ${MAX_LEG_METERS})`;
+  }
   return null;
 };
 
@@ -264,10 +271,11 @@ const slimRoute = ({ geometry, distance, duration, checkpoints, legs }) => ({
   })),
 });
 
-// Sets the route, or clears it when the body is empty. Only the driver may,
-// and not while a trip is in progress: the trip was started from it.
+// Sets the route, or clears it when the body is empty. Only the driver may.
 // geometry is the polyline6 string from the Mapbox Directions API, legs the
-// meters of each of its legs.
+// meters of each of its legs. During a trip the route is what is left of it
+// and replaces the trip's stops that are not done yet (see rerouteTrip), with
+// drivenMeters the distance since the last stop done.
 export const updateGroupRoute = async (req, res) => {
   const { id: groupId } = req.params;
   const body = req.body ?? {};
@@ -283,14 +291,29 @@ export const updateGroupRoute = async (req, res) => {
         req.user.id,
         "Only the driver can change the route",
       );
-      const tripCount = await tx.trip.count({
+      const trip = await tx.trip.findFirst({
         where: { groupId, status: "in_progress" },
+        select: {
+          id: true,
+          stops: true,
+          legMeters: true,
+          doneStops: true,
+          participants: { select: { id: true, userId: true, isDriver: true } },
+        },
       });
-      if (tripCount > 0) {
-        throw new HttpError(
-          409,
-          "The route cannot change while a trip is in progress. Finish or cancel the trip first.",
-        );
+      if (trip) {
+        const members = await tx.user.findMany({
+          where: { groupId },
+          select: { id: true },
+        });
+        await tx.trip.update({
+          where: { id: trip.id },
+          data: rerouteTrip(
+            trip,
+            route,
+            members.map((m) => m.id),
+          ),
+        });
       }
       await tx.group.update({
         where: { id: groupId },
@@ -299,6 +322,11 @@ export const updateGroupRoute = async (req, res) => {
     });
     const group = await findGroup(groupId);
     io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: group.route });
+    if (group.activeTrip) {
+      io.to(groupId).emit(SocketEvents.TRIP_UPDATED, {
+        trip: group.activeTrip,
+      });
+    }
     res.status(200).json(group);
   } catch (err) {
     sendError(res, err, "Error updating group route");

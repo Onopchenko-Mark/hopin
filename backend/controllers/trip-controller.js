@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { io, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { prisma } from "../lib/prisma.js";
@@ -12,6 +13,7 @@ import {
   formatParticipant,
   participantSelect,
   snapshotRoute,
+  withoutLocations,
 } from "../lib/trips.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
@@ -38,7 +40,7 @@ export const startTrip = async (req, res) => {
         where: { id: groupId },
         select: {
           route: true,
-          members: { select: { id: true } },
+          members: { select: { id: true, location: true } },
           trips: { where: { status: "in_progress" }, select: { id: true } },
         },
       });
@@ -54,11 +56,12 @@ export const startTrip = async (req, res) => {
         );
       }
       const memberIds = members.map((m) => m.id);
+      const driver = members.find((m) => m.id === userId);
       return tx.trip.create({
         data: {
           groupId,
           driverId: userId,
-          ...snapshotRoute(route, userId, memberIds),
+          ...snapshotRoute(route, userId, memberIds, driver.location),
         },
         select: activeTripSelect,
       });
@@ -68,6 +71,47 @@ export const startTrip = async (req, res) => {
     res.status(201).json(activeTrip);
   } catch (err) {
     sendError(res, err, "Error starting trip");
+  }
+};
+
+// The driver checks the stops off in route order and may undo the last:
+// doneStops is the new count, one more or one fewer. The current count again
+// changes nothing, so a repeated tap is harmless.
+export const updateTripProgress = async (req, res) => {
+  const { id: groupId } = req.params;
+  const { doneStops } = req.body;
+  try {
+    const trip = await prisma.$transaction(async (tx) => {
+      const group = await lockGroup(tx, groupId);
+      if (!group) throw new HttpError(404, "Group not found");
+      if (group.driverId !== req.user.id) {
+        throw new HttpError(403, "Only the driver can check off stops");
+      }
+      const trip = await tx.trip.findFirst({
+        where: { groupId, status: "in_progress" },
+        select: { id: true, stops: true, doneStops: true },
+      });
+      if (!trip) throw new HttpError(409, "No trip is in progress");
+      if (
+        Math.abs(doneStops - trip.doneStops) > 1 ||
+        doneStops > trip.stops.length
+      ) {
+        throw new HttpError(
+          409,
+          "Stops are checked off one at a time, in route order",
+        );
+      }
+      return tx.trip.update({
+        where: { id: trip.id },
+        data: { doneStops },
+        select: activeTripSelect,
+      });
+    });
+    const activeTrip = formatActiveTrip(trip);
+    io.to(groupId).emit(SocketEvents.TRIP_UPDATED, { trip: activeTrip });
+    res.status(200).json(activeTrip);
+  } catch (err) {
+    sendError(res, err, "Error updating trip progress");
   }
 };
 
@@ -224,6 +268,8 @@ export const finishTrip = async (req, res) => {
           legs: split.legs,
           computedTotalCents: split.computedTotalCents,
           totalCents: split.totalCents,
+          stops: withoutLocations(trip.stops),
+          startLocation: Prisma.DbNull,
         },
       });
       await tx.tripParticipant.updateMany({

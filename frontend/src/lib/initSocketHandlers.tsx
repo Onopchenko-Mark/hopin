@@ -8,6 +8,7 @@ import {
   resyncGroup,
   setGroupOwner,
   setActiveTrip,
+  updateActiveTrip,
   endActiveTrip,
 } from "@/stores/GroupStore";
 import { applyShare, tripFinished } from "@/stores/TripStore";
@@ -119,6 +120,11 @@ export const initSocketHandlers = (socket: Socket) => {
     setActiveTrip(trip);
     if (!drives(trip)) toast("The trip has started");
   });
+
+  // Stops checked off, or the route changed
+  socket.on(SocketEvents.TRIP_UPDATED, ({ trip }: { trip: ActiveTrip }) =>
+    updateActiveTrip(trip),
+  );
 
   socket.on(
     SocketEvents.TRIP_CANCELLED,

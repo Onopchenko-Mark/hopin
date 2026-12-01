@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { User } from "@/types/user";
 import type { ActiveTrip } from "@/types/trip";
 import toast from "react-hot-toast";
+import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { groupApi } from "@/lib/apis/groupAPI";
 import {
   confirmTripCancel,
@@ -14,8 +15,11 @@ import {
 
 // The map and the API are not part of these tests
 vi.mock("./MapStore", () => ({ clearRoute: vi.fn() }));
-vi.mock("@/lib/apis/groupAPI", () => ({ groupApi: {} }));
 vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
+vi.mock("@/lib/apis/groupAPI", () => ({
+  groupApi: { updateGroupRoute: vi.fn() },
+}));
+vi.mock("@/lib/apis/directionsAPI", () => ({ fetchRoute: vi.fn() }));
 
 const member = (id: string): User => ({
   id,
@@ -51,6 +55,23 @@ describe("updateGroupMember", () => {
     );
   });
 
+  test("a new or cleared destination puts the route out of date", () => {
+    useGroupStore.setState({ isRouteUpToDate: true });
+    updateGroupMember({ ...member("a"), name: "renamed" });
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+    const destination = {
+      id: "place",
+      name: "Library",
+      color: "#000000",
+      location: { latitude: 1, longitude: 1 },
+    };
+    updateGroupMember({ ...member("a"), destination });
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
+    useGroupStore.setState({ isRouteUpToDate: true });
+    updateGroupMember({ ...member("a"), destination: null });
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
+  });
+
   test("updating a passenger leaves the driver as is", () => {
     updateGroupMember({ ...member("a"), name: "renamed" });
     const { group } = useGroupStore.getState();
@@ -63,6 +84,9 @@ describe("the trip in progress", () => {
   const trip = (id: string): ActiveTrip => ({
     id,
     startedAt: "2026-11-30T10:00:00Z",
+    stops: [],
+    doneStops: 0,
+    resumeFrom: null,
     participants: [],
   });
 
@@ -99,6 +123,37 @@ describe("the trip in progress", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a new route measures the drive since the last stop done", async () => {
+    const start = { latitude: 1, longitude: 1 };
+    const benAt = { latitude: 2, longitude: 2 };
+    setActiveTrip({ ...trip("T1"), resumeFrom: start });
+    const route = { geometry: "", distance: 1, duration: 1, checkpoints: [] };
+    vi.mocked(fetchRoute).mockImplementation(async () => ({
+      ...route,
+      distance: 500,
+    }));
+    const driver = member("d");
+    const stop = { ...member("a"), id: "a:pickup" };
+
+    await createGroupRoute([driver, stop]);
+    // From the trip's start to the driver while no stop is done
+    expect(fetchRoute).toHaveBeenLastCalledWith([
+      { ...driver, location: start },
+      driver,
+    ]);
+    expect(groupApi.updateGroupRoute).toHaveBeenLastCalledWith(
+      "G",
+      expect.objectContaining({ drivenMeters: 500 }),
+    );
+
+    setActiveTrip({ ...trip("T1"), doneStops: 1, resumeFrom: benAt });
+    await createGroupRoute([driver, stop]);
+    expect(fetchRoute).toHaveBeenLastCalledWith([
+      { ...driver, location: benAt },
+      driver,
+    ]);
+  });
+
   test("does nothing without a group", () => {
     useGroupStore.setState({ group: undefined });
     setActiveTrip(trip("T1"));
@@ -116,8 +171,7 @@ describe("createGroupRoute", () => {
     groupApi.updateGroupRoute = vi.fn().mockRejectedValue(new Error("down"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(createGroupRoute([driver])).resolves.toBeUndefined();
-    expect(toast.error).toHaveBeenCalledWith(
-      "Failed to create group route. Please try again.",
-    );
+    // The server's reason is shown
+    expect(toast.error).toHaveBeenCalledWith("down");
   });
 });
