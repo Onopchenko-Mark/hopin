@@ -1,9 +1,9 @@
-import Image from "next/image";
 import HopinLogo from "@/components/hopin-logo";
 import SiteFooter from "@/components/SiteFooter";
 import { GoogleSignInProvider } from "@/lib/hooks/useGoogleSignIn";
 import { APP_DESCRIPTION } from "@/lib/site";
 import AuthHeading from "./AuthHeading";
+import DestinationArt from "./DestinationArt";
 
 // Sign in and sign up share this frame, so moving between them swaps only the
 // card and the heading. The row is top-aligned: centering it would move
@@ -25,14 +25,7 @@ export default function AuthLayout({
         </GoogleSignInProvider>
         <div className="flex items-center flex-col gap-12 w-full max-w-md md:pt-12">
           <AuthHeading />
-          <Image
-            className="w-2/3"
-            src="/destination.png"
-            alt="Destination Image"
-            width={250}
-            height={250}
-            priority
-          />
+          <DestinationArt />
           <p className="text-center text-lg">{APP_DESCRIPTION}</p>
         </div>
       </div>

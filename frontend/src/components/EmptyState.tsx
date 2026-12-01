@@ -14,14 +14,14 @@ const RouteDoodle = () => (
       cx="34"
       cy="86"
       r="8"
-      className="fill-white stroke-orange-600"
+      className="fill-surface stroke-orange-600"
       strokeWidth="4"
     />
     <path
       d="M122 12a14 14 0 0 1 14 14c0 11-14 24-14 24s-14-13-14-24a14 14 0 0 1 14-14z"
       className="fill-orange-600"
     />
-    <circle cx="122" cy="26" r="5" className="fill-white" />
+    <circle cx="122" cy="26" r="5" className="fill-surface" />
   </svg>
 );
 

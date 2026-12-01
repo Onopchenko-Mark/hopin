@@ -1,7 +1,7 @@
 "use client";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import Image from "next/image";
+import GoogleIcon from "@/components/GoogleIcon";
 import { useState } from "react";
 import { authApi } from "@/lib/apis/authAPI";
 import {
@@ -131,13 +131,7 @@ export default function SignUp() {
             });
           }}
         >
-          <Image
-            className="w-1/9"
-            src="/google.png"
-            alt=""
-            width={48}
-            height={48}
-          />
+          <GoogleIcon />
           <span>Sign up with Google</span>
         </button>
       )}

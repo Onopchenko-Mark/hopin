@@ -26,7 +26,9 @@ export const MemberChip = ({
     )}
     style={{
       borderColor: color ?? "var(--color-gray-300)",
-      backgroundColor: color ? `${color}1A` : "var(--color-gray-100)",
+      backgroundColor: color
+        ? `color-mix(in srgb, ${color} 10%, transparent)`
+        : "var(--color-gray-100)",
     }}
   >
     <span

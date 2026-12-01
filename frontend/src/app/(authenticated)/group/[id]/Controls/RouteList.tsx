@@ -248,7 +248,8 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
     transition,
     // The member's color marks the stop, as on the map
     borderLeftColor: item.user.color,
-    backgroundColor: `${item.user.color}14`, // The same color at ~8% alpha
+    // The same color at 8%; color-mix takes hsl() as well as hex colors
+    backgroundColor: `color-mix(in srgb, ${item.user.color} 8%, transparent)`,
   };
 
   return (
@@ -296,7 +297,14 @@ const DropoffInfo = ({
     <div className="w-full flex justify-between items-center rounded-md overflow-hidden gap-2">
       <div className="flex gap-3 items-center min-w-0 flex-1">
         <div className="flex-shrink-0">
-          <MapPin className="w-6 h-6" style={{ color: user.color }} />
+          {/* Filled in the member color; the outline keeps every hue
+              visible in both themes */}
+          <MapPin
+            aria-hidden
+            className="w-6 h-6 text-gray-900"
+            fill={user.color}
+            strokeWidth={1.5}
+          />
         </div>
         <div className="flex flex-col gap-0 items-start min-w-0 flex-1">
           <div className="text-base text-gray-800 font-medium truncate w-full">

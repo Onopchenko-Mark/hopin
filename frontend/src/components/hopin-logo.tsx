@@ -7,6 +7,7 @@ export default function HopinLogo() {
       className="flex items-center gap-2 rounded-md text-gray-900"
     >
       {/* currentColor follows the link's text color, so it flips with the theme */}
+      {/* The favicon (app/icon.svg) uses the same path */}
       <svg
         viewBox="0 0 49 49"
         width={28}

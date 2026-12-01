@@ -2,7 +2,7 @@
 
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import Image from "next/image";
+import GoogleIcon from "@/components/GoogleIcon";
 import { useEffect, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
@@ -118,13 +118,7 @@ export default function SignIn() {
           className="border-1 border-gray-600 rounded-sm p-2 mt-4 flex justify-center items-center gap-2"
           onClick={handleGoogleSignIn}
         >
-          <Image
-            className="w-1/9"
-            src="/google.png"
-            alt=""
-            width={48}
-            height={48}
-          />
+          <GoogleIcon />
           <span>Sign in with Google</span>
         </button>
       )}

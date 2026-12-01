@@ -109,10 +109,10 @@ describe("scope", () => {
     ["/home", true],
     ["/group/ABCD-EFGH", true],
     // Files and images never cost a backend call
-    ["/car.png", false],
+    ["/car.svg", false],
     ["/favicon.ico", false],
     ["/_next/static/chunks/main.js", false],
-    ["/_next/image?url=%2Fcar.png&w=32&q=75", false],
+    ["/_next/image?url=%2Fcar.svg&w=32&q=75", false],
     ["/api/auth/session", false],
   ])("%s runs the middleware: %s", (path, runs) => {
     const url = `http://localhost:3000${path}`;

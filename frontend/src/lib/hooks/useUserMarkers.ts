@@ -117,7 +117,7 @@ const createUserMarker = (user: User, isCurrent: boolean): mapboxgl.Marker => {
   el.className = "user-marker flex flex-col items-center justify-center gap-1";
 
   const circle = document.createElement("div");
-  circle.className = `relative rounded-full overflow-hidden border-2 border-white ${
+  circle.className = `relative rounded-full overflow-hidden border-2 border-white bg-surface ${
     isCurrent ? "w-12 h-12 shadow-lg" : "w-10 h-10 shadow-md"
   }`;
   const avatar = avatarSrc(user.avatar);
@@ -193,6 +193,7 @@ const createPersonIcon = () => {
     fill: "none",
     stroke: "currentColor",
     "stroke-width": "1",
+    "aria-hidden": "true",
     class: "w-full h-full text-gray-500",
   });
   svg.append(
@@ -212,8 +213,9 @@ const createDriverMarker = (
     "driver-marker flex flex-col items-center justify-center gap-1";
 
   const carImg = document.createElement("img");
-  carImg.src = "/car.png";
+  carImg.src = "/car.svg";
   carImg.style.width = "50px";
+  carImg.style.height = "50px";
   carImg.style.transformOrigin = "center";
   carImg.alt = `${driver.name || "Driver"}'s car marker`;
 
