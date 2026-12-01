@@ -21,14 +21,14 @@ type SectionStyle = {
 const sectionStyles: Record<SectionType, SectionStyle> = {
   passenger: {
     height: "h-fit",
-    bgColor: "bg-[#D1FCC2]",
-    textColor: "text-[#0B6B21]",
+    bgColor: "bg-[#D1FCC2] dark:bg-green-50",
+    textColor: "text-[#0B6B21] dark:text-green-800",
     bgImage: "linear-gradient(159deg, #108A2C 13.79%, #095019 122.63%)",
   },
   driver: {
     height: "h-fit",
-    bgColor: "bg-[#FCC2E8]",
-    textColor: "text-[#8A1076]",
+    bgColor: "bg-[#FCC2E8] dark:bg-[#3a1033]",
+    textColor: "text-[#8A1076] dark:text-[#f0a6e0]",
     bgImage: "linear-gradient(159deg, #8A107E 13.79%, #500934 122.63%)",
   },
 };

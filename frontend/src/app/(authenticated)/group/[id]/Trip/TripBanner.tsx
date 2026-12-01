@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CarFront } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
+import { focusMain } from "@/components/Dialog";
 import { MemberChip } from "@/components/trips/TripParts";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { useGroupStore } from "@/stores/GroupStore";
@@ -34,6 +35,8 @@ export default function TripBanner() {
     try {
       // The trip_cancelled event ends the trip in the group
       await tripApi.cancel(groupId);
+      // The banner and its focused button go away with the trip
+      focusMain();
     } catch (error) {
       toast.error(errorMessage(error, "Could not cancel the trip."));
     } finally {

@@ -130,7 +130,10 @@ function DonatePanel() {
     if (!amount) return;
     setRedirecting(true);
     try {
-      const { url } = await donationApi.createCheckout(amount);
+      const { url } = await donationApi.createCheckout(
+        amount,
+        window.location.pathname,
+      );
       window.location.assign(url);
     } catch (error) {
       console.error("Failed to start the donation:", error);

@@ -46,7 +46,11 @@ const LocationInputsSection = () => {
     }
   };
 
-  const handleConfirm = async () => {
+  // The pressed button goes away, so focus moves to the input rather than
+  // the page. Only when pressed from the keyboard (a click with detail 0):
+  // after a tap, focusing the input would open the phone's keyboard.
+  const handleConfirm = async (e: React.MouseEvent) => {
+    const fromKeyboard = e.detail === 0;
     if (!destination) {
       toast.error("Please set a destination first.");
       return;
@@ -55,10 +59,14 @@ const LocationInputsSection = () => {
     setDestinationChanged(false);
     previewing.current = null;
     locationInputRef.current?.reset(); // Reset LocationInput state and preview
+    if (fromKeyboard) locationInputRef.current?.focus();
   };
 
-  const handleClear = async () => {
-    await saveDestination(null);
+  const handleClear = async (e: React.MouseEvent) => {
+    const fromKeyboard = e.detail === 0;
+    if ((await saveDestination(null)) && fromKeyboard) {
+      locationInputRef.current?.focus();
+    }
   };
 
   // Previews the route from here to the picked place, visible only to this

@@ -145,8 +145,13 @@ describe("creating and joining", () => {
     const first = await makeGroup(a, b);
     const other = await makeGroup(c);
 
-    expect((await as(a).post("/api/groups")).status).toBe(409);
-    expect((await as(b).post("/api/groups")).status).toBe(409);
+    for (const owner of [a, b]) {
+      const res = await as(owner).post("/api/groups");
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe(
+        "You are already in a group. Leave it first.",
+      );
+    }
     expect((await as(b).post(`/api/groups/${other}/join`)).status).toBe(409);
     expect((await as(b).post(`/api/groups/${first}/join`)).status).toBe(409);
     expect((await userRow(b)).groupId).toBe(first);

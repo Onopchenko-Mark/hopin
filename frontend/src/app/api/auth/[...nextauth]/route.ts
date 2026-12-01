@@ -31,6 +31,10 @@ const authOptions = {
     maxAge: 24 * 60 * 60,
   },
 
+  // A Google sign-in that fails or is cancelled comes back to the sign-in
+  // card with ?error, instead of NextAuth's own unstyled pages
+  pages: { signIn: "/", error: "/" },
+
   providers: [
     CredentialsProvider({
       credentials: {

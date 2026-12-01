@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { ChevronRight } from "lucide-react";
 import Button from "@/components/buttons/Button";
 import {
@@ -38,10 +39,18 @@ const DriverSummary = ({ trip }: { trip: TripListItem }) => {
   );
 };
 
+// The trip whose detail "All trips" leaves, so its row gets focus back
+let returningFrom: string | null = null;
+export const backToTrips = (id: string) => {
+  returningFrom = id;
+  openAccount("trips");
+};
+
 const TripRow = ({ trip }: { trip: TripListItem }) => (
   <li>
     <button
       type="button"
+      data-trip={trip.id}
       onClick={() => openAccount("trips", trip.id)}
       className="w-full flex items-center gap-4 p-4 text-left rounded-xl bg-surface ring-1 ring-gray-200 hover:ring-orange-500 transition-shadow"
     >
@@ -82,17 +91,36 @@ export default function TripsPage() {
   const groupId = useGroupStore((s) => s.group?.id);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  // A row to focus once the list shows it: the trip just left, or the first
+  // one "Load more" brought (the button is disabled meanwhile, and gone
+  // after the last page, so focus is lost)
+  const focusTrip = useRef(returningFrom);
 
   useEffect(() => {
+    returningFrom = null;
     loadTrips().catch((e) => setError(errorMessage(e)));
   }, []);
 
+  useEffect(() => {
+    if (!focusTrip.current) return;
+    const row = list.current?.querySelector<HTMLElement>(
+      `[data-trip="${focusTrip.current}"]`,
+    );
+    if (!row) return;
+    row.focus();
+    focusTrip.current = null;
+  });
+
   const more = async () => {
+    const shown = trips?.length ?? 0;
     setLoadingMore(true);
     try {
       await loadTrips(true);
+      focusTrip.current = useTripStore.getState().trips?.[shown]?.id ?? null;
     } catch (e) {
-      setError(errorMessage(e));
+      // A toast keeps the loaded trips and the button, so it can be retried
+      toast.error(errorMessage(e));
     } finally {
       setLoadingMore(false);
     }
@@ -123,7 +151,7 @@ export default function TripsPage() {
           </EmptyState>
         </div>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul ref={list} className="flex flex-col gap-3">
           {trips.map((trip) => (
             <TripRow key={trip.id} trip={trip} />
           ))}

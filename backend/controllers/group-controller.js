@@ -40,8 +40,15 @@ export const createGroup = async (req, res) => {
   const userId = req.user.id;
   const groupId = newGroupCode();
   try {
-    // ownerId is unique, so a parallel create by the same user fails here
     await prisma.$transaction(async (tx) => {
+      // Owners are in their group, so without this they would hit the
+      // unique ownerId below and get a generic conflict message
+      if (
+        await tx.user.count({ where: { id: userId, groupId: { not: null } } })
+      ) {
+        throw new HttpError(409, "You are already in a group. Leave it first.");
+      }
+      // ownerId is unique, so a parallel create by the same user fails here
       await tx.group.create({ data: { id: groupId, ownerId: userId } });
       await enterGroup(tx, userId, groupId);
     });

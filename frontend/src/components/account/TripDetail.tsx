@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
@@ -9,7 +9,7 @@ import { formatDate } from "@/components/trips/TripParts";
 import { loadTrip, updateShare, useTripStore } from "@/stores/TripStore";
 import { useUserStore } from "@/stores/UserStore";
 import { shareActions } from "@/lib/shares";
-import { openAccount } from "@/lib/accountModal";
+import { backToTrips } from "./TripsTab";
 import { Participant, ShareStatus } from "@/types/trip";
 
 const small = "px-3 py-1 text-sm";
@@ -19,6 +19,24 @@ export default function TripDetail({ id }: { id: string }) {
   const userId = useUserStore((s) => s.user?.id);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // The participant whose share just changed: the button pressed was
+  // disabled meanwhile and may be replaced, so focus goes to their first one
+  const refocus = useRef<string | null>(null);
+
+  // The row clicked to get here is gone, so focus starts on the way back
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    root.current
+      ?.querySelector<HTMLElement>(`[data-share="${refocus.current}"]`)
+      ?.focus();
+    refocus.current = null;
+  });
 
   useEffect(() => {
     setError(null);
@@ -37,6 +55,7 @@ export default function TripDetail({ id }: { id: string }) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update share.");
     } finally {
+      refocus.current = p.id;
       setBusy(null);
     }
   };
@@ -49,6 +68,7 @@ export default function TripDetail({ id }: { id: string }) {
         variant={a.variant}
         className={small}
         disabled={busy === p.id}
+        data-share={p.id}
         aria-label={a.ariaLabel}
         onClick={() => change(p, a.status)}
       />
@@ -61,10 +81,11 @@ export default function TripDetail({ id }: { id: string }) {
       : undefined;
 
   return (
-    <div className="max-w-3xl flex flex-col gap-4 pt-2">
+    <div ref={root} className="max-w-3xl flex flex-col gap-4 pt-2">
       <button
+        ref={back}
         type="button"
-        onClick={() => openAccount("trips")}
+        onClick={() => backToTrips(id)}
         className="flex items-center gap-1 self-start text-orange-700 hover:underline"
       >
         <ChevronLeft aria-hidden className="w-4 h-4" />
@@ -89,6 +110,7 @@ export default function TripDetail({ id }: { id: string }) {
           {trip.status === "finished" ? (
             <TripBreakdown
               trip={trip}
+              Heading="h4"
               actions={actions}
               sharesNote={sharesNote}
             />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { UserCircle2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { validateName } from "@/utils/sanitize";
@@ -9,6 +9,7 @@ import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
 import Button from "@/components/buttons/Button";
+import { setUnsavedChanges } from "@/lib/accountModal";
 
 interface FormData {
   name: string;
@@ -28,6 +29,26 @@ function UserAccount() {
   const [imageLoadError, setImageLoadError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(isEditing);
+
+  // A changed name or a new picture is not thrown away without asking
+  const unsaved =
+    isEditing &&
+    (formData.name !== (user?.name || "") || formData.avatar instanceof File);
+  useEffect(() => {
+    setUnsavedChanges(unsaved);
+    return () => setUnsavedChanges(false);
+  }, [unsaved]);
+
+  // The button pressed goes away as the form opens or closes, so focus
+  // moves to the name field, or back to "Edit profile"
+  useEffect(() => {
+    if (wasEditing.current === isEditing) return;
+    wasEditing.current = isEditing;
+    (isEditing ? nameField : editButton).current?.focus();
+  }, [isEditing]);
 
   // Initialize form data when user changes or editing starts
   const initializeFormData = useCallback(() => {
@@ -287,6 +308,7 @@ function UserAccount() {
                       Username
                     </label>
                     <input
+                      ref={nameField}
                       id="name"
                       type="text"
                       name="name"
@@ -381,6 +403,7 @@ function UserAccount() {
                 {/* Action Buttons */}
                 <div className="flex gap-3 flex-col md:flex-row">
                   <Button
+                    ref={editButton}
                     text="Edit profile"
                     onClick={handleEditToggle}
                     className="px-5 py-2 text-base"

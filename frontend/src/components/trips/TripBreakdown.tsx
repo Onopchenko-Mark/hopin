@@ -2,22 +2,24 @@ import { formatCents } from "@/lib/money";
 import { Participant, Trip } from "@/types/trip";
 import { MemberChip, ShareStatusBadge, formatKm } from "./TripParts";
 
-const heading = "text-lg font-semibold text-gray-800";
+const heading = "text-lg font-semibold tracking-tighter text-gray-800";
 const cell = "px-2 sm:px-3 py-2 align-top";
 // Phones show the distance under the stops instead of in its own column
 const wide = "hidden sm:table-cell";
 
 // A finished trip: what each leg cost and who shared it, the extras, the
 // totals and every share. actions renders the buttons for a share, and
-// sharesNote explains them.
+// sharesNote explains them. Heading sits one level below the title above it.
 export default function TripBreakdown({
   trip,
   actions,
   sharesNote,
+  Heading = "h3",
 }: {
   trip: Trip;
   actions?: (participant: Participant) => React.ReactNode;
   sharesNote?: React.ReactNode;
+  Heading?: "h3" | "h4";
 }) {
   const byId = new Map(trip.participants.map((p) => [p.id, p]));
   const overridden = trip.totalCents !== trip.computedTotalCents;
@@ -25,7 +27,7 @@ export default function TripBreakdown({
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
-        <h2 className={heading}>Legs</h2>
+        <Heading className={heading}>Legs</Heading>
         <p className="label">
           Fuel at ${trip.gasPrice}/L and {trip.fuelEfficiency} L/100km. Each leg
           is shared by everyone aboard, the driver included.
@@ -107,7 +109,7 @@ export default function TripBreakdown({
 
       {trip.extras && trip.extras.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className={heading}>Extras</h2>
+          <Heading className={heading}>Extras</Heading>
           <p className="label">Split by everyone who came.</p>
           <ul className="flex flex-col divide-y divide-gray-200 rounded-lg border border-gray-200 text-sm">
             {trip.extras.map((extra, i) => (
@@ -121,7 +123,7 @@ export default function TripBreakdown({
       )}
 
       <section className="flex flex-col gap-2">
-        <h2 className={heading}>Shares</h2>
+        <Heading className={heading}>Shares</Heading>
         {sharesNote && <p className="label">{sharesNote}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-gray-700">Distance</dt>

@@ -23,6 +23,7 @@ type AutocompleteInputProps = {
 
 export type LocationInputRef = {
   reset: () => void;
+  focus: () => void;
 };
 
 const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
@@ -34,6 +35,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
     // Bumped to drop answers to searches that are no longer wanted
     const latestSearch = useRef(0);
     const resultsRef = useRef<HTMLUListElement>(null);
+    const wrapper = useRef<HTMLDivElement>(null);
     const listId = useId();
     const open = results.length > 0;
 
@@ -51,6 +53,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
         isSelectionInProgress.current = false;
         clearRoute("user"); // Clear user route when resetting
       },
+      focus: () => wrapper.current?.querySelector("input")?.focus(),
     }));
 
     const debouncedFetchSuggestions = useMemo(
@@ -121,7 +124,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
     };
 
     return (
-      <div className="relative w-full">
+      <div ref={wrapper} className="relative w-full">
         <Input
           name="location"
           placeholder={placeholder}
@@ -139,10 +142,7 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          onBlur={() => {
-            // Close results after a short delay to allow onClick to fire
-            setTimeout(closeResults, 100);
-          }}
+          onBlur={closeResults}
         />
 
         {open && (
@@ -150,6 +150,9 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
             ref={resultsRef}
             id={listId}
             role="listbox"
+            // Keeps focus in the input, so the list stays open until a
+            // click lands, however long the press, or its scrollbar is used
+            onMouseDown={(e) => e.preventDefault()}
             className="absolute z-20 bg-surface border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
           >
             {results.map((place, index) => (

@@ -418,5 +418,7 @@ describe("a demo visitor", () => {
       .field("name", "Recruiter");
     expect(rename.status).toBe(200);
     expect(rename.body.name).toBe("Recruiter");
+    // The app keeps treating it as a demo after a save
+    expect(rename.body.demoExpiresAt).toEqual(expect.any(String));
   });
 });

@@ -19,10 +19,11 @@ export function getDonationOptions(req, res) {
 }
 
 // Opens a Stripe Checkout for a one-time donation of the amount the route
-// has validated. The webhook records it once Stripe reports it paid.
+// has validated. The webhook records it once Stripe reports it paid. Stripe
+// sends the donor back to returnTo (validated too) with the donate tab open.
 export async function createDonationCheckout(req, res) {
   const userId = req.user.id;
-  const returnUrl = `${process.env.CLIENT_URI}/home?account=donate&donation=`;
+  const returnUrl = `${process.env.CLIENT_URI}${req.body.returnTo}?account=donate&donation=`;
   try {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",

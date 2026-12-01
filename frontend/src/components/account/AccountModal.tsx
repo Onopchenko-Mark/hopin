@@ -21,6 +21,7 @@ import { STRIPE_ENABLED } from "@/lib/flags";
 import {
   AccountTab,
   closeAccount,
+  mayLeave,
   openAccount,
   useAccountTab,
 } from "@/lib/accountModal";
@@ -74,6 +75,7 @@ function AccountDialog({
     <Dialog
       labelledBy="account-title"
       onClose={closeAccount}
+      mayClose={mayLeave}
       closeOnBackdrop
       className={clsx(
         "p-0 overflow-hidden rounded-2xl shadow-xl ring-1 ring-black/5 dark:ring-white/10 max-w-none max-h-none",
@@ -116,7 +118,7 @@ function AccountDialog({
             ))}
             <button
               type="button"
-              onClick={() => signOut()}
+              onClick={() => mayLeave() && signOut()}
               className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base text-gray-600 hover:bg-surface/60 hover:text-red-700 md:mt-auto"
             >
               <LogOut aria-hidden className="h-5 w-5 text-gray-500" />
@@ -134,10 +136,12 @@ function AccountDialog({
               {label}
             </h2>
             {/* Closes the dialog like Escape does, so its close event is
-                the one way out and a double click steps back only once */}
+                the one way out and a double click steps back only once.
+                Keeping unsaved changes stops it from submitting. */}
             <form method="dialog">
               <button
                 aria-label="Close"
+                onClick={(event) => mayLeave() || event.preventDefault()}
                 className="-mr-2 rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
               >
                 <X aria-hidden className="h-5 w-5" />
@@ -153,7 +157,7 @@ function AccountDialog({
               (tripId ? <TripDetail id={tripId} /> : <TripsTab />)}
             {tab === "appearance" && <ThemePicker />}
             {tab === "donate" && <DonateTab />}
-            {tab === "privacy" && <PrivacyPolicy />}
+            {tab === "privacy" && <PrivacyPolicy nested />}
           </div>
         </section>
       </div>

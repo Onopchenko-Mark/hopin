@@ -141,6 +141,25 @@ describe("checkout", () => {
     [{ amount: "500" }],
     [{}],
     [{ amount: 500, currency: "usd" }],
+    // Anything but the app's own pages a donation starts from
+    ...[
+      "https://evil.example",
+      "//evil.example",
+      "/home/",
+      "/home?x=1",
+      "/home#x",
+      "/group/../home",
+      "/group/ABCD-EFG2/../..",
+      "/group/",
+      "/group/AB_C",
+      "/group/%2e%2e",
+      "/group/ABCD-EFGH-JKLM-NPQR",
+      "/account",
+      "home",
+      "/home\n",
+      "",
+      42,
+    ].map((returnTo) => [{ amount: 500, returnTo }]),
   ])("%j is a 400 and never reaches Stripe", async (body) => {
     const create = vi.spyOn(stripe.checkout.sessions, "create");
     const a = await createUser();
@@ -183,6 +202,27 @@ describe("checkout", () => {
       // No Stripe customer, product or price is used or made
       expect(params).not.toHaveProperty("customer");
       expect(params.line_items[0]).not.toHaveProperty("price");
+    },
+  );
+
+  test.each([
+    [undefined, "/home"],
+    ["/home", "/home"],
+    ["/group/ABCD-EF23", "/group/ABCD-EF23"],
+    ["/group/k3x-042", "/group/k3x-042"],
+  ])(
+    "returnTo %j sends the donor back to %s with the donate tab open",
+    async (returnTo, path) => {
+      const create = vi
+        .spyOn(stripe.checkout.sessions, "create")
+        .mockResolvedValue({ id: "cs_1", url: "https://checkout.example" });
+      const a = await createUser();
+
+      expect((await checkout(a, { amount: 500, returnTo })).status).toBe(200);
+      expect(create.mock.calls[0][0]).toMatchObject({
+        success_url: `http://localhost:3000${path}?account=donate&donation=success`,
+        cancel_url: `http://localhost:3000${path}?account=donate&donation=canceled`,
+      });
     },
   );
 

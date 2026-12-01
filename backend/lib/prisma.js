@@ -51,4 +51,5 @@ export const userSafeSelect = {
   createdAt: true,
   updatedAt: true,
   groupId: true,
+  demoExpiresAt: true,
 };

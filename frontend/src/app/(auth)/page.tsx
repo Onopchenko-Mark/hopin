@@ -12,10 +12,14 @@ export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
   const googleEnabled = useGoogleSignIn();
 
-  // Set when an expired or revoked session was signed out
+  // Set when an expired or revoked session was signed out, or when a Google
+  // sign-in did not complete
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("expired")) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("expired")) {
       setErrorMessage("Your session has expired. Please sign in again.");
+    } else if (params.has("error")) {
+      setErrorMessage("Google sign-in did not complete. Please try again.");
     }
   }, []);
 
@@ -117,7 +121,7 @@ export default function SignIn() {
           <Image
             className="w-1/9"
             src="/google.png"
-            alt="Google Logo"
+            alt=""
             width={48}
             height={48}
           />

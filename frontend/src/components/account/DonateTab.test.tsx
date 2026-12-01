@@ -54,6 +54,7 @@ test.each([
 );
 
 test("donates the chosen preset through Stripe Checkout", async () => {
+  window.history.replaceState(null, "", "/group/ABCD-EF23?account=donate");
   vi.mocked(donationApi.createCheckout).mockReturnValue(new Promise(() => {}));
   render(<Donate />);
   // The middle amount is preselected
@@ -63,7 +64,10 @@ test("donates the chosen preset through Stripe Checkout", async () => {
   expect(preset.checked).toBe(true);
   act(() => screen.getByRole("radio", { name: "$10" }).click());
   act(() => screen.getByRole("button", { name: "Donate $10" }).click());
-  expect(donationApi.createCheckout).toHaveBeenCalledWith(1000);
+  expect(donationApi.createCheckout).toHaveBeenCalledWith(
+    1000,
+    "/group/ABCD-EF23",
+  );
   expect(
     screen.getByRole("button", { name: "Opening Stripe..." }),
   ).toBeTruthy();

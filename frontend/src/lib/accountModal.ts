@@ -32,14 +32,28 @@ const write = (change: (params: URLSearchParams) => void, push = false) => {
 };
 const opened = () => window.history.state?.account === true;
 
+// A tab with unsaved changes (the profile form) says so here, and leaving
+// it inside the app (closing the modal, another tab, signing out) asks
+// first. Back is not asked: the URL has already changed by then.
+let unsaved = false;
+export const setUnsavedChanges = (value: boolean) => {
+  unsaved = value;
+};
+// True when nothing is unsaved or the user agrees to discard it
+export const mayLeave = () =>
+  !unsaved || window.confirm("Discard your unsaved changes?");
+
 // Opens the modal on a tab, or moves it there when it is open
-export const openAccount = (tab: AccountTab = "profile", tripId?: string) =>
+export const openAccount = (tab: AccountTab = "profile", tripId?: string) => {
+  const current = new URLSearchParams(window.location.search).get(TAB);
+  if (current !== tab && !mayLeave()) return;
   write((params) => {
     params.set(TAB, tab);
     if (tripId) params.set(TRIP, tripId);
     else params.delete(TRIP);
     if (tab !== "donate") params.delete(DONATION);
-  }, !new URLSearchParams(window.location.search).has(TAB));
+  }, current === null);
+};
 
 export const closeAccount = () => {
   if (opened()) window.history.back();

@@ -19,21 +19,26 @@ const Ext = ({ href, children }: { href: string; children: string }) => (
     {children}
   </a>
 );
-export default function PrivacyPolicy() {
+
+// Its headings sit one level below the title it is shown under: the page's
+// h1, or with nested the account window's h2
+export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
+  const Heading = nested ? "h3" : "h2";
+  const Subheading = nested ? "h4" : "h3";
   return (
     <div className="flex flex-col gap-4 font-body text-gray-800 leading-relaxed break-words [&_code]:text-[0.9em]">
       <p className="text-gray-600">Effective date: December 1, 2026</p>
       <p>
         HopIn is a web app for planning carpools with friends: a group shares a
         live map, the driver gets a route past every pickup, and the fuel cost
-        of a trip is split fairly. This page explains what HopIn collects, why,
-        who else receives it and how to delete it.
+        of a trip is split fairly. This policy explains what HopIn collects,
+        why, who else receives it and how to delete it.
       </p>
 
       <section aria-labelledby="who" className="flex flex-col gap-3">
-        <h2 id="who" className={h2}>
+        <Heading id="who" className={h2}>
           Who runs HopIn
-        </h2>
+        </Heading>
         <p>
           HopIn is a portfolio project run by Mark Onopchenko as an individual,
           not a company. Its code is open source on{" "}
@@ -43,11 +48,11 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="collect" className="flex flex-col gap-3">
-        <h2 id="collect" className={h2}>
+        <Heading id="collect" className={h2}>
           What HopIn collects and why
-        </h2>
+        </Heading>
 
-        <h3 className={h3}>Your account</h3>
+        <Subheading className={h3}>Your account</Subheading>
         <ul className={list}>
           <li>
             Your name and email address, to identify you and sign you in. Other
@@ -60,7 +65,7 @@ export default function PrivacyPolicy() {
           <li>A map color picked for you, and when the account was created.</li>
         </ul>
 
-        <h3 className={h3}>Demo accounts</h3>
+        <Subheading className={h3}>Demo accounts</Subheading>
         <ul className={list}>
           <li>
             &quot;Try the demo&quot; creates a temporary demo account without
@@ -92,7 +97,7 @@ export default function PrivacyPolicy() {
           </li>
         </ul>
 
-        <h3 className={h3}>Google sign-in</h3>
+        <Subheading className={h3}>Google sign-in</Subheading>
         <p>
           If you choose to sign in with Google, Google shares your name, email
           address and profile picture with HopIn (the basic &quot;openid email
@@ -103,7 +108,7 @@ export default function PrivacyPolicy() {
           else in your Google account.
         </p>
 
-        <h3 className={h3}>Profile picture</h3>
+        <Subheading className={h3}>Profile picture</Subheading>
         <p>
           Optional. An uploaded picture is re-encoded, which drops hidden
           metadata such as the GPS position a photo can carry, scaled down to at
@@ -113,7 +118,7 @@ export default function PrivacyPolicy() {
           the old file.
         </p>
 
-        <h3 className={h3}>Your location</h3>
+        <Subheading className={h3}>Your location</Subheading>
         <ul className={list}>
           <li>
             Only if you allow it in your browser. While a signed-in HopIn page
@@ -155,7 +160,7 @@ export default function PrivacyPolicy() {
           </li>
         </ul>
 
-        <h3 className={h3}>Groups and destinations</h3>
+        <Subheading className={h3}>Groups and destinations</Subheading>
         <p>
           HopIn stores which group you are in, when you joined, and whether you
           own the group or drive. Your destination is the place you pick (its
@@ -164,7 +169,7 @@ export default function PrivacyPolicy() {
           clear it or leave the group.
         </p>
 
-        <h3 className={h3}>Trips and fare splits</h3>
+        <Subheading className={h3}>Trips and fare splits</Subheading>
         <p>
           When the driver starts a trip, HopIn records who is on it, the names
           of the stops in order (not their coordinates) and the distance of each
@@ -177,7 +182,7 @@ export default function PrivacyPolicy() {
           is in progress.
         </p>
 
-        <h3 className={h3}>Donations</h3>
+        <Subheading className={h3}>Donations</Subheading>
         <p>
           Donating is optional and only adds a supporter crown next to your
           name; it unlocks nothing. Payment happens on Stripe&apos;s checkout
@@ -191,9 +196,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="others" className="flex flex-col gap-3">
-        <h2 id="others" className={h2}>
+        <Heading id="others" className={h2}>
           Who else receives data
-        </h2>
+        </Heading>
         <ul className={list}>
           <li>
             <strong>Mapbox</strong> provides the maps, place search and driving
@@ -244,13 +249,13 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="cookies" className="flex flex-col gap-3">
-        <h2 id="cookies" className={h2}>
+        <Heading id="cookies" className={h2}>
           Cookies and browser storage
-        </h2>
+        </Heading>
         <p>
-          HopIn sets only the cookies sign-in needs (over HTTPS their names
-          start with __Secure- or __Host-), and no tracking or advertising
-          cookies:
+          HopIn sets only the cookies sign-in and your appearance choice need
+          (over HTTPS the sign-in cookies&apos; names start with __Secure- or
+          __Host-), and no tracking or advertising cookies:
         </p>
         <ul className={list}>
           <li>
@@ -272,6 +277,11 @@ export default function PrivacyPolicy() {
             Google sign-in, to check that the answer from Google belongs to it,
             and expire after 15 minutes.
           </li>
+          <li>
+            <code>theme</code> remembers whether you picked System, Light or
+            Dark in the Appearance tab of the account window, so pages load in
+            it. It holds only that choice and lasts a year.
+          </li>
         </ul>
         <p>
           In local storage, Mapbox&apos;s map library keeps a random identifier
@@ -281,9 +291,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="logs" className="flex flex-col gap-3">
-        <h2 id="logs" className={h2}>
+        <Heading id="logs" className={h2}>
           Server logs and abuse protection
-        </h2>
+        </Heading>
         <ul className={list}>
           <li>
             The web server in front of HopIn logs each request: your IP address,
@@ -315,13 +325,13 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="delete" className="flex flex-col gap-3">
-        <h2 id="delete" className={h2}>
+        <Heading id="delete" className={h2}>
           How long data is kept and how to delete it
-        </h2>
+        </Heading>
         <p>
           HopIn keeps your data while your account exists. You can delete your
-          account at any time on the Account page (Delete), or by emailing{" "}
-          <Mail />. Deleting it immediately:
+          account at any time in the Profile tab of the account window (Delete
+          account), or by emailing <Mail />. Deleting it immediately:
         </p>
         <ul className={list}>
           <li>
@@ -363,18 +373,18 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="choices" className="flex flex-col gap-3">
-        <h2 id="choices" className={h2}>
+        <Heading id="choices" className={h2}>
           Your choices
-        </h2>
+        </Heading>
         <ul className={list}>
           <li>
-            <strong>Access:</strong> the Account and Trips pages show your
-            profile and your trips. Email <Mail /> for a copy of everything
-            HopIn holds about you.
+            <strong>Access:</strong> the Profile and Trips tabs of the account
+            window show your profile and your trips. Email <Mail /> for a copy
+            of everything HopIn holds about you.
           </li>
           <li>
-            <strong>Correction:</strong> change your name and profile picture on
-            the Account page; email for anything else.
+            <strong>Correction:</strong> change your name and profile picture in
+            the Profile tab of the account window; email for anything else.
           </li>
           <li>
             <strong>Deletion:</strong> delete your account in the app or by
@@ -398,9 +408,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="google" className="flex flex-col gap-3">
-        <h2 id="google" className={h2}>
+        <Heading id="google" className={h2}>
           Google user data
-        </h2>
+        </Heading>
         <p>
           HopIn&apos;s use and transfer of information received from Google APIs
           adheres to the{" "}
@@ -415,9 +425,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="security" className="flex flex-col gap-3">
-        <h2 id="security" className={h2}>
+        <Heading id="security" className={h2}>
           Security
-        </h2>
+        </Heading>
         <p>
           All traffic uses HTTPS, and browsers are told to always use it (HSTS).
           Passwords are stored only as bcrypt hashes. The database and the cache
@@ -429,9 +439,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="children" className="flex flex-col gap-3">
-        <h2 id="children" className={h2}>
+        <Heading id="children" className={h2}>
           Children
-        </h2>
+        </Heading>
         <p>
           HopIn is not intended for children under 13 and does not knowingly
           collect their data. If you believe a child under 13 has an account,
@@ -440,9 +450,9 @@ export default function PrivacyPolicy() {
       </section>
 
       <section aria-labelledby="changes" className="flex flex-col gap-3">
-        <h2 id="changes" className={h2}>
+        <Heading id="changes" className={h2}>
           Changes to this policy
-        </h2>
+        </Heading>
         <p>
           When this policy changes, the effective date at the top changes too,
           and significant changes are described on this page. Every past version

@@ -7,7 +7,8 @@
 }
 
 /* Dark mode follows the system setting unless the user picked a theme on
-   the Appearance page, which puts data-theme on <html> (see lib/theme.ts) */
+   the Appearance tab of the account window, which puts data-theme on <html>
+   (see lib/theme.ts) */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;

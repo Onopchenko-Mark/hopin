@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { User } from "@/types/user";
 import type { ActiveTrip } from "@/types/trip";
+import toast from "react-hot-toast";
+import { groupApi } from "@/lib/apis/groupAPI";
 import {
   confirmTripCancel,
+  createGroupRoute,
   endActiveTrip,
   setActiveTrip,
   updateGroupMember,
@@ -12,6 +15,7 @@ import {
 // The map and the API are not part of these tests
 vi.mock("./MapStore", () => ({ clearRoute: vi.fn() }));
 vi.mock("@/lib/apis/groupAPI", () => ({ groupApi: {} }));
+vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
 
 const member = (id: string): User => ({
   id,
@@ -100,5 +104,20 @@ describe("the trip in progress", () => {
     setActiveTrip(trip("T1"));
     endActiveTrip("T1");
     expect(useGroupStore.getState().group).toBeUndefined();
+  });
+});
+
+describe("createGroupRoute", () => {
+  test("a failed clear of the route says so instead of throwing", async () => {
+    const driver = member("d");
+    useGroupStore.setState({
+      group: { id: "G", owner: driver, driver, members: [driver], route: null },
+    });
+    groupApi.updateGroupRoute = vi.fn().mockRejectedValue(new Error("down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(createGroupRoute([driver])).resolves.toBeUndefined();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Failed to create group route. Please try again.",
+    );
   });
 });

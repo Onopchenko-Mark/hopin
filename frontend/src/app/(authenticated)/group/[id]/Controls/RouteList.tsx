@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -147,6 +147,19 @@ const RouteList = () => {
     }
   };
 
+  // Update route gives way to Start trip, and that to the locked note, each
+  // taking the focused button away. A removed button fires no blur, so this
+  // stays set and the next action (or the note) gets focus instead of <body>.
+  const actions = useRef<HTMLDivElement>(null);
+  const actionsFocused = useRef(false);
+  useEffect(() => {
+    const el = actions.current;
+    if (!el) actionsFocused.current = false;
+    if (!el || !actionsFocused.current) return;
+    if (el.contains(document.activeElement)) return;
+    (el.querySelector<HTMLElement>("button:not(:disabled)") ?? el).focus();
+  });
+
   const handleRegenerate = async () => {
     if (canRegenerate) {
       setHasChanged(false);
@@ -186,21 +199,33 @@ const RouteList = () => {
         </SortableContext>
       </DndContext>
 
-      {locked ? (
-        <p className="label text-center">
-          The route is locked while the trip is in progress. Finish or cancel
-          the trip to change it.
-        </p>
-      ) : canRegenerate ? (
-        <Button
-          text="Update route"
-          Icon={RefreshIcon}
-          className="px-5 py-2 text-base"
-          onClick={handleRegenerate}
-        />
-      ) : (
-        route && <StartTripButton />
-      )}
+      <div
+        ref={actions}
+        tabIndex={-1}
+        onFocus={() => (actionsFocused.current = true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) {
+            actionsFocused.current = false;
+          }
+        }}
+        className="flex flex-col items-center outline-none empty:hidden"
+      >
+        {locked ? (
+          <p className="label text-center">
+            The route is locked while the trip is in progress. Finish or cancel
+            the trip to change it.
+          </p>
+        ) : canRegenerate ? (
+          <Button
+            text="Update route"
+            Icon={RefreshIcon}
+            className="px-5 py-2 text-base"
+            onClick={handleRegenerate}
+          />
+        ) : (
+          route && <StartTripButton />
+        )}
+      </div>
     </div>
   );
 };

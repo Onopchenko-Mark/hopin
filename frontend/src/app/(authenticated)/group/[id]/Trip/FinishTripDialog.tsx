@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import Button from "@/components/buttons/Button";
 import Dialog from "@/components/Dialog";
@@ -148,8 +148,13 @@ export default function FinishTripDialog({
     submitted || touched.has(key) ? errors[key] : undefined;
   const touch = (key: string) => () =>
     setTouched((prev) => new Set(prev).add(key));
-  const set = (patch: Partial<FinishTripForm>) =>
+  // Every change the driver makes goes through set, so Escape asks first
+  // once there is one (the prefilled defaults do not count)
+  const edited = useRef(false);
+  const set = (patch: Partial<FinishTripForm>) => {
+    edited.current = true;
     setForm((prev) => ({ ...prev, ...patch }));
+  };
 
   // The driver's fuel efficiency and last gas price, unless already typed
   useEffect(() => {
@@ -240,6 +245,11 @@ export default function FinishTripDialog({
     <Dialog
       labelledBy="finish-trip-title"
       onClose={onClose}
+      mayClose={() =>
+        !!finished ||
+        !edited.current ||
+        window.confirm("Discard this trip's costs?")
+      }
       className="w-[calc(100%-2rem)] max-w-2xl max-h-[90dvh] overflow-y-auto p-4 md:p-6"
     >
       {finished ? (

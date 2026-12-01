@@ -74,7 +74,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 Every feature of HopIn is free for everyone, with or without Stripe. Stripe only adds an optional one-time donation of CAD $3, $5 or $10. It unlocks nothing: as a thank-you, the donor gets a crown above their marker on the map, next to their name in the group's member list, and on their account.
 
-Stripe is off by default: the `/api/donations` and `/api/webhooks` routes are not mounted and the "Support HopIn" page is hidden. Crowns of earlier supporters still show.
+Stripe is off by default: the `/api/donations` and `/api/webhooks` routes are not mounted and the Support HopIn tab of the account window is hidden. Crowns of earlier supporters still show.
 
 To turn it on (for example in production, in test mode for a public demo):
 
@@ -83,9 +83,9 @@ To turn it on (for example in production, in test mode for a public demo):
 3. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key) and `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret). The server refuses to start if either is missing.
 4. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
 
-With a test mode key (`sk_test_...`), the donate page tells visitors that no real money moves and to pay with the test card 4242 4242 4242 4242.
+With a test mode key (`sk_test_...`), the Support HopIn tab tells visitors that no real money moves and to pay with the test card 4242 4242 4242 4242.
 
-A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as a `Donation` (the Checkout Session id, the amount in cents and the currency) and makes the user a supporter for good; the rest of their group sees the crown right away. Unpaid sessions, such as a delayed payment that has not cleared or an expired checkout, record nothing, and neither do payments on the same Stripe account that the donate page did not start (they lack the donor's id in `metadata.userId`). Events are deduplicated by id in Redis and the session id is unique, so a redelivered event never records a donation twice; only failures worth a retry, such as the database being unreachable, answer 500. Clients only ever see whether a user is a supporter, never what they gave. Donations are kept when an account is deleted, without the link to it. After checkout Stripe sends the user back to the donate page, which thanks them and waits up to 30 seconds for the webhook to turn on the crown.
+A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as a `Donation` (the Checkout Session id, the amount in cents and the currency) and makes the user a supporter for good; the rest of their group sees the crown right away. Unpaid sessions, such as a delayed payment that has not cleared or an expired checkout, record nothing, and neither do payments on the same Stripe account that the Support HopIn tab did not start (they lack the donor's id in `metadata.userId`). Events are deduplicated by id in Redis and the session id is unique, so a redelivered event never records a donation twice; only failures worth a retry, such as the database being unreachable, answer 500. Clients only ever see whether a user is a supporter, never what they gave. Donations are kept when an account is deleted, without the link to it. After checkout Stripe sends the user back to the page they donated from, with the Support HopIn tab open, which thanks them and waits up to 30 seconds for the webhook to turn on the crown.
 
 ## Deploy to production
 

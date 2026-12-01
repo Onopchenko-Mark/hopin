@@ -56,11 +56,22 @@ test("Google sign-in shows from the first render only when configured", () => {
   vi.stubEnv("GOOGLE_CLIENT_ID", "id");
   renderAt("/", <SignIn />);
   expect(
-    screen.getByRole("button", { name: /Sign in with Google/ }),
+    // The logo is decorative, so the name is only the text
+    screen.getByRole("button", { name: "Sign in with Google" }),
   ).toBeTruthy();
   cleanup();
   renderAt("/signup", <SignUp />);
   expect(
-    screen.getByRole("button", { name: /Sign up with Google/ }),
+    screen.getByRole("button", { name: "Sign up with Google" }),
   ).toBeTruthy();
+});
+
+// NextAuth sends a failed or cancelled Google sign-in back here with ?error
+test("a Google sign-in that did not complete says so", () => {
+  window.history.replaceState(null, "", "/?error=OAuthCallback");
+  renderAt("/", <SignIn />);
+  expect(
+    screen.getByText("Google sign-in did not complete. Please try again."),
+  ).toBeTruthy();
+  window.history.replaceState(null, "", "/");
 });

@@ -38,8 +38,12 @@ export default function GroupPage() {
 
   return (
     <>
-      {/* Fills what the header leaves of the screen */}
-      <main className="relative w-full flex-1 min-h-0 p-0">
+      {/* Fills what the header leaves of the screen. Takes focus when the
+          button that had it goes away (see focusMain). */}
+      <main
+        tabIndex={-1}
+        className="relative w-full flex-1 min-h-0 p-0 outline-none"
+      >
         <h1 className="sr-only">Group {id}</h1>
         {/* Control Panel */}
         {isDriver ? <DriverControls /> : <PassengerControls />}

@@ -19,11 +19,15 @@ export const donationApi = {
     }
   },
 
-  // Resolves to the Stripe Checkout page to send the user to
-  createCheckout: async (amount: number): Promise<{ url: string }> => {
+  // Resolves to the Stripe Checkout page to send the user to. Stripe sends
+  // them back to returnTo, the page they are on.
+  createCheckout: async (
+    amount: number,
+    returnTo: string,
+  ): Promise<{ url: string }> => {
     try {
       const api = await getAuthenticatedApi();
-      return (await api.post("/donations/checkout", { amount })).data;
+      return (await api.post("/donations/checkout", { amount, returnTo })).data;
     } catch (error) {
       return handleApiError(error as AxiosError);
     }

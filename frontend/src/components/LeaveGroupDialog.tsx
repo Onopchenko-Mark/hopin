@@ -61,7 +61,12 @@ const LeaveGroupDialog = ({
       className="w-[calc(100%-2rem)] max-w-sm"
     >
       <div className="flex flex-col gap-4">
-        <h6 id="leave-group-title">Leave group</h6>
+        <h2
+          id="leave-group-title"
+          className="text-2xl font-normal leading-(--text-2xl--line-height) tracking-tight"
+        >
+          Leave group
+        </h2>
         <p className="text-sm text-gray-600">
           You own this group. Choose what happens to it when you leave.
         </p>

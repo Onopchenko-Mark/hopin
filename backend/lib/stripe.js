@@ -17,6 +17,6 @@ export const stripe = STRIPE_ENABLED
   ? new Stripe(process.env.STRIPE_SKEY)
   : null;
 
-// A test mode key moves no real money, which the donate page tells visitors
+// A test mode key moves no real money, which the Support HopIn tab tells visitors
 export const STRIPE_TEST_MODE =
   STRIPE_ENABLED && /^(sk|rk)_test_/.test(process.env.STRIPE_SKEY);

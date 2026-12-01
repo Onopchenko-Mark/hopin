@@ -134,7 +134,7 @@ export default function SignUp() {
           <Image
             className="w-1/9"
             src="/google.png"
-            alt="Google Logo"
+            alt=""
             width={48}
             height={48}
           />

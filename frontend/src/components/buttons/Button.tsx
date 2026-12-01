@@ -16,6 +16,7 @@ type CommonProps = {
 type ButtonProps =
   | (CommonProps & {
       href?: undefined;
+      ref?: React.Ref<HTMLButtonElement>;
     } & ButtonHTMLAttributes<HTMLButtonElement>)
   | (CommonProps & {
       href: string;

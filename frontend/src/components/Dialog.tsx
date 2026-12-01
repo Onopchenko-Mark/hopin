@@ -3,46 +3,73 @@ import { useEffect, useRef } from "react";
 import AppToaster from "./AppToaster";
 import { twMerge } from "tailwind-merge";
 
+// Where focus goes when the button that had it disappears, so it does not
+// fall back to <body> and the top of the page. Only a <main> with
+// tabIndex={-1} takes it.
+export const focusMain = () =>
+  document.querySelector<HTMLElement>("main")?.focus();
+
 // A modal dialog on the native <dialog>: the browser keeps focus inside it
-// and closes it on Escape. Focus goes back to where it was on unmount. The
+// and closes it on Escape. Focus goes back to where it was on unmount, or
+// to the page's <main> when that element is gone (see focusMain). The
 // rest of the page is inert and below the backdrop while it is open, so the
 // dialog shows toasts itself. With closeOnBackdrop, a click beside the
 // dialog closes it too (only when its content fills it edge to edge, as a
 // click on its padding counts as one on the backdrop). A press that starts
 // inside, such as selecting text in a field, may end beside it: the click
 // then lands on the dialog itself, so only one pressed there counts.
+// With mayClose, Escape and the backdrop ask it first and stay open on false.
 export default function Dialog({
   labelledBy,
   onClose,
+  mayClose = () => true,
   closeOnBackdrop,
   className,
   children,
 }: React.PropsWithChildren<{
   labelledBy: string;
   onClose: () => void;
+  mayClose?: () => boolean;
   closeOnBackdrop?: boolean;
   className?: string;
 }>) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedBeside = useRef(false);
+  // Where focus was when a close that could not be stopped was declined
+  const reopen = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     ref.current?.showModal();
-    return () => opener?.focus();
+    return () => {
+      if (opener?.isConnected) opener.focus();
+      else focusMain();
+    };
   }, []);
 
   return (
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
-      onClose={onClose}
+      onCancel={(event) => {
+        if (mayClose()) return;
+        // Chrome may not let a repeated Escape be stopped: the dialog then
+        // closes, and opens again as it was
+        if (event.cancelable) event.preventDefault();
+        else reopen.current = document.activeElement as HTMLElement;
+      }}
+      onClose={(event) => {
+        if (!reopen.current) return onClose();
+        event.currentTarget.showModal();
+        reopen.current.focus();
+        reopen.current = null;
+      }}
       onPointerDown={(event) => {
         pressedBeside.current = event.target === event.currentTarget;
       }}
       onClick={(event) => {
         const beside = event.target === event.currentTarget;
-        if (closeOnBackdrop && beside && pressedBeside.current) {
+        if (closeOnBackdrop && beside && pressedBeside.current && mayClose()) {
           event.currentTarget.close();
         }
       }}

@@ -242,16 +242,16 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
     return;
   }
 
-  // A driver with nobody to pick up and nowhere to go has no route yet,
-  // which the route panel shows; it is not an error
-  if (checkpoints.length < 2) {
-    clearRoute("group");
-    await groupApi.updateGroupRoute(group.id, null);
-    useGroupStore.setState({ isRouteUpToDate: true });
-    return;
-  }
-
   try {
+    // A driver with nobody to pick up and nowhere to go has no route yet,
+    // which the route panel shows; it is not an error
+    if (checkpoints.length < 2) {
+      clearRoute("group");
+      await groupApi.updateGroupRoute(group.id, null);
+      useGroupStore.setState({ isRouteUpToDate: true });
+      return;
+    }
+
     const route = await fetchRoute(checkpoints);
     // Updates the entire group's route, i.e. syncs with all members
     await groupApi.updateGroupRoute(group.id, route);

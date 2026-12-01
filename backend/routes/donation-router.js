@@ -15,6 +15,12 @@ import {
 
 export const donationRouter = Router();
 
+// Where Stripe sends the donor back: the page they donated from. Only the
+// pages the account modal opens on, so it can never point off the site or
+// anywhere else on it. Group ids are letters, digits and dashes (groups made
+// before newGroupCode() have lowercase ones like "k3x-042").
+const RETURN_PATH = /^\/(home|group\/[A-Za-z0-9-]{1,16})$/;
+
 // The preset amounts, and whether Stripe runs in test mode
 donationRouter.get("/options", getDonationOptions);
 
@@ -33,6 +39,10 @@ donationRouter.post(
       amount: z.literal(DONATION_AMOUNTS, {
         error: `must be one of ${DONATION_AMOUNTS.join(", ")} (cents)`,
       }),
+      returnTo: z
+        .string()
+        .regex(RETURN_PATH, { error: "must be /home or /group/<id>" })
+        .default("/home"),
     }),
   }),
   handleMiddlewareErrors,

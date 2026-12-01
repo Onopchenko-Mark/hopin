@@ -261,6 +261,40 @@ test("a route made before the driver had a location is regenerated once they hav
   expect(screen.getByText("Update route")).toBeTruthy();
 });
 
+test("focus moves on to the next action when the focused one goes away", () => {
+  render(<RouteList />);
+  act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+  act(() => screen.getByRole("button", { name: "Update route" }).focus());
+  // The new route arrives
+  act(() =>
+    useGroupStore.setState((s) => ({
+      group: {
+        ...s.group!,
+        route: routeThrough(
+          ["pickup", ann],
+          ["pickup", bob],
+          ["dropoff", ann],
+          ["dropoff", dan],
+        ),
+      },
+      isRouteUpToDate: true,
+    })),
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Start trip" }),
+  );
+  // The trip starts and the note about the locked route takes its place
+  act(() =>
+    useGroupStore.setState((s) => ({
+      group: {
+        ...s.group!,
+        activeTrip: { id: "T", startedAt: "", participants: [] },
+      },
+    })),
+  );
+  expect(document.activeElement?.textContent).toMatch(/The route is locked/);
+});
+
 test("the route is locked while a trip is in progress", () => {
   render(<RouteList />);
   act(() =>
