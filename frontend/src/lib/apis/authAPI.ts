@@ -69,7 +69,11 @@ export const authApi = {
 
       if (session?.accessToken) {
         const authenticatedApi = await getAuthenticatedApi();
-        await authenticatedApi.post("/auth/signout");
+        // No body: the API's JSON parser refuses a "null" one. An
+        // unresponsive backend must not hold up the sign-out.
+        await authenticatedApi.post("/auth/signout", undefined, {
+          timeout: 5000,
+        });
       }
     } catch (error) {
       console.warn(

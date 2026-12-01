@@ -6,7 +6,7 @@ import { ActiveTrip } from "./trip";
 export type User = Locatable & {
   email?: string;
   avatar?: string;
-  location?: Coordinates;
+  location?: Coordinates | null;
   destination?: Place | null; // Where the user is going (if known)
   joinedGroupAt?: string;
   // Has donated; shows a crown and unlocks nothing

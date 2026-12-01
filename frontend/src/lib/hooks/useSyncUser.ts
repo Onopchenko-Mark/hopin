@@ -5,7 +5,7 @@ import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
 import useLocation from "./useLocation";
-import { getUserGroup } from "@/stores/GroupStore";
+import { getUserGroup, useGroupStore } from "@/stores/GroupStore";
 import { setCachedSession } from "@/lib/apis/api";
 import { ApiError } from "@/utils/apiUtils";
 
@@ -17,6 +17,7 @@ export const useSyncUser = () => {
   const refreshUser = useUserStore((s) => s.refreshUser);
   const updateLocation = useUserStore((s) => s.updateLocation);
   const location = useLocation();
+  const inGroup = useGroupStore((s) => !!s.group);
 
   useEffect(() => {
     if (status !== "loading") setCachedSession(session);
@@ -38,16 +39,17 @@ export const useSyncUser = () => {
     refreshUser();
   }, [token, status, setLoading, refreshUser]);
 
-  // Synchronize user location with the server
+  // Only a group sees the user's position, so the server gets it only while
+  // they are in one, and again on joining one: leaving forgot it
   useEffect(() => {
     if (!userId || !location) return;
 
-    updateLocation(location).catch((error) => {
+    updateLocation(location, inGroup).catch((error) => {
       // 401: signing out
       if (!(error instanceof ApiError && error.status === 401)) {
         // One toast at a time however often this fails
         toast.error("Failed to update your location.", { id: "location-sync" });
       }
     });
-  }, [userId, location, updateLocation]);
+  }, [userId, location, inGroup, updateLocation]);
 };

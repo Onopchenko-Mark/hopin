@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { broadcastUserUpdate } from "../lib/groups.js";
 import { invalidateJWT, signJWT } from "../utils/jwt.js";
 import { blacklistToken } from "../middleware/auth.js";
 import { disconnectToken } from "../lib/socket.js";
@@ -217,7 +219,9 @@ export async function getCurrentUser(req, res) {
   }
 }
 
-// User signout
+// User signout. The last position is forgotten as well, and the group told
+// so their maps drop the marker. That happens after the token is revoked, so
+// a position update sent with it can no longer arrive afterwards.
 export async function signout(req, res) {
   try {
     // Get the JWT token from the request
@@ -229,6 +233,12 @@ export async function signout(req, res) {
       await blacklistToken.add(token);
       await disconnectToken(token);
     }
+
+    await prisma.user.updateMany({
+      where: { id: req.user.id },
+      data: { location: Prisma.DbNull },
+    });
+    await broadcastUserUpdate(req.user.id, "locationUpdate");
 
     // Set cache control headers to prevent caching of authenticated pages
     res.set({

@@ -1,4 +1,4 @@
-import { Locatable, Place } from "./location";
+import { Coordinates, Locatable, Place } from "./location";
 import { User } from "./user";
 
 // A stop the driver makes: picking a member up where they are, or dropping
@@ -8,7 +8,7 @@ export type RouteStop =
   | { kind: "dropoff"; id: string; user: User; place: Place };
 
 // A stop as the route stores it
-export type Checkpoint = Required<Locatable>;
+export type Checkpoint = Required<Locatable> & { location: Coordinates };
 
 // The full route from start to end
 export type Route = {

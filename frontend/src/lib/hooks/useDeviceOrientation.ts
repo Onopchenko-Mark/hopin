@@ -64,7 +64,7 @@ export default function useDeviceOrientation() {
   const [granted, setGranted] = useState(0);
   const lastSent = useRef<{ heading: number; at: number } | null>(null);
   const lastCompassAt = useRef(0);
-  const lastLocation = useRef<Coordinates | undefined>(undefined);
+  const lastLocation = useRef<Coordinates | null | undefined>(undefined);
 
   const report = useCallback(
     (heading: number) => {

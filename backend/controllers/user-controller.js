@@ -62,17 +62,22 @@ export async function updateProfile(req, res) {
 }
 
 // Update user location. Destinations are Places and have their own endpoint.
-// The route has validated the coordinates.
+// The route has validated the coordinates. Only a group sees the position, so
+// none is kept outside one: an update that arrives as the user leaves cannot
+// bring back the position leaving forgot.
 export async function updatePostion(req, res) {
   try {
     const { latitude, longitude } = req.body;
-    const updatedUser = await prisma.user.update({
-      where: { id: req.user.id },
+    const { count } = await prisma.user.updateMany({
+      where: { id: req.user.id, groupId: { not: null } },
       data: { location: { latitude, longitude } },
+    });
+    if (count) await broadcastUserUpdate(req.user.id, "locationUpdate");
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
       select: userSafeSelect,
     });
-    await broadcastUserUpdate(req.user.id, "locationUpdate");
-    return res.status(200).json(updatedUser);
+    return res.status(200).json(user);
   } catch (error) {
     logger.error({ err: error }, "Error updating location");
     res.status(500).json({ error: "Failed to update location" });

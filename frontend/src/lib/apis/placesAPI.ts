@@ -11,7 +11,7 @@ export type PlaceFeature = {
 // Places matching the query, nearest to `near` first when it is given
 export const fetchMapboxPlaces = async (
   query: string,
-  near?: Coordinates,
+  near?: Coordinates | null,
 ): Promise<{ features: PlaceFeature[] }> => {
   if (!query) return { features: [] };
 

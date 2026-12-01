@@ -104,9 +104,11 @@ export default function Privacy() {
           <ul className={list}>
             <li>
               Only if you allow it in your browser. While a signed-in HopIn page
-              is open, your browser watches your position and sends it to HopIn
-              when the page opens and whenever you have moved about 15 meters or
-              more.
+              is open, your browser watches your position. While you are in a
+              group, it sends the position to HopIn when the page opens or you
+              join the group, and whenever you have moved about 15 meters or
+              more. Outside a group, nothing is sent and HopIn keeps no
+              position.
             </li>
             <li>
               The server keeps only your latest position: each update replaces
@@ -114,13 +116,18 @@ export default function Privacy() {
               the map; nobody else does.
             </li>
             <li>
-              It stays until a newer position replaces it or you delete your
-              account. Signing out does not erase it: whichever group you are in
-              sees your last known position, also a group you join later.
+              It is deleted when you leave your group (also when the group is
+              deleted) and when you sign out, and your group&apos;s map stops
+              showing it right away. Otherwise it stays until a newer position
+              replaces it or you delete your account, also when you close HopIn
+              without signing out or your sign-in expires.
             </li>
             <li>
-              Your browser also keeps your last position in its local storage,
-              so the map can start there next time.
+              A HopIn page that is still open and signed in on another device
+              keeps sending its position after you sign out on this one.
+            </li>
+            <li>
+              Your browser does not keep your position after the page closes.
             </li>
             <li>
               When the driver plans a route, it is saved with the group and
@@ -255,11 +262,10 @@ export default function Privacy() {
             </li>
           </ul>
           <p>
-            In local storage, your browser keeps your last position (
-            <code>location</code>) and Mapbox&apos;s map library keeps a random
+            In local storage, Mapbox&apos;s map library keeps a random
             identifier for its usage events (keys starting with{" "}
             <code>mapbox.eventData</code>). Clearing the site&apos;s data in
-            your browser removes them.
+            your browser removes it.
           </p>
         </section>
 
@@ -362,7 +368,8 @@ export default function Privacy() {
               <strong>Location:</strong> deny or withdraw location permission in
               your browser and HopIn stops receiving new positions. You can
               still use the app. The last position you shared stays, and your
-              group sees it, until you delete your account.
+              group sees it, until you leave the group, sign out or delete your
+              account.
             </li>
             <li>
               <strong>Google:</strong> you can remove HopIn&apos;s access on

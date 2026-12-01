@@ -14,18 +14,20 @@ const metersBetween = (a: Coordinates, b: Coordinates) => {
   return Math.hypot(x, y) * 6_371_000;
 };
 
-// The device's position, updated only when it moves at least MIN_MOVE_METERS
+// Earlier versions kept the last position in the browser under this key
+export const forgetStoredLocation = () => {
+  try {
+    localStorage.removeItem("location");
+  } catch {}
+};
+
+// The device's position, updated only when it moves at least MIN_MOVE_METERS.
+// Only positions the browser reports while the page is open count: none is
+// kept for later, as one from an earlier visit would be sent as current.
 export default function useLocation() {
   const [location, setLocation] = useState<Coordinates | null>(null);
 
-  useEffect(() => {
-    const stored = localStorage.getItem("location");
-    if (stored) {
-      try {
-        setLocation(JSON.parse(stored));
-      } catch {}
-    }
-  }, []);
+  useEffect(forgetStoredLocation, []);
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -39,7 +41,6 @@ export default function useLocation() {
         setLocation((prev) =>
           prev && metersBetween(prev, coords) < MIN_MOVE_METERS ? prev : coords,
         );
-        localStorage.setItem("location", JSON.stringify(coords));
       },
       (err) => {
         console.warn("watchPosition error:", err);

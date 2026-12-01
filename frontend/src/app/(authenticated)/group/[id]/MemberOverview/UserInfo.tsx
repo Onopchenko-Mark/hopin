@@ -46,7 +46,7 @@ const UserInfo = ({ user }: { user: User | null }) => {
 export default UserInfo;
 
 type LocationButtonProps = {
-  location: Coordinates | undefined;
+  location: Coordinates | null | undefined;
   // Who is shown, for the button's accessible name
   name: string;
 };

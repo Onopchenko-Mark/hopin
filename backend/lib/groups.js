@@ -55,7 +55,8 @@ export async function lockGroup(tx, groupId) {
   return group ?? null;
 }
 
-// Takes userId out of groupId inside tx and clears their destination. A driver
+// Takes userId out of groupId inside tx and clears their destination and last
+// position, so neither lingers on into the next group. A driver
 // who leaves takes the route with them and cancels the trip in progress; a
 // rider who leaves stays on it. The last member leaving deletes the
 // group. An owner leaving other members behind must choose
@@ -101,7 +102,12 @@ export async function removeMember(tx, groupId, userId, choice) {
   const removed = deleted ? members : [leaver];
   await tx.user.updateMany({
     where: { id: { in: removed.map((m) => m.id) } },
-    data: { groupId: null, joinedGroupAt: null, destinationId: null },
+    data: {
+      groupId: null,
+      joinedGroupAt: null,
+      destinationId: null,
+      location: Prisma.DbNull,
+    },
   });
   await tx.place.deleteMany({
     where: { id: { in: removed.map((m) => m.destinationId).filter(Boolean) } },

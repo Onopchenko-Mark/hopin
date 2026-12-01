@@ -5,7 +5,7 @@ export type Locatable = {
   id: string;
   name: string;
   color: string; // Color to mark the location on the map
-  location?: Coordinates;
+  location?: Coordinates | null; // null: not shared, or forgotten
 };
 
 export type Place = Locatable & {
