@@ -1,78 +1,92 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { fetchMapboxPlaces } from "./placesAPI";
 
-const place = (id: string) => ({
-  id,
-  place_name: id,
-  text: id,
-  center: [0, 0],
-});
-
-// Answers the bounded search with `local` and the unbounded one with
-// `wider`, or with a server error when either is null
-const mockPlaces = (local: string[] | null, wider: string[] | null) => {
-  const fetchMock = vi.fn<(url: string) => Promise<Response>>(async (url) => {
-    const ids = new URL(url).searchParams.has("bbox") ? local : wider;
-    return ids
-      ? Response.json({ features: ids.map(place) })
-      : new Response(null, { status: 500 });
-  });
+// Answers like the Search Box API and returns the query parameters sent
+const mockSearchBox = (features: object[], status = 200) => {
+  const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () =>
+    status === 200
+      ? Response.json({ features })
+      : new Response(null, { status }),
+  );
   vi.stubGlobal("fetch", fetchMock);
-  return () => fetchMock.mock.calls.map(([url]) => new URL(url).searchParams);
+  return () => new URL(fetchMock.mock.calls[0][0]).searchParams;
 };
 
-const toronto = { latitude: 43.65, longitude: -79.38 };
-const ids = (r: { features: { id: string }[] }) => r.features.map((f) => f.id);
+const feature = (
+  name: string,
+  full_address: string | null,
+  place_formatted = "",
+) => ({
+  geometry: { coordinates: [-79.38, 43.65] },
+  properties: { mapbox_id: name, name, full_address, place_formatted },
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("fetchMapboxPlaces", () => {
-  test("searches the area around the user first", async () => {
-    const params = mockPlaces(["a", "b", "c", "d", "e"], ["x"]);
-    const result = await fetchMapboxPlaces("cafe", toronto);
+  test("searches nearest the user first", async () => {
+    const params = mockSearchBox([
+      feature("Popeyes", "273 Yonge St, Toronto, Canada"),
+    ]);
+    const { features } = await fetchMapboxPlaces("popeyes", {
+      latitude: 43.65,
+      longitude: -79.38,
+    });
 
-    expect(ids(result)).toEqual(["a", "b", "c", "d", "e"]);
-    expect(params()).toHaveLength(1);
-    expect(params()[0].get("proximity")).toBe("-79.38,43.65");
-    const [minLon, minLat, maxLon, maxLat] = params()[0]
-      .get("bbox")!
-      .split(",")
-      .map(Number);
-    expect(minLon).toBeLessThan(-79.38);
-    expect(maxLon).toBeGreaterThan(-79.38);
-    expect(minLat).toBeCloseTo(43.2);
-    expect(maxLat).toBeCloseTo(44.1);
+    expect(params().get("q")).toBe("popeyes");
+    expect(params().get("proximity")).toBe("-79.38,43.65");
+    expect(features).toEqual([
+      {
+        id: "Popeyes",
+        text: "Popeyes",
+        place_name: "Popeyes, 273 Yonge St, Toronto, Canada",
+        center: [-79.38, 43.65],
+      },
+    ]);
   });
 
-  test("fills the rest with places further away, without repeats", async () => {
-    mockPlaces(["a", "b"], ["b", "x", "y", "z", "w"]);
-    const result = await fetchMapboxPlaces("cafe", toronto);
-    expect(ids(result)).toEqual(["a", "b", "x", "y", "z"]);
+  test("names each place once, with its area", async () => {
+    mockSearchBox([
+      feature("100 Queen St W", "100 Queen St W, Toronto"),
+      feature("Pizza", "Pizzeria Rd, Toronto"),
+      feature("Toronto", null, "Ontario, Canada"),
+      feature("Canada", null),
+    ]);
+    const { features } = await fetchMapboxPlaces("x", null);
+    expect(features.map((f) => f.place_name)).toEqual([
+      "100 Queen St W, Toronto",
+      "Pizza, Pizzeria Rd, Toronto",
+      "Toronto, Ontario, Canada",
+      "Canada",
+    ]);
   });
 
-  test("keeps the local places when the wider search fails", async () => {
-    mockPlaces(["a"], null);
-    expect(ids(await fetchMapboxPlaces("cafe", toronto))).toEqual(["a"]);
+  test("skips places that cannot be picked", async () => {
+    mockSearchBox([
+      { properties: { mapbox_id: "a", name: "No point" } },
+      feature("", "Somewhere"),
+      feature("Popeyes", "273 Yonge St"),
+    ]);
+    const { features } = await fetchMapboxPlaces("x", null);
+    expect(features.map((f) => f.id)).toEqual(["Popeyes"]);
   });
 
-  test("fails when there is nothing to show", async () => {
-    mockPlaces([], null);
-    await expect(fetchMapboxPlaces("cafe", toronto)).rejects.toThrow();
-  });
-
-  test("keeps the box within the world's bounds", async () => {
-    const params = mockPlaces(["a", "b", "c", "d", "e"], []);
-    await fetchMapboxPlaces("cafe", { latitude: 89.9, longitude: 179.9 });
-    const box = params()[0].get("bbox")!.split(",").map(Number);
-    expect(box[2]).toBe(180);
-    expect(box[3]).toBe(90);
+  test("sends the query intact", async () => {
+    const params = mockSearchBox([]);
+    await fetchMapboxPlaces("cafe & bar #1", null);
+    expect(params().get("q")).toBe("cafe & bar #1");
   });
 
   test("leans on the IP's area when the position is unknown", async () => {
-    const params = mockPlaces([], ["x"]);
-    expect(ids(await fetchMapboxPlaces("cafe", null))).toEqual(["x"]);
-    expect(params()[0].get("proximity")).toBe("ip");
+    const params = mockSearchBox([]);
+    await fetchMapboxPlaces("cafe", null);
+    expect(params().get("proximity")).toBe("ip");
+  });
+
+  test("fails when Mapbox does", async () => {
+    mockSearchBox([], 500);
+    await expect(fetchMapboxPlaces("cafe", null)).rejects.toThrow();
   });
 });
