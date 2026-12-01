@@ -1,4 +1,5 @@
 import HopinLogo from "../../components/hopin-logo";
+import SiteFooter from "@/components/SiteFooter";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -7,6 +8,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <HopinLogo />
       </div>
       <div className="grow">{children}</div>
+      <SiteFooter />
     </main>
   );
 }

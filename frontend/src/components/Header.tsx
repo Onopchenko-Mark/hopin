@@ -97,6 +97,13 @@ export default function Header() {
               >
                 Trips
               </Link>
+              <Link
+                href="/privacy"
+                className={menuItem}
+                onClick={() => setIsMenuOpen(false)}
+              >
+                Privacy
+              </Link>
               <button
                 type="button"
                 className={menuItem}

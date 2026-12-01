@@ -59,6 +59,7 @@ describe("signed out", () => {
     ["/account/settings", "/"],
     ["/", null],
     ["/signup", null],
+    ["/privacy", null],
     // Only the path and what is below it, not every path with that prefix
     ["/groups", null],
     ["/homepage", null],
@@ -77,6 +78,7 @@ describe("signed in", () => {
     ["/home", null],
     ["/group/ABCD-EFGH", null],
     ["/account", null],
+    ["/privacy", null],
   ])("%s goes to %s", async (path, to) => {
     expect(await target(path)).toBe(to);
   });

@@ -4,10 +4,11 @@ import { connection } from "next/server";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import { AppWrapper } from "@/app/(authenticated)/AppWrapper";
+import { APP_DESCRIPTION } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "HopIn",
-  description: "Share rides and discover friends on route",
+  description: APP_DESCRIPTION,
 };
 
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" });

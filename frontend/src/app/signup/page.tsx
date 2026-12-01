@@ -10,6 +10,7 @@ import {
   validatePassword,
 } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
+import { APP_DESCRIPTION } from "@/lib/site";
 
 // New users go straight to the map: the core of the app is free
 const afterSignUp = "/home";
@@ -161,7 +162,7 @@ export default function SignUp() {
             height={250}
             priority
           />
-          <p>Sign up to access features.</p>
+          <p className="text-center text-lg">{APP_DESCRIPTION}</p>
         </div>
       </div>
     </>

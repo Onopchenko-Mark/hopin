@@ -7,6 +7,8 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
+import { APP_DESCRIPTION } from "@/lib/site";
+import SiteFooter from "@/components/SiteFooter";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
@@ -144,9 +146,10 @@ export default function SignIn() {
             height={250}
             priority
           />
-          <p>Sign in to access features.</p>
+          <p className="text-center text-lg">{APP_DESCRIPTION}</p>
         </div>
       </div>
+      <SiteFooter />
     </main>
   );
 }
