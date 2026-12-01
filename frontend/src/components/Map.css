@@ -2,5 +2,5 @@
   height: 100%;
   width: 100%;
   /* Shows where the map goes while its tiles load */
-  background-color: lightgrey;
+  background-color: var(--color-gray-200);
 }

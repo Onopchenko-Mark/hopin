@@ -27,7 +27,7 @@ export default function DriverControls() {
 
   // One card: on phones the sheet is the card already
   const panel = (
-    <div className="flex flex-col w-full min-h-0 bg-white md:rounded-xl md:shadow-md">
+    <div className="flex flex-col w-full min-h-0 bg-surface md:rounded-xl md:shadow-md">
       {/* Header Showing the Page Titles */}
       <DriverControlsHeader page={page} setPage={setPage} />
       {/* Conditional render based on selected page */}
@@ -42,7 +42,7 @@ export default function DriverControls() {
   // iOS only shares the compass after a tap
   const compassButton = needsPermission && (
     <button
-      className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-700 font-semibold shadow-md hover:bg-gray-100 transition"
+      className="flex items-center gap-2 px-4 py-2 rounded-full bg-surface text-orange-700 font-semibold shadow-md hover:bg-gray-100 transition"
       onClick={requestPermission}
     >
       <Compass className="w-5 h-5" />
@@ -113,7 +113,7 @@ const PageButton = ({
       aria-pressed={isActive}
       className={`flex items-center justify-center gap-2 px-3 py-1.5 rounded-md font-body text-base transition ${
         isActive
-          ? "bg-white text-gray-900 font-semibold shadow-xs"
+          ? "bg-surface text-gray-900 font-semibold shadow-xs"
           : "text-gray-600 hover:text-gray-900"
       }`}
       onClick={onClick}

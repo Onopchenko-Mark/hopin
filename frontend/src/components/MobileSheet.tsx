@@ -50,7 +50,7 @@ export default function MobileSheet({
   return (
     <motion.div
       ref={sheetRef}
-      className="fixed bottom-0 inset-x-0 z-20 max-h-[75dvh] flex flex-col bg-white rounded-t-2xl shadow-lg"
+      className="fixed bottom-0 inset-x-0 z-20 max-h-[75dvh] flex flex-col bg-surface rounded-t-2xl shadow-lg"
       style={{ y }}
       drag="y"
       dragControls={controls}

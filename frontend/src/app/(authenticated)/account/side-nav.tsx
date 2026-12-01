@@ -8,6 +8,7 @@ import { STRIPE_ENABLED } from "@/lib/flags";
 const links = [
   { name: "Profile", href: "/account" },
   { name: "Trips", href: "/account/trips" },
+  { name: "Appearance", href: "/account/appearance" },
   ...(STRIPE_ENABLED
     ? [{ name: "Support HopIn", href: "/account/donate" }]
     : []),
@@ -32,8 +33,8 @@ export default function SideNav() {
                 className={clsx(
                   "block whitespace-nowrap rounded-lg px-3 py-2 font-body text-base",
                   active
-                    ? "bg-white font-semibold text-gray-900 shadow-xs"
-                    : "text-gray-600 hover:bg-white/70 hover:text-gray-900",
+                    ? "bg-surface font-semibold text-gray-900 shadow-xs"
+                    : "text-gray-600 hover:bg-surface/70 hover:text-gray-900",
                 )}
               >
                 {link.name}
