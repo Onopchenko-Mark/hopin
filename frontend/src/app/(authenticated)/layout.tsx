@@ -35,7 +35,8 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
   }
 
   return (
-    <div className="flex flex-col justify-between items-center h-dvh">
+    // Every page below the header fills what is left of the screen
+    <div className="flex flex-col h-dvh">
       <DemoBanner />
       <Header />
       {children}

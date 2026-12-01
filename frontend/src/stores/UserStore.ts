@@ -58,7 +58,6 @@ export const useUserStore = create<UserState>((set, get) => ({
         await userApi.updateProfile(userData),
       );
       set({ user: updatedUser });
-      toast.success("Profile updated successfully!");
       return updatedUser;
     } catch (error: unknown) {
       console.error("Failed to update profile:", error);

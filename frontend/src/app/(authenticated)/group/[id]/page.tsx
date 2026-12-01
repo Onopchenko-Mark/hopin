@@ -45,7 +45,7 @@ export default function GroupPage() {
         {isDriver ? <DriverControls /> : <PassengerControls />}
 
         {/* Leave group button */}
-        <div className="absolute right-4 top-4 z-20 md:right-8 md:top-8">
+        <div className="absolute right-4 top-4 z-20 md:right-6 md:top-6">
           <button
             aria-label="Leave group"
             className="h-fit aspect-square p-2 bg-white rounded-full shadow-md hover:bg-gray-100 transition"

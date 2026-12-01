@@ -23,60 +23,73 @@ export default function HomePage() {
   };
 
   return (
-    <>
-      <div className="fixed inset-0">
-        <div className="relative h-screen w-full">
-          <Map />
-        </div>
-      </div>
-      {group ? (
-        <GroupInfoPopup groupId={group.id} />
-      ) : (
-        <div className="flex gap-8 items-center bg-white p-10 rounded-lg shadow-lg z-10 mb-4">
-          <Button text="Create Group" onClick={handleCreateGroup} />
-          <div className="text-lg">OR</div>
-
-          <Button
-            text="Join Group"
-            variant="outline"
-            onClick={() => setShowJoinModal((prev) => !prev)}
-          />
-          {showJoinModal && (
-            <JoinGroupModal onClose={() => setShowJoinModal(false)} />
+    <main className="relative w-full flex-1 min-h-0 p-0">
+      <Map />
+      {/* A card over the bottom of the map, the same on every screen size */}
+      <div className="absolute inset-x-4 bottom-6 z-10 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto w-full max-w-md bg-white rounded-xl shadow-md p-5">
+          {group ? (
+            <InGroupCard groupId={group.id} />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div>
+                <h1 className="font-heading text-xl font-semibold tracking-tight text-gray-900">
+                  Share a ride
+                </h1>
+                <p className="font-body text-base text-gray-600">
+                  Start a group and share its code, or join a friend&apos;s.
+                </p>
+              </div>
+              <div className="flex gap-3">
+                <Button
+                  text="Create group"
+                  className="flex-1 px-4"
+                  onClick={handleCreateGroup}
+                />
+                <Button
+                  text="Join group"
+                  variant="outline"
+                  className="flex-1 px-4"
+                  onClick={() => setShowJoinModal(true)}
+                />
+              </div>
+            </div>
           )}
         </div>
+      </div>
+      {showJoinModal && (
+        <JoinGroupModal onClose={() => setShowJoinModal(false)} />
       )}
-    </>
+    </main>
   );
 }
 
-const GroupInfoPopup = ({ groupId }: { groupId: string }) => {
-  const router = useRouter();
+// Someone already in a group goes back to it from here, or leaves it
+const InGroupCard = ({ groupId }: { groupId: string }) => {
   const { leave, dialog } = useLeaveGroup();
 
   return (
-    <div className="fixed z-50 top-4 inset-x-auto mx-auto max-w-md w-full bg-white shadow-sm rounded-lg pointer-events-auto flex ">
-      <div className="flex w-full items-center gap-4 p-4">
-        <span className="text-2xl">👋</span>
-
-        <div className="text-sm font-medium text-gray-900">
-          A ride is in process...
-        </div>
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="font-heading text-xl font-semibold tracking-tight text-gray-900">
+          You&apos;re in group {groupId}
+        </h1>
+        <p className="font-body text-base text-gray-600">
+          A group is one ride. Leave it to start or join another.
+        </p>
       </div>
-
-      <div className="flex border-l border-gray-200">
-        <button
-          className="w-full border border-transparent rounded-none rounded-r-lg p-4 flex items-center justify-center text-sm font-medium text-green-700 hover:bg-green-50"
-          onClick={() => router.push(`/group/${groupId}`)}
-        >
-          Return
-        </button>
-        <button
-          className="w-full border border-transparent rounded-none rounded-r-lg p-4 flex items-center justify-center text-sm font-medium text-red-600 hover:bg-red-50"
+      <div className="flex gap-3">
+        <Button
+          text="Back to group"
+          href={`/group/${groupId}`}
+          className="flex-1 px-4"
+        />
+        <Button
+          text="Leave"
+          variant="outline"
+          className="flex-1 px-4"
           onClick={leave}
-        >
-          Leave
-        </button>
+        />
       </div>
       {dialog}
     </div>
@@ -106,9 +119,12 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
           handleJoin();
         }}
       >
-        <h6 id="join-group-title" className="text-center">
-          Join Group
-        </h6>
+        <h2
+          id="join-group-title"
+          className="text-2xl font-semibold tracking-tight"
+        >
+          Join a group
+        </h2>
         <Input
           type="text"
           name="groupId"
@@ -117,7 +133,7 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
           required
           value={groupId}
           onChange={(e) => setGroupId(e.target.value)}
-          placeholder="Enter Group ID"
+          placeholder="Group code"
         />
         <Button text="Join" type="submit" />
         {/* Last, so the dialog opens with focus on the input */}

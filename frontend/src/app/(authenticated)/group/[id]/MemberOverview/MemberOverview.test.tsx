@@ -42,7 +42,7 @@ test("a supporter has a crown next to their name, others do not", () => {
 test("there is nothing to upgrade, however many members there are", () => {
   const many = ["C", "D", "E", "F", "G"].map(member);
   show(ann, [ann, bob, ...many]);
-  expect(screen.getByText("Participants (7)")).toBeTruthy();
+  expect(screen.getByText("Members (7)")).toBeTruthy();
   expect(screen.queryByText(/upgrade|subscribe|full/i)).toBeNull();
   expect(screen.queryByRole("img", { name: "Supporter" })).toBeNull();
 });

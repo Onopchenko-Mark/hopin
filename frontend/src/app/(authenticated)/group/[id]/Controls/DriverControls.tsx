@@ -25,8 +25,9 @@ export default function DriverControls() {
     );
   }
 
+  // One card: on phones the sheet is the card already
   const panel = (
-    <div className="flex flex-col flex-1 w-full min-h-0">
+    <div className="flex flex-col w-full min-h-0 bg-white md:rounded-xl md:shadow-md">
       {/* Header Showing the Page Titles */}
       <DriverControlsHeader page={page} setPage={setPage} />
       {/* Conditional render based on selected page */}
@@ -41,7 +42,7 @@ export default function DriverControls() {
   // iOS only shares the compass after a tap
   const compassButton = needsPermission && (
     <button
-      className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-600 font-semibold shadow-md hover:bg-gray-100 transition"
+      className="flex items-center gap-2 px-4 py-2 rounded-full bg-white text-orange-700 font-semibold shadow-md hover:bg-gray-100 transition"
       onClick={requestPermission}
     >
       <Compass className="w-5 h-5" />
@@ -66,6 +67,7 @@ export default function DriverControls() {
   );
 }
 
+// Switches between the route and the members, as a segmented control
 const DriverControlsHeader = ({
   page,
   setPage,
@@ -76,18 +78,20 @@ const DriverControlsHeader = ({
   const isRouteUpToDate = useGroupStore((s) => s.isRouteUpToDate);
 
   return (
-    <div className="bg-white rounded-t-lg overflow-clip grid grid-cols-2 w-full">
-      <PageButton
-        text="Route"
-        isActive={page === "route"}
-        onClick={() => setPage("route")}
-        isNotification={!isRouteUpToDate}
-      />
-      <PageButton
-        text="Members"
-        isActive={page === "members"}
-        onClick={() => setPage("members")}
-      />
+    <div className="shrink-0 p-2 md:p-3">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-gray-100">
+        <PageButton
+          text="Route"
+          isActive={page === "route"}
+          onClick={() => setPage("route")}
+          isNotification={!isRouteUpToDate}
+        />
+        <PageButton
+          text="Members"
+          isActive={page === "members"}
+          onClick={() => setPage("members")}
+        />
+      </div>
     </div>
   );
 };
@@ -105,30 +109,32 @@ const PageButton = ({
 }) => {
   return (
     <button
-      className={`relative cursor-pointer px-4 py-2 rounded-t-lg text-lg transition ${
+      type="button"
+      aria-pressed={isActive}
+      className={`flex items-center justify-center gap-2 px-3 py-1.5 rounded-md font-body text-base transition ${
         isActive
-          ? "bg-orange-600 text-white font-semibold"
-          : "bg-white text-orange-600"
-      } ${
-        isNotification
-          ? "after:content-[''] after:absolute after:top-0 after:right-0 after:w-4 after:aspect-square after:bg-red-700 after:rounded-full after:border-2 after:border-white"
-          : ""
+          ? "bg-white text-gray-900 font-semibold shadow-xs"
+          : "text-gray-600 hover:text-gray-900"
       }`}
       onClick={onClick}
     >
       {text}
+      {isNotification && (
+        <>
+          <span aria-hidden className="w-2 h-2 rounded-full bg-orange-600" />
+          <span className="sr-only">(needs updating)</span>
+        </>
+      )}
     </button>
   );
 };
 
 const RouteOverview = () => {
   return (
-    <>
-      <div className="flex-1 min-h-0 w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
-        <RouteList />
-        <RouteInfo />
-      </div>
-    </>
+    <div className="min-h-0 w-full flex flex-col">
+      <RouteList />
+      <RouteInfo />
+    </div>
   );
 };
 
@@ -138,13 +144,19 @@ const RouteInfo = () => {
   if (!route) return null;
 
   return (
-    <div className="w-full flex flex-col items-center p-4 bg-orange-600">
-      <div className="text-xl text-white">
-        <strong>Duration:</strong> {Math.ceil(route.duration / 60)} mins
+    <dl className="shrink-0 grid grid-cols-2 border-t border-gray-200 font-body">
+      <div className="px-4 py-3">
+        <dt className="text-sm text-gray-600">Duration</dt>
+        <dd className="text-lg font-semibold text-gray-900">
+          {Math.ceil(route.duration / 60)} min
+        </dd>
       </div>
-      <div className="text-xl text-white">
-        <strong>Distance:</strong> {Math.ceil(route.distance / 1000)} km
+      <div className="px-4 py-3 border-l border-gray-200">
+        <dt className="text-sm text-gray-600">Distance</dt>
+        <dd className="text-lg font-semibold text-gray-900">
+          {Math.ceil(route.distance / 1000)} km
+        </dd>
       </div>
-    </div>
+    </dl>
   );
 };

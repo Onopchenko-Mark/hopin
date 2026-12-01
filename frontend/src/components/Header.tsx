@@ -3,9 +3,8 @@
 import { useEffect, useState, useRef } from "react";
 import HopinLogo from "./hopin-logo";
 import { useUserStore } from "@/stores/UserStore";
-import { UserCircle2 } from "lucide-react";
+import { ChevronDown, UserCircle2 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "./SupporterCrown";
@@ -19,7 +18,6 @@ export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const currPath = usePathname();
   const avatar = avatarSrc(user?.avatar);
 
   // An open menu closes on a click or focus elsewhere, and on Escape, which
@@ -46,78 +44,78 @@ export default function Header() {
     };
   }, [isMenuOpen]);
 
+  // One slim bar on every signed-in page; maps fill the space below it
   return (
-    <header className="flex flex-row gap-8 items-center justify-between w-full px-10 p-5 relative z-30 md:px-20 md:p-12">
+    <header className="relative z-30 w-full h-14 shrink-0 flex items-center justify-between gap-4 px-4 bg-white border-b border-gray-200 md:px-8">
       <HopinLogo />
-      {currPath !== "/" && currPath !== "/signup" ? (
-        <div className="mb-2 mt-4 ml-auto relative" ref={menuRef}>
-          <button
-            ref={buttonRef}
-            type="button"
-            aria-expanded={isMenuOpen}
-            aria-controls="account-menu"
-            className="flex items-center gap-5 rounded-full"
-            onClick={() => setIsMenuOpen((open) => !open)}
-          >
-            {avatar ? (
-              <Image
-                src={avatar}
-                alt=""
-                width={32}
-                height={32}
-                unoptimized
-                className="w-8 h-8 rounded-full"
-              />
-            ) : (
-              <UserCircle2 className="w-8 h-8 text-gray-500" strokeWidth={1} />
-            )}
-            <span className="whitespace-nowrap hidden md:block">
-              {user?.name}
-            </span>
-            {user?.isSupporter && <SupporterCrown className="w-5 h-5 -ml-3" />}
-            <span className="sr-only">Account menu</span>
-          </button>
-
-          {isMenuOpen && (
-            <div
-              id="account-menu"
-              className="absolute right-0 top-full z-10 mt-2 w-56 rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5"
-            >
-              <Link
-                href="/account"
-                className={menuItem}
-                onClick={() => setIsMenuOpen(false)}
-              >
-                Account
-              </Link>
-              <Link
-                href="/account/trips"
-                className={menuItem}
-                onClick={() => setIsMenuOpen(false)}
-              >
-                Trips
-              </Link>
-              <Link
-                href="/privacy"
-                className={menuItem}
-                onClick={() => setIsMenuOpen(false)}
-              >
-                Privacy
-              </Link>
-              <button
-                type="button"
-                className={menuItem}
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  signOut();
-                }}
-              >
-                Sign out
-              </button>
-            </div>
+      <div className="relative" ref={menuRef}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-expanded={isMenuOpen}
+          aria-controls="account-menu"
+          className="flex items-center gap-2 rounded-full p-1 pr-2 text-gray-800 hover:bg-gray-100"
+          onClick={() => setIsMenuOpen((open) => !open)}
+        >
+          {avatar ? (
+            <Image
+              src={avatar}
+              alt=""
+              width={32}
+              height={32}
+              unoptimized
+              className="w-8 h-8 rounded-full object-cover"
+            />
+          ) : (
+            <UserCircle2 className="w-8 h-8 text-gray-500" strokeWidth={1} />
           )}
-        </div>
-      ) : null}
+          <span className="whitespace-nowrap font-body text-base hidden md:block">
+            {user?.name}
+          </span>
+          {user?.isSupporter && <SupporterCrown className="w-5 h-5 -ml-1" />}
+          <ChevronDown aria-hidden className="w-4 h-4 text-gray-500" />
+          <span className="sr-only">Account menu</span>
+        </button>
+
+        {isMenuOpen && (
+          <div
+            id="account-menu"
+            className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl bg-white py-1 shadow-md ring-1 ring-black/5"
+          >
+            <Link
+              href="/account"
+              className={menuItem}
+              onClick={() => setIsMenuOpen(false)}
+            >
+              Account
+            </Link>
+            <Link
+              href="/account/trips"
+              className={menuItem}
+              onClick={() => setIsMenuOpen(false)}
+            >
+              Trips
+            </Link>
+            <Link
+              href="/privacy"
+              className={menuItem}
+              onClick={() => setIsMenuOpen(false)}
+            >
+              Privacy
+            </Link>
+            <button
+              type="button"
+              className={menuItem}
+              onClick={() => {
+                setIsMenuOpen(false);
+                signOut();
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+      </div>
     </header>
   );
 }

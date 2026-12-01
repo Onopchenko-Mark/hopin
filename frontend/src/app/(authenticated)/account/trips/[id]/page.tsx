@@ -63,46 +63,44 @@ export default function TripPage() {
       : undefined;
 
   return (
-    <div className="container mx-auto p-4 min-h-screen bg-gray-50">
-      <div className="max-w-3xl mx-auto flex flex-col gap-4">
-        <Link
-          href="/account/trips"
-          className="flex items-center gap-1 self-start text-orange-700 hover:underline"
-        >
-          <ChevronLeft aria-hidden className="w-4 h-4" />
-          All trips
-        </Link>
-        {error ? (
-          <p role="alert" className="text-red-700">
-            {error}
-          </p>
-        ) : !trip ? (
-          <p className="text-gray-600">Loading...</p>
-        ) : (
-          <div className="flex flex-col gap-6 p-4 md:p-6 bg-white rounded-lg shadow-md">
-            <div className="flex flex-col gap-1">
-              <h1 className="text-3xl font-bold tracking-normal text-gray-900">
-                Trip of {formatDate(trip.finishedAt ?? trip.startedAt)}
-              </h1>
-              <p className="text-gray-700">
-                {isDriver ? "You drove" : `Driven by ${driver?.name}`}
-              </p>
-            </div>
-            {trip.status === "finished" ? (
-              <TripBreakdown
-                trip={trip}
-                actions={actions}
-                sharesNote={sharesNote}
-              />
-            ) : (
-              <p className="text-gray-700">
-                This trip is in progress. What everyone owes shows here once the
-                driver finishes it.
-              </p>
-            )}
+    <div className="max-w-3xl flex flex-col gap-4">
+      <Link
+        href="/account/trips"
+        className="flex items-center gap-1 self-start text-orange-700 hover:underline"
+      >
+        <ChevronLeft aria-hidden className="w-4 h-4" />
+        All trips
+      </Link>
+      {error ? (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      ) : !trip ? (
+        <p className="text-gray-600">Loading...</p>
+      ) : (
+        <div className="flex flex-col gap-6 p-4 md:p-6 bg-white rounded-lg shadow-md">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-3xl font-bold tracking-normal text-gray-900">
+              Trip of {formatDate(trip.finishedAt ?? trip.startedAt)}
+            </h1>
+            <p className="text-gray-700">
+              {isDriver ? "You drove" : `Driven by ${driver?.name}`}
+            </p>
           </div>
-        )}
-      </div>
+          {trip.status === "finished" ? (
+            <TripBreakdown
+              trip={trip}
+              actions={actions}
+              sharesNote={sharesNote}
+            />
+          ) : (
+            <p className="text-gray-700">
+              This trip is in progress. What everyone owes shows here once the
+              driver finishes it.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

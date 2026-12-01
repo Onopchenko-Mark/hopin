@@ -33,7 +33,6 @@ export default function StartTripButton() {
     setStarting(true);
     try {
       setActiveTrip(await tripApi.start(group.id));
-      toast.success("Trip started");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not start the trip.",
@@ -47,6 +46,7 @@ export default function StartTripButton() {
     <Button
       text={starting ? "Starting..." : "Start trip"}
       Icon={CarFront}
+      className="px-5 py-2 text-base"
       disabled={starting}
       onClick={start}
     />

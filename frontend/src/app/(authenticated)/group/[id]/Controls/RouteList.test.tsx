@@ -89,7 +89,7 @@ test("lists pickups, then drop-offs with the driver's own last", () => {
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
-  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.queryByText("Update route")).toBeNull();
 });
 
 test("a new member's stops are added and the route can be regenerated", async () => {
@@ -105,7 +105,7 @@ test("a new member's stops are added and the route can be regenerated", async ()
     "MuseumDrop off Cy",
   ]);
 
-  await act(async () => fireEvent.click(screen.getByText("Regenerate Route")));
+  await act(async () => fireEvent.click(screen.getByText("Update route")));
   // From the driver, through every stop in the listed order, each named by
   // whose stop it is
   expect(createGroupRoute).toHaveBeenCalledWith([
@@ -117,20 +117,20 @@ test("a new member's stops are added and the route can be regenerated", async ()
     { ...cy, id: "cy:pickup" },
     { ...cy.destination, id: "cy:dropoff", color: cy.color },
   ]);
-  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.queryByText("Update route")).toBeNull();
 });
 
 test("a member who leaves takes their stops along", () => {
   render(<RouteList />);
   setGroup([dan, bob]);
   expect(rows()).toEqual(["Bob", "AirportDrop off Dan"]);
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 });
 
 test("an outdated route can be regenerated without changes", () => {
   render(<RouteList />);
   act(() => useGroupStore.setState({ isRouteUpToDate: false }));
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 });
 
 test("the driver's order survives a member update", async () => {
@@ -166,7 +166,7 @@ test("the driver's order survives a member update", async () => {
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 
   setGroup([dan, ann, { ...bob, location: { latitude: 1, longitude: 1 } }]);
   expect(rows()).toEqual([
@@ -189,7 +189,7 @@ test("a stored route that matches the stops can start a trip", () => {
     ),
   );
   render(<RouteList />);
-  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.queryByText("Update route")).toBeNull();
   expect(screen.getByText("Start trip")).toBeTruthy();
 });
 
@@ -200,7 +200,7 @@ test("a stored route that misses a stop, or has an old one, is regenerated", () 
     routeThrough(["pickup", ann], ["pickup", bob], ["dropoff", dan]),
   );
   render(<RouteList />);
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
   expect(screen.queryByText("Start trip")).toBeNull();
   cleanup();
 
@@ -222,7 +222,7 @@ test("a stored route that misses a stop, or has an old one, is regenerated", () 
     ),
   );
   render(<RouteList />);
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 });
 
 test("a route made before the driver had a location is regenerated once they have one", () => {
@@ -255,10 +255,10 @@ test("a route made before the driver had a location is regenerated once they hav
 
   // One saved before legs were kept cannot start a trip either way
   setRoute({ ...fromFirstStop, legs: undefined });
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 
   setGroup([dan, ann, bob], fromFirstStop);
-  expect(screen.getByText("Regenerate Route")).toBeTruthy();
+  expect(screen.getByText("Update route")).toBeTruthy();
 });
 
 test("the route is locked while a trip is in progress", () => {
@@ -272,11 +272,22 @@ test("the route is locked while a trip is in progress", () => {
       isRouteUpToDate: false,
     })),
   );
-  expect(screen.queryByText("Regenerate Route")).toBeNull();
+  expect(screen.queryByText("Update route")).toBeNull();
   expect(screen.getByText(/The route is locked/)).toBeTruthy();
   expect(
     screen
       .getByRole("button", { name: "Move the pickup of Ann" })
       .getAttribute("aria-disabled"),
   ).toBe("true");
+});
+
+test("a driver alone with nowhere to go sees how stops arrive", () => {
+  setGroup([{ ...dan, destination: null }]);
+  render(<RouteList />);
+  expect(screen.getByText("No stops yet")).toBeTruthy();
+  expect(screen.getByText("G")).toBeTruthy();
+  expect(screen.queryByText("Update route")).toBeNull();
+  // The list comes back once a rider joins
+  setGroup([{ ...dan, destination: null }, ann]);
+  expect(rows()).toEqual(["Ann", "LibraryDrop off Ann"]);
 });

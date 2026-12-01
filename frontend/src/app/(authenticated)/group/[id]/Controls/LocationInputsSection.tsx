@@ -55,11 +55,10 @@ const LocationInputsSection = () => {
     setDestinationChanged(false);
     previewing.current = null;
     locationInputRef.current?.reset(); // Reset LocationInput state and preview
-    toast.success("Your destination is set!");
   };
 
   const handleClear = async () => {
-    if (await saveDestination(null)) toast.success("Destination cleared.");
+    await saveDestination(null);
   };
 
   // Previews the route from here to the picked place, visible only to this
@@ -82,7 +81,7 @@ const LocationInputsSection = () => {
   };
 
   return (
-    <div className="flex flex-col gap-2 h-fit px-4 py-3 bg-white rounded-lg shadow-sm w-full">
+    <div className="flex flex-col gap-2 h-fit px-4 py-3 bg-white rounded-xl shadow-md w-full">
       <div className="flex gap-4 items-center">
         <IconWrapper Icon={EndIcon} />
         <LocationInput

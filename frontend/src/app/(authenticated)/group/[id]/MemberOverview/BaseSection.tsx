@@ -20,7 +20,7 @@ type SectionStyle = {
 
 const sectionStyles: Record<SectionType, SectionStyle> = {
   passenger: {
-    height: "h-full",
+    height: "h-fit",
     bgColor: "bg-[#D1FCC2]",
     textColor: "text-[#0B6B21]",
     bgImage: "linear-gradient(159deg, #108A2C 13.79%, #095019 122.63%)",
@@ -60,7 +60,7 @@ const BaseSection = ({ type, children }: BaseSectionProps) => {
           {type === "driver" ? "Driver" : "Passengers"}
         </div>
       </div>
-      <div className="inset-shadow-xs h-full bg-white p-4 w-full flex flex-col overflow-scroll scrollbar-hidden gap-4 rounded-lg">
+      <div className="inset-shadow-xs bg-white p-3 w-full flex flex-col gap-3 rounded-lg">
         {children}
       </div>
     </div>

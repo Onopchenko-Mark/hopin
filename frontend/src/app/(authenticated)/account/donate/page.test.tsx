@@ -20,7 +20,7 @@ const options = (testMode: boolean) => ({
   testMode,
 });
 const NOTE =
-  "Demo: Stripe is in test mode, so no real money moves. Use card 4242 4242 4242 4242 with any future expiry date and any CVC.";
+  "Test mode: no real money moves. Use card 4242 4242 4242 4242, any future date, any CVC.";
 
 beforeEach(() => {
   useUserStore.setState({ user: ann });
@@ -37,7 +37,7 @@ test("says plainly that it is a donation that unlocks nothing", async () => {
   render(<Donate />);
   expect(await screen.findByText("$5")).toBeTruthy();
   expect(screen.getByText(/It unlocks no features/)).toBeTruthy();
-  expect(screen.getByText(/a crown appears next to your name/)).toBeTruthy();
+  expect(screen.getByText(/a permanent crown next to your name/)).toBeTruthy();
 });
 
 test.each([

@@ -14,12 +14,12 @@ beforeEach(() => {
     updateProfile,
   });
   render(<Account />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
 });
 afterEach(cleanup);
 
 const nameField = () => screen.getByLabelText("Username") as HTMLInputElement;
-const save = () => fireEvent.click(screen.getByText("Save Changes"));
+const save = () => fireEvent.click(screen.getByText("Save changes"));
 
 test("the name field keeps what is typed, spaces and digits included", () => {
   for (const value of ["Mark ", "Mark Onopchenko", "Mark Onopchenko 2"]) {

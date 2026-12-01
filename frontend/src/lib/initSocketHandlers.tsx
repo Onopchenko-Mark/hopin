@@ -54,7 +54,7 @@ export const initSocketHandlers = (socket: Socket) => {
 
   socket.on(SocketEvents.NEW_MEMBER, ({ user }: { user: User }) => {
     addGroupMember(user);
-    toast.success(`${user.name} joined the group!`);
+    toast(`${user.name} joined the group`);
   });
 
   socket.on(
@@ -76,17 +76,13 @@ export const initSocketHandlers = (socket: Socket) => {
     toast("Group has been deleted");
   });
 
-  socket.on(
-    SocketEvents.OWNER_CHANGED,
-    ({ owner, message }: { owner: User; message: string }) => {
-      setGroupOwner(owner);
-      toast(message);
-    },
+  socket.on(SocketEvents.OWNER_CHANGED, ({ owner }: { owner: User }) =>
+    setGroupOwner(owner),
   );
 
   socket.on(
     SocketEvents.DRIVER_CHANGED,
-    ({ driver, message }: { driver: User; message: string }) => {
+    ({ driver }: { driver: User | null }) => {
       useGroupStore.setState((state) => ({
         group: state.group
           ? {
@@ -95,13 +91,11 @@ export const initSocketHandlers = (socket: Socket) => {
             }
           : undefined,
       }));
-      toast(message);
     },
   );
 
   socket.on(SocketEvents.ROUTE_UPDATED, ({ route }) => {
     useGroupStore.getState().setGroupRoute(route);
-    toast("Route has been updated");
   });
 
   socket.on(SocketEvents.MEMBER_UPDATED, ({ user }) => {

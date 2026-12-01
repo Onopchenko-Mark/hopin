@@ -64,7 +64,6 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       }
       const { setGroup } = get();
       setGroup(newGroup);
-      toast.success("Group created successfully!");
       return newGroup.id;
     } catch (error: unknown) {
       console.error("Failed to create group:", error);
@@ -80,7 +79,6 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       }
       const { setGroup } = get();
       setGroup(joinedGroup);
-      toast.success("Successfully joined the group!");
       return joinedGroup.id;
     } catch (error: unknown) {
       console.error("Failed to join group:", error);
@@ -95,7 +93,6 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
     try {
       await groupApi.leaveGroup(group.id, choice);
       set({ group: undefined });
-      toast.success("Successfully left the group!");
     } catch (error: unknown) {
       console.error("Failed to leave group:", error);
       toast.error("Failed to leave group. Please try again.");
@@ -123,7 +120,6 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       const { setGroup } = get();
       clearRoute("user");
       setGroup(updated);
-      toast.success("You are now the driver of the group!");
       // The driver starts where they are
       const { driver, members } = updated;
       await createGroupRoute([
@@ -149,7 +145,6 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       const updated = await groupApi.unbecomeDriver(group.id);
       const { setGroup } = get();
       setGroup(updated);
-      toast.success("You are no longer the driver of the group.");
       clearRoute("group");
     } catch (error: unknown) {
       console.error("Failed to unbecome driver:", error);
@@ -247,8 +242,9 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
     return;
   }
 
+  // A driver with nobody to pick up and nowhere to go has no route yet,
+  // which the route panel shows; it is not an error
   if (checkpoints.length < 2) {
-    toast.error("At least two checkpoints are required to create a route.");
     clearRoute("group");
     await groupApi.updateGroupRoute(group.id, null);
     useGroupStore.setState({ isRouteUpToDate: true });

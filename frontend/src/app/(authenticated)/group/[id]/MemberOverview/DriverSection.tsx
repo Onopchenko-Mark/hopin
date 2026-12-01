@@ -1,5 +1,5 @@
 "use client";
-import { PlusIcon, UserCircle2, X } from "lucide-react";
+import { CarFront, UserCircle2, X } from "lucide-react";
 import { User } from "../../../../../types/user";
 import { LocationButton } from "./UserInfo";
 import BaseSection from "./BaseSection";
@@ -91,11 +91,11 @@ const NoDriver = () => {
       </div>
       <button
         type="button"
-        aria-label="Become the driver"
-        className="p-2 btn bg-(image:--button-purple-gradient)"
+        className="btn px-4 py-2 text-base text-white bg-(image:--button-purple-gradient)"
         onClick={becomeDriver}
       >
-        <PlusIcon className="w-4 h-4 text-white" />
+        <CarFront aria-hidden className="w-4 h-4" />
+        Become the driver
       </button>
     </>
   );

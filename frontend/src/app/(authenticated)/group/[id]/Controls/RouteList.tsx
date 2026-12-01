@@ -28,6 +28,8 @@ import { Coordinates } from "@/types/location";
 import Button from "@/components/buttons/Button";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import StartTripButton from "../Trip/StartTripButton";
+import EmptyState from "@/components/EmptyState";
+import GroupCode from "@/components/GroupCode";
 
 // What makes the driver's route out of date: the stops and where drop-offs are
 const stopsKey = (stops: RouteStop[]) =>
@@ -65,6 +67,7 @@ const routeMatches = (
 // Main component for the reorderable route list. The driver starts the route
 // and is not in the list, but their drop-off is.
 const RouteList = () => {
+  const groupId = useGroupStore((s) => s.group?.id);
   const members = useGroupStore((s) => s.group?.members);
   const driver = useGroupStore((s) => s.group?.driver);
   const [items, setItems] = useState<RouteStop[]>([]);
@@ -151,8 +154,20 @@ const RouteList = () => {
     }
   };
 
+  // Nobody to pick up and nowhere to go yet: say how stops get here
+  if (items.length === 0 && !locked && !canRegenerate) {
+    return (
+      <EmptyState
+        title="No stops yet"
+        action={groupId && <GroupCode code={groupId} />}
+      >
+        Pickups and drop-offs show up here as riders join with the group code.
+      </EmptyState>
+    );
+  }
+
   return (
-    <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col p-2 gap-4 items-center">
+    <div className="w-full min-h-0 overflow-y-auto flex flex-col px-3 pb-3 gap-3 items-center">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -163,7 +178,7 @@ const RouteList = () => {
           strategy={verticalListSortingStrategy}
           disabled={locked}
         >
-          <div className="w-full flex flex-col gap-4 p-2">
+          <div className="w-full flex flex-col gap-2 pt-1">
             {items.map((item) => (
               <SortableRouteItem key={item.id} item={item} />
             ))}
@@ -178,8 +193,9 @@ const RouteList = () => {
         </p>
       ) : canRegenerate ? (
         <Button
-          text="Regenerate Route"
+          text="Update route"
           Icon={RefreshIcon}
+          className="px-5 py-2 text-base"
           onClick={handleRegenerate}
         />
       ) : (
@@ -205,17 +221,18 @@ const SortableRouteItem = ({ item }: { item: RouteStop }) => {
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    outlineColor: item.user.color, // Use the member's color for outline
-    backgroundColor: `${item.user.color}1A`, // Same hex color with 10% opacity (1A in hex = ~10% alpha)
+    // The member's color marks the stop, as on the map
+    borderLeftColor: item.user.color,
+    backgroundColor: `${item.user.color}14`, // The same color at ~8% alpha
   };
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`bg-white w-full flex items-center gap-3 p-3 rounded-lg shadow-xs outline-3 ${
-        isDragging ? "opacity-50 shadow-lg" : "hover:shadow-md"
-      } transition-shadow`}
+      className={`bg-white w-full flex items-center gap-2 py-2 pl-1 pr-2 rounded-lg border-l-4 ${
+        isDragging ? "opacity-60 shadow-md" : ""
+      }`}
     >
       {/* Space picks the stop up, the arrow keys move it, Space drops it */}
       <button

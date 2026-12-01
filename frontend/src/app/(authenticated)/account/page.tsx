@@ -8,6 +8,7 @@ import { useUserStore } from "@/stores/UserStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
+import Button from "@/components/buttons/Button";
 
 interface FormData {
   name: string;
@@ -170,7 +171,7 @@ function UserAccount() {
 
   return (
     <>
-      <div className="max-w-4xl mx-auto p-6 bg-white rounded-lg shadow-md overflow-hidden">
+      <div className="max-w-2xl p-6 bg-white rounded-xl shadow-xs overflow-hidden">
         <div className="flex flex-col items-center md:flex-row md:items-start gap-6">
           {/* Avatar Section */}
           <div className="w-24 h-24 relative rounded-full overflow-hidden bg-gray-200 flex items-center justify-center">
@@ -268,7 +269,9 @@ function UserAccount() {
             {isEditing ? (
               /* Edit Form */
               <div>
-                <h1 className="text-2xl font-bold mb-4">Edit Profile</h1>
+                <h1 className="text-2xl font-semibold tracking-tight mb-4">
+                  Edit profile
+                </h1>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -295,7 +298,7 @@ function UserAccount() {
                         const name = e.target.value;
                         setFormData((prev) => ({ ...prev, name }));
                       }}
-                      className="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full p-2 border border-gray-300 rounded-md"
                       required
                     />
                     {nameError && (
@@ -336,32 +339,30 @@ function UserAccount() {
 
                   {/* Action Buttons */}
                   <div className="flex gap-3 pt-4">
-                    <button
+                    <Button
                       type="submit"
+                      text={isSubmitting ? "Saving..." : "Save changes"}
                       disabled={isSubmitting}
-                      className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isSubmitting ? "Saving..." : "Save Changes"}
-                    </button>
-                    <button
-                      type="button"
+                      className="px-5 py-2 text-base"
+                    />
+                    <Button
+                      text="Cancel"
+                      variant="outline"
                       onClick={handleEditToggle}
                       disabled={isSubmitting}
-                      className="px-6 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600 focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition-colors disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
+                      className="px-5 py-2 text-base"
+                    />
                   </div>
                 </form>
               </div>
             ) : (
               /* View Mode */
               <div className="flex flex-col items-center md:items-start">
-                <h1 className="flex items-center gap-2 text-2xl font-bold mb-4">
+                <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight mb-4">
                   {user.name || "User"}
                   {user.isSupporter && <SupporterCrown className="w-6 h-6" />}
                 </h1>
-                <div className="space-y-2 mb-6 text-center">
+                <div className="space-y-2 mb-6 text-center md:text-left">
                   <p className="text-gray-600">
                     <span className="font-medium">Email:</span>{" "}
                     {isDemo
@@ -379,18 +380,17 @@ function UserAccount() {
 
                 {/* Action Buttons */}
                 <div className="flex gap-3 flex-col md:flex-row">
-                  <button
+                  <Button
+                    text="Edit profile"
                     onClick={handleEditToggle}
-                    className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
+                    className="px-5 py-2 text-base"
+                  />
+                  <Button
+                    text="Delete account"
+                    variant="ghost"
                     onClick={handleDeleteAccount}
-                    className="px-6 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-800 focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition-colors"
-                  >
-                    Delete
-                  </button>
+                    className="px-5 py-2 text-base text-red-700 hover:bg-red-50"
+                  />
                 </div>
               </div>
             )}
@@ -402,9 +402,5 @@ function UserAccount() {
 }
 
 export default function Account() {
-  return (
-    <div className="container mx-auto p-4 min-h-screen bg-gray-50">
-      <UserAccount />
-    </div>
-  );
+  return <UserAccount />;
 }

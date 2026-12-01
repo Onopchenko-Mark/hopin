@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { Toaster } from "react-hot-toast";
+import AppToaster from "./AppToaster";
 import { twMerge } from "tailwind-merge";
 
 // A modal dialog on the native <dialog>: the browser keeps focus inside it
@@ -36,7 +36,7 @@ export default function Dialog({
       )}
     >
       {children}
-      <Toaster />
+      <AppToaster />
     </dialog>
   );
 }

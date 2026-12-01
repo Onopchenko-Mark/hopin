@@ -34,7 +34,6 @@ export default function TripBanner() {
     try {
       // The trip_cancelled event ends the trip in the group
       await tripApi.cancel(groupId);
-      toast.success("Trip cancelled");
     } catch (error) {
       toast.error(errorMessage(error, "Could not cancel the trip."));
     } finally {
@@ -47,7 +46,7 @@ export default function TripBanner() {
       {trip && (
         <section
           aria-labelledby="trip-banner-title"
-          className="w-full flex flex-col gap-2 p-3 bg-white rounded-lg shadow-sm border-l-4 border-green-700"
+          className="w-full flex flex-col gap-2 p-3 bg-white rounded-xl shadow-md border-l-4 border-green-700"
         >
           <h2
             id="trip-banner-title"

@@ -15,7 +15,7 @@ const POLL_MS = 2000;
 const POLL_TIMEOUT_MS = 30_000;
 
 const TEST_MODE_NOTE =
-  "Demo: Stripe is in test mode, so no real money moves. Use card 4242 4242 4242 4242 with any future expiry date and any CVC.";
+  "Test mode: no real money moves. Use card 4242 4242 4242 4242, any future date, any CVC.";
 
 // 300 cents in CAD is "$3", 250 would be "$2.50"
 const formatAmount = (cents: number, currency: string) => {
@@ -96,7 +96,7 @@ const ThankYou = () => {
     <Notice tone="success">
       {wait === "done" && <SupporterCrown className="w-6 h-6" />}
       <p>
-        <strong>Thank you for your donation!</strong>{" "}
+        <strong>Thank you for your donation.</strong>{" "}
         {wait === "done"
           ? "Your crown is on."
           : wait === "waiting"
@@ -140,7 +140,7 @@ function DonatePanel() {
   };
 
   return (
-    <div className="max-w-md mx-auto flex flex-col gap-4">
+    <div className="max-w-md flex flex-col gap-4">
       {result === "success" && <ThankYou />}
       {result === "canceled" && (
         <Notice tone="neutral">
@@ -148,35 +148,25 @@ function DonatePanel() {
         </Notice>
       )}
 
-      <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6 flex flex-col gap-5">
+      <section className="bg-white rounded-xl shadow-xs p-6 flex flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-bold text-gray-900">Support HopIn</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
+            Support HopIn
+          </h1>
           <p className="text-gray-600">
-            HopIn is free, and every feature works the same for everyone. If you
-            would like to chip in toward hosting and maps, you can make a
-            one-time donation.
+            HopIn is free. A one-time donation helps cover hosting and maps. It
+            unlocks no features.
           </p>
         </div>
 
-        <ul className="flex flex-col gap-3 text-sm text-gray-700">
-          <li>
-            <strong>This is a donation, not a purchase.</strong> It unlocks no
-            features.
-          </li>
-          <li className="flex items-start gap-2">
-            <SupporterCrown className="w-5 h-5 mt-px" />
-            <span>
-              As a thank-you, a crown appears next to your name on the map, in
-              your group&apos;s member list and on your account.
-            </span>
-          </li>
-          <li>One payment only. Nothing renews.</li>
-        </ul>
+        <p className="flex items-center gap-2 text-sm text-gray-700">
+          <SupporterCrown className="w-5 h-5 shrink-0" />
+          Your only thank-you: a permanent crown next to your name.
+        </p>
 
         {isSupporter && result !== "success" && (
           <p className="text-sm text-gray-700">
-            You are already a supporter. Thank you! Donating again is welcome
-            but changes nothing.
+            You already have your crown. Thank you.
           </p>
         )}
 
@@ -228,7 +218,7 @@ function DonatePanel() {
               className="w-full disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <p className="label-sm text-center text-gray-500">
-              Payments are handled by Stripe; HopIn never sees your card.
+              Stripe handles the payment. HopIn never sees your card.
             </p>
           </>
         )}
@@ -238,9 +228,5 @@ function DonatePanel() {
 }
 
 export default function Donate() {
-  return (
-    <div className="container mx-auto p-4 min-h-screen bg-gray-50">
-      <DonatePanel />
-    </div>
-  );
+  return <DonatePanel />;
 }

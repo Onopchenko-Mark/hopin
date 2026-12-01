@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useId, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
 import Dialog from "@/components/Dialog";
 import TripBreakdown from "@/components/trips/TripBreakdown";
@@ -211,7 +210,6 @@ export default function FinishTripDialog({
       const result = await tripApi.finish(groupId, body);
       // The trip_finished event ends the trip in the group
       setFinished(result);
-      toast.success("Trip finished");
     } catch (error) {
       setSubmitError(errorMessage(error, "Could not finish the trip."));
     } finally {

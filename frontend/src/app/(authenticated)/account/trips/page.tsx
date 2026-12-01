@@ -12,6 +12,8 @@ import {
 import { formatCents } from "@/lib/money";
 import { loadTrips, useTripStore } from "@/stores/TripStore";
 import { TripListItem } from "@/types/trip";
+import EmptyState from "@/components/EmptyState";
+import { useGroupStore } from "@/stores/GroupStore";
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Could not load your trips.";
@@ -40,7 +42,7 @@ const TripRow = ({ trip }: { trip: TripListItem }) => (
   <li>
     <Link
       href={`/account/trips/${trip.id}`}
-      className="flex items-center gap-4 p-4 rounded-lg bg-white shadow-xs hover:shadow-md transition-shadow"
+      className="flex items-center gap-4 p-4 rounded-xl bg-white shadow-xs hover:shadow-md transition-shadow"
     >
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -76,6 +78,7 @@ const TripRow = ({ trip }: { trip: TripListItem }) => (
 export default function TripsPage() {
   const trips = useTripStore((s) => s.trips);
   const nextCursor = useTripStore((s) => s.nextCursor);
+  const groupId = useGroupStore((s) => s.group?.id);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -95,45 +98,48 @@ export default function TripsPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 min-h-screen bg-gray-50">
-      <div className="max-w-2xl mx-auto flex flex-col gap-4">
-        <h1 className="text-3xl font-bold tracking-normal text-gray-900">
-          Trips
-        </h1>
-        <p className="text-gray-700">
-          Trips you drove or rode on. Each leg&apos;s fuel is shared by everyone
-          in the car, the driver included. Pay the driver directly; they confirm
-          your share once they have the money. Marking it paid yourself is
-          optional and lets them know.
+    <div className="max-w-2xl flex flex-col gap-4">
+      <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
+        Trips
+      </h1>
+      {error ? (
+        <p role="alert" className="text-red-700">
+          {error}
         </p>
-        {error ? (
-          <p role="alert" className="text-red-700">
-            {error}
-          </p>
-        ) : !trips ? (
-          <p className="text-gray-600">Loading...</p>
-        ) : trips.length === 0 ? (
-          <p className="text-gray-700">
-            No trips yet. When a driver finishes a trip you were on, it shows up
-            here.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {trips.map((trip) => (
-              <TripRow key={trip.id} trip={trip} />
-            ))}
-          </ul>
-        )}
-        {nextCursor && !error && (
-          <Button
-            text={loadingMore ? "Loading..." : "Load more"}
-            variant="outline"
-            onClick={more}
-            disabled={loadingMore}
-            className="self-center"
-          />
-        )}
-      </div>
+      ) : !trips ? (
+        <p className="text-gray-600">Loading...</p>
+      ) : trips.length === 0 ? (
+        <div className="bg-white rounded-xl shadow-xs">
+          <EmptyState
+            title="No trips yet"
+            action={
+              <Button
+                text={groupId ? "Back to your group" : "Start or join a group"}
+                href={groupId ? `/group/${groupId}` : "/home"}
+                className="px-5 py-2 text-base"
+              />
+            }
+          >
+            Rides you finish show up here, with each person&apos;s share of the
+            fuel.
+          </EmptyState>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {trips.map((trip) => (
+            <TripRow key={trip.id} trip={trip} />
+          ))}
+        </ul>
+      )}
+      {nextCursor && !error && (
+        <Button
+          text={loadingMore ? "Loading..." : "Load more"}
+          variant="outline"
+          onClick={more}
+          disabled={loadingMore}
+          className="self-center"
+        />
+      )}
     </div>
   );
 }

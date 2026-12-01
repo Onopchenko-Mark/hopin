@@ -30,7 +30,9 @@ const Ext = ({ href, children }: { href: string; children: string }) => (
 export default function Privacy() {
   return (
     <main className="min-h-screen flex flex-col">
-      <HopinLogo />
+      <div className="h-16 flex items-center">
+        <HopinLogo />
+      </div>
       <article className="mx-auto w-full max-w-3xl flex flex-col gap-4 font-body text-gray-800 leading-relaxed break-words [&_code]:text-[0.9em]">
         <header className="pt-4">
           <h1 className="text-4xl md:text-5xl font-semibold tracking-tight">

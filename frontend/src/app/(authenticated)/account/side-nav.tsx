@@ -11,31 +11,37 @@ const links = [
   ...(STRIPE_ENABLED
     ? [{ name: "Support HopIn", href: "/account/donate" }]
     : []),
+  { name: "Privacy", href: "/privacy" },
 ];
 
 export default function SideNav() {
   const pathname = usePathname();
   return (
-    <div className="flex flex-row w-full items-center md:items-end md:flex-col space-y-2">
-      {links.map((link) => {
-        return (
-          <Link
-            key={link.name}
-            href={link.href}
-            className={clsx(
-              "w-full flex flex-col overflow-y-auto mb-0 text-center md:text-right justify-center p-2 rounded-md gap-2 pr-4 hover:border-t-4 hover:border-t-black/25 md:hover:border-t-0 md:hover:border-l-4 md:hover:border-l-black/25 md:flex-none md:justify-start sm:h-full",
-              {
-                "bg-gray-100 border-t-4 border-t-black md:border-t-0 md:border-l-4 md:border-l-black font-bold":
-                  link.href === "/account"
-                    ? pathname === link.href
-                    : pathname.startsWith(link.href),
-              },
-            )}
-          >
-            <p className="m-0">{link.name}</p>
-          </Link>
-        );
-      })}
-    </div>
+    <nav aria-label="Account">
+      <ul className="flex flex-wrap gap-1 md:flex-col">
+        {links.map((link) => {
+          const active =
+            link.href === "/account"
+              ? pathname === link.href
+              : pathname.startsWith(link.href);
+          return (
+            <li key={link.name}>
+              <Link
+                href={link.href}
+                aria-current={active ? "page" : undefined}
+                className={clsx(
+                  "block whitespace-nowrap rounded-lg px-3 py-2 font-body text-base",
+                  active
+                    ? "bg-white font-semibold text-gray-900 shadow-xs"
+                    : "text-gray-600 hover:bg-white/70 hover:text-gray-900",
+                )}
+              >
+                {link.name}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

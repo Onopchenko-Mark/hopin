@@ -70,7 +70,9 @@ export default function SignIn() {
 
   return (
     <main className="min-h-screen flex flex-col">
-      <HopinLogo />
+      <div className="h-16 flex items-center">
+        <HopinLogo />
+      </div>
       <div className="flex flex-col gap-8 md:flex-row md:gap-20 justify-center items-center flex-1 m-4 md:m-18">
         <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
           <h1 className="text-center text-xl font-bold pb-8">Sign In</h1>

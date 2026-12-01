@@ -2,6 +2,7 @@
 import { useGroupStore } from "@/stores/GroupStore";
 import DriverSection from "./DriverSection";
 import PassengerSection from "./PassengerSection";
+import GroupCode from "@/components/GroupCode";
 
 type MemberOverviewProps = {
   showHeader?: boolean;
@@ -24,34 +25,32 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
     return member.id !== driver?.id;
   });
 
+  // A card of its own for riders; inside the driver's card it is a tab
   return (
-    <div className="h-full w-full flex flex-col rounded-lg overflow-clip bg-white shadow-sm">
-      {/* Header */}
+    <div
+      className={
+        showHeader
+          ? "min-h-0 w-full flex flex-col bg-white md:rounded-xl md:shadow-md"
+          : "min-h-0 w-full flex flex-col"
+      }
+    >
       {showHeader && (
-        <div className="content-center bg-orange-600 px-4 py-2">
-          <div className="text-lg font-semibold text-center text-white">
-            Participants ({members.length})
-          </div>
-        </div>
+        <h2 className="shrink-0 px-4 pt-4 pb-1 font-heading text-lg font-semibold tracking-tight text-gray-900">
+          Members ({members.length})
+        </h2>
       )}
 
-      {/* Body */}
-      <div className="h-full w-full flex flex-col gap-4 p-4 items-center overflow-y-scroll scrollbar-hidden">
-        {/* Driver Section */}
+      <div className="min-h-0 w-full flex flex-col gap-3 p-3 items-center overflow-y-auto scrollbar-hidden">
         <DriverSection driver={driver} />
-        {/* Ready Users List */}
         <PassengerSection members={filteredMembers} />
       </div>
 
-      {/* Footer (Room Code) */}
-      <div className="w-full flex flex-col items-center p-4 bg-orange-600">
-        {/* The h5 size at the h2 level, below the page's h1 */}
-        <h2 className="text-3xl tracking-tight font-semibold text-white">
-          {id}
-        </h2>
-        <div className="label text-white text-center">
-          Share this code with your group!
-        </div>
+      {/* The code others join with */}
+      <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-t border-gray-200">
+        <span className="font-body text-sm text-gray-600">
+          Invite with this code
+        </span>
+        <GroupCode code={id} />
       </div>
     </div>
   );
