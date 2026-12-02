@@ -14,9 +14,13 @@ const {
   mayLeave,
   setUnsavedChanges,
 } = await import("./accountModal");
+const { answer, useQuestion } = await import("./confirm");
+const asked = () => useQuestion.getState().asked;
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 afterEach(() => {
   setUnsavedChanges(false);
+  useQuestion.setState({ asked: null });
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/home");
 });
@@ -57,22 +61,23 @@ test("an unknown tab, or donating without Stripe, shows the profile", () => {
   expect(useAccountTab()).toEqual({ tab: null, tripId: null });
 });
 
-test("with unsaved changes, leaving the tab asks first", () => {
+test("with unsaved changes, leaving the tab asks first", async () => {
   window.history.replaceState({ account: true }, "", "/home?account=profile");
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   // Nothing unsaved: nothing to ask
   expect(mayLeave()).toBe(true);
-  expect(confirm).not.toHaveBeenCalled();
+  expect(asked()).toBeNull();
 
   setUnsavedChanges(true);
   openAccount("profile");
-  expect(confirm).not.toHaveBeenCalled();
+  expect(asked()).toBeNull();
   openAccount("trips");
-  expect(confirm).toHaveBeenCalledWith("Discard your unsaved changes?");
+  expect(asked()?.title).toBe("Discard unsaved changes?");
+  answer(asked()!.id, false);
+  await settle();
   expect(window.location.search).toBe("?account=profile");
-  expect(mayLeave()).toBe(false);
 
-  confirm.mockReturnValue(true);
   openAccount("trips");
+  answer(asked()!.id, true);
+  await settle();
   expect(window.location.search).toBe("?account=trips");
 });

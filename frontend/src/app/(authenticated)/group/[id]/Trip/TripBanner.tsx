@@ -6,6 +6,7 @@ import Button from "@/components/buttons/Button";
 import { focusMain } from "@/components/Dialog";
 import { MemberChip } from "@/components/trips/TripParts";
 import { tripApi } from "@/lib/apis/tripAPI";
+import { confirmDialog } from "@/lib/confirm";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import { ActiveTrip } from "@/types/trip";
@@ -32,7 +33,14 @@ export default function TripBanner() {
 
   const cancel = async () => {
     if (!trip || !groupId) return;
-    if (!window.confirm("Cancel this trip? Nothing will be recorded.")) return;
+    const ok = await confirmDialog({
+      title: "Cancel this trip?",
+      message: "Nothing will be recorded, and nobody owes anything for it.",
+      confirmText: "Cancel trip",
+      cancelText: "Keep trip",
+      danger: true,
+    });
+    if (!ok) return;
     setCancelling(true);
     try {
       // The trip_cancelled event ends the trip in the group

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { STRIPE_ENABLED } from "@/lib/flags";
+import { confirmDialog } from "@/lib/confirm";
 
 // The account modal floats over whatever page is open. Which tab it shows
 // lives in the URL (?account=trips&trip=<id>), so a link, a toast or the
@@ -39,20 +40,31 @@ let unsaved = false;
 export const setUnsavedChanges = (value: boolean) => {
   unsaved = value;
 };
-// True when nothing is unsaved or the user agrees to discard it
-export const mayLeave = () =>
-  !unsaved || window.confirm("Discard your unsaved changes?");
+// True right away when nothing is unsaved, else asks whether to discard it
+export const mayLeave = (): true | Promise<boolean> =>
+  !unsaved ||
+  confirmDialog({
+    title: "Discard unsaved changes?",
+    message: "Your profile changes have not been saved.",
+    confirmText: "Discard",
+    cancelText: "Keep editing",
+    danger: true,
+  });
 
-// Opens the modal on a tab, or moves it there when it is open
+// Opens the modal on a tab, or moves it there when it is open. Only a
+// question waits; anything else changes the URL at once.
 export const openAccount = (tab: AccountTab = "profile", tripId?: string) => {
   const current = new URLSearchParams(window.location.search).get(TAB);
-  if (current !== tab && !mayLeave()) return;
-  write((params) => {
-    params.set(TAB, tab);
-    if (tripId) params.set(TRIP, tripId);
-    else params.delete(TRIP);
-    if (tab !== "donate") params.delete(DONATION);
-  }, current === null);
+  const go = () =>
+    write((params) => {
+      params.set(TAB, tab);
+      if (tripId) params.set(TRIP, tripId);
+      else params.delete(TRIP);
+      if (tab !== "donate") params.delete(DONATION);
+    }, !new URLSearchParams(window.location.search).has(TAB));
+  const ok = current === tab || mayLeave();
+  if (ok === true) go();
+  else ok.then((yes) => yes && go());
 };
 
 export const closeAccount = () => {

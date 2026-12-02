@@ -18,9 +18,21 @@ export const useLeaveGroup = () => {
   const others = group?.members.filter((m) => m.id !== userId) ?? [];
   const mustChoose = group?.owner?.id === userId && others.length > 0;
 
-  const leave = () => {
-    if (group?.driver?.id === userId && !confirmTripCancel()) return;
-    if (mustChoose) setOpen(true);
+  const leave = async () => {
+    if (
+      group?.driver?.id === userId &&
+      !(await confirmTripCancel({
+        title: "Leave the group?",
+        confirmText: "Leave",
+        cancelText: "Stay",
+      }))
+    ) {
+      return;
+    }
+    // Members may have come or gone while the question was open
+    const now = useGroupStore.getState().group;
+    if (now?.owner?.id === userId && now?.members.some((m) => m.id !== userId))
+      setOpen(true);
     else leaveGroup();
   };
   const dialog =

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import Button from "@/components/buttons/Button";
 import Dialog from "@/components/Dialog";
+import { confirmDialog } from "@/lib/confirm";
 import TripBreakdown from "@/components/trips/TripBreakdown";
 import { MemberChip } from "@/components/trips/TripParts";
 import { inputStyles } from "@/components/inputs/BaseInput";
@@ -248,7 +249,14 @@ export default function FinishTripDialog({
       mayClose={() =>
         !!finished ||
         !edited.current ||
-        window.confirm("Discard this trip's costs?")
+        confirmDialog({
+          title: "Discard this trip's costs?",
+          message:
+            "The costs you entered are not saved until you finish the trip.",
+          confirmText: "Discard",
+          cancelText: "Keep editing",
+          danger: true,
+        })
       }
       className="w-[calc(100%-2rem)] max-w-2xl max-h-[90dvh] overflow-y-auto p-4 md:p-6"
     >

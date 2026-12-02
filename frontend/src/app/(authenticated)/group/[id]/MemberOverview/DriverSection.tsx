@@ -71,7 +71,13 @@ const DriverInfo = ({
             type="button"
             aria-label="Stop driving"
             className="p-2 btn bg-(image:--button-purple-gradient)"
-            onClick={() => confirmTripCancel() && unbecomeDriver()}
+            onClick={async () =>
+              (await confirmTripCancel({
+                title: "Stop driving?",
+                confirmText: "Stop driving",
+                cancelText: "Keep driving",
+              })) && unbecomeDriver()
+            }
           >
             <X className="w-4 h-4 text-white" />
           </button>

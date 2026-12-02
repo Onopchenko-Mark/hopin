@@ -8,6 +8,7 @@ import { ActiveTrip } from "@/types/trip";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
+import { confirmDialog, Question } from "@/lib/confirm";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
@@ -304,12 +305,17 @@ export const endActiveTrip = (tripId: string) => {
 };
 
 // The driver stopping driving or leaving cancels the trip in progress, so a
-// driver on one is asked first
-export const confirmTripCancel = () =>
+// driver on one is asked first, in the words of what they are doing
+export const confirmTripCancel = (
+  action: Pick<Question, "title" | "confirmText" | "cancelText">,
+): true | Promise<boolean> =>
   !useGroupStore.getState().group?.activeTrip ||
-  window.confirm(
-    "This cancels the trip in progress and nothing will be recorded. Continue?",
-  );
+  confirmDialog({
+    ...action,
+    message:
+      "This cancels the trip in progress. Nothing will be recorded, and nobody owes anything for it.",
+    danger: true,
+  });
 
 export const updateDriverHeading = (userId: string, heading: number) => {
   useGroupStore.setState({ driverHeading: { userId, heading } });

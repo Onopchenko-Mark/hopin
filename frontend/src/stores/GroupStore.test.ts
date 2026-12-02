@@ -12,6 +12,7 @@ import {
   updateGroupMember,
   useGroupStore,
 } from "./GroupStore";
+import { answer, useQuestion } from "@/lib/confirm";
 
 // The map and the API are not part of these tests
 vi.mock("./MapStore", () => ({ clearRoute: vi.fn() }));
@@ -110,17 +111,18 @@ describe("the trip in progress", () => {
     expect(useGroupStore.getState().group?.activeTrip?.id).toBe("T2");
   });
 
-  test("stopping driving or leaving asks first only during a trip", () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("window", { confirm });
-    expect(confirmTripCancel()).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
+  test("stopping driving or leaving asks first only during a trip", async () => {
+    const action = { title: "Stop driving?", confirmText: "Stop driving" };
+    expect(confirmTripCancel(action)).toBe(true);
+    expect(useQuestion.getState().asked).toBeNull();
 
     setActiveTrip(trip("T1"));
-    expect(confirmTripCancel()).toBe(false);
-    confirm.mockReturnValue(true);
-    expect(confirmTripCancel()).toBe(true);
-    vi.unstubAllGlobals();
+    const answered = confirmTripCancel(action);
+    const asked = useQuestion.getState().asked!;
+    expect(asked.title).toBe("Stop driving?");
+    expect(asked.message).toMatch(/cancels the trip in progress/);
+    answer(asked.id, true);
+    await expect(answered).resolves.toBe(true);
   });
 
   test("a new route measures the drive since the last stop done", async () => {

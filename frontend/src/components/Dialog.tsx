@@ -18,24 +18,28 @@ export const focusMain = () =>
 // click on its padding counts as one on the backdrop). A press that starts
 // inside, such as selecting text in a field, may end beside it: the click
 // then lands on the dialog itself, so only one pressed there counts.
-// With mayClose, Escape and the backdrop ask it first and stay open on false.
+// With mayClose, Escape and the backdrop close only once it agrees, which
+// may take a question to the user (see confirmDialog).
 export default function Dialog({
   labelledBy,
+  describedBy,
   onClose,
-  mayClose = () => true,
+  mayClose,
   closeOnBackdrop,
   className,
   children,
 }: React.PropsWithChildren<{
   labelledBy: string;
+  describedBy?: string;
   onClose: () => void;
-  mayClose?: () => boolean;
+  mayClose?: () => boolean | Promise<boolean>;
   closeOnBackdrop?: boolean;
   className?: string;
 }>) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedBeside = useRef(false);
-  // Where focus was when a close that could not be stopped was declined
+  // Where focus was when a close that could not be held back still needs
+  // asking
   const reopen = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -47,30 +51,47 @@ export default function Dialog({
     };
   }, []);
 
+  const tryClose = async (dialog: HTMLDialogElement) => {
+    if (await (mayClose?.() ?? true)) dialog.close();
+  };
+
   return (
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      // Escape waits for mayClose: a prevented keydown closes nothing
+      onKeyDown={(event) => {
+        if (!mayClose || event.key !== "Escape") return;
+        event.preventDefault();
+        tryClose(event.currentTarget);
+      }}
+      // Other close requests, such as Android's back gesture. One the
+      // browser does not let us hold back closes the dialog, which then
+      // opens again as it was and asks.
       onCancel={(event) => {
-        if (mayClose()) return;
-        // Chrome may not let a repeated Escape be stopped: the dialog then
-        // closes, and opens again as it was
-        if (event.cancelable) event.preventDefault();
-        else reopen.current = document.activeElement as HTMLElement;
+        if (!mayClose) return;
+        if (!event.cancelable) {
+          reopen.current = document.activeElement as HTMLElement;
+          return;
+        }
+        event.preventDefault();
+        tryClose(event.currentTarget);
       }}
       onClose={(event) => {
         if (!reopen.current) return onClose();
         event.currentTarget.showModal();
         reopen.current.focus();
         reopen.current = null;
+        tryClose(event.currentTarget);
       }}
       onPointerDown={(event) => {
         pressedBeside.current = event.target === event.currentTarget;
       }}
       onClick={(event) => {
         const beside = event.target === event.currentTarget;
-        if (closeOnBackdrop && beside && pressedBeside.current && mayClose()) {
-          event.currentTarget.close();
+        if (closeOnBackdrop && beside && pressedBeside.current) {
+          tryClose(event.currentTarget);
         }
       }}
       className={twMerge(

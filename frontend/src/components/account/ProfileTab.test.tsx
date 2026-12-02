@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
 import { mayLeave } from "@/lib/accountModal";
+import { useQuestion } from "@/lib/confirm";
 import type { User } from "@/types/user";
 import ProfileTab from "./ProfileTab";
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
 });
 afterEach(() => {
+  useQuestion.setState({ asked: null });
   cleanup();
   vi.restoreAllMocks();
 });
@@ -58,11 +60,10 @@ test("focus moves into the form, and back to Edit profile when it closes", () =>
 });
 
 test("a changed name makes leaving ask, until it is saved or undone", async () => {
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   expect(mayLeave()).toBe(true);
   fireEvent.change(nameField(), { target: { value: "Marko" } });
-  expect(mayLeave()).toBe(false);
-  expect(confirm).toHaveBeenCalledWith("Discard your unsaved changes?");
+  expect(mayLeave()).toBeInstanceOf(Promise);
+  expect(useQuestion.getState().asked?.title).toBe("Discard unsaved changes?");
   fireEvent.change(nameField(), { target: { value: "Mark" } });
   expect(mayLeave()).toBe(true);
 
@@ -72,5 +73,4 @@ test("a changed name makes leaving ask, until it is saved or undone", async () =
     expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy(),
   );
   expect(mayLeave()).toBe(true);
-  expect(confirm).toHaveBeenCalledOnce();
 });

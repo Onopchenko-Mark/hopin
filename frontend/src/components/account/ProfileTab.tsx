@@ -10,6 +10,7 @@ import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
 import Button from "@/components/buttons/Button";
 import { setUnsavedChanges } from "@/lib/accountModal";
+import { confirmDialog } from "@/lib/confirm";
 
 interface FormData {
   name: string;
@@ -160,10 +161,13 @@ function UserAccount() {
 
   // Handle account deletion with confirmation
   const handleDeleteAccount = useCallback(async () => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete your account? This action cannot be undone.",
-    );
-
+    const confirmed = await confirmDialog({
+      title: "Delete your account?",
+      message:
+        "Your account, picture and destination are deleted and you are signed out everywhere. You leave your group: one you own passes to its longest-standing member, and a trip you are driving is cancelled. This cannot be undone.",
+      confirmText: "Delete account",
+      danger: true,
+    });
     if (!confirmed) return;
 
     try {
