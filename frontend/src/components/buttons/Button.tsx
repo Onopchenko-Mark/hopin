@@ -24,9 +24,10 @@ type ButtonProps =
 
 const variantClasses: Record<Variant, string> = {
   solid: "bg-(image:--button-orange-gradient) text-white",
-  // A ring, not an outline, so the focus outline still shows
-  outline: "ring-2 ring-orange-500 text-orange-600",
-  ghost: "bg-transparent text-orange-600 hover:bg-orange-100",
+  // A ring, not an outline, so the focus outline still shows. orange-700 is
+  // the label shade that stays readable on both themes' backgrounds.
+  outline: "ring-2 ring-orange-500 text-orange-700",
+  ghost: "bg-transparent text-orange-700 hover:bg-orange-100",
 };
 
 const Button = ({

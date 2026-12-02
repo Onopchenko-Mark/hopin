@@ -81,7 +81,14 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
   const { map, Marker, isLoaded } = useMapStore.getState();
   if (!map || !Marker || !isLoaded) return;
 
-  const { id, color } = RouteStyles[type];
+  const { id } = RouteStyles[type];
+  // The preview's pink is faint on the light map, so it is deeper there. A
+  // new style clears the preview (setMapStyle), so it never keeps the other
+  // map's color.
+  const color =
+    type === "user" && currentStyle === MAP_STYLES.light
+      ? "#d6336c"
+      : RouteStyles[type].color;
 
   clearRoute(type);
 
@@ -111,10 +118,13 @@ export const drawRoute = (route: Route, type: RouteTypes) => {
     },
   });
 
-  // Add a marker at each of the route's checkpoints with the color
-  // of that checkpoint
+  // Add a marker at each of the route's checkpoints with the color of that
+  // checkpoint. The preview's only checkpoint is the picked place, which
+  // takes the line's color.
   route.checkpoints.forEach((checkpoint) => {
-    const marker = new Marker({ color: checkpoint.color })
+    const marker = new Marker({
+      color: type === "user" ? color : checkpoint.color,
+    })
       .setLngLat([checkpoint.location.longitude, checkpoint.location.latitude])
       .addTo(map);
     routeMarkers[type]!.push(marker);
