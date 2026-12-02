@@ -9,6 +9,9 @@ export default defineConfig({
     setupFiles: ["tests/setup.js"],
     // All files share one database and one Redis db
     fileParallelism: false,
+    // A slow CI runner can take several times as long as usual
+    testTimeout: 15_000,
+    hookTimeout: 20_000,
     silent: "passed-only",
     // npm run test:coverage; the HTML report goes to coverage/
     coverage: {

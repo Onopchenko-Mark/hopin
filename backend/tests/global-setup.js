@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { PrismaClient } from "@prisma/client";
 import { createClient } from "redis";
 import { testEnv } from "./env.js";
 
@@ -39,5 +40,17 @@ export default async function setup() {
   );
   if (reset.status !== 0) {
     throw new Error(`prisma migrate reset failed:\n${reset.stderr}`);
+  }
+
+  // Commits in the test database do not wait for the disk. Each test empties
+  // every table, and on a slow CI runner those waits added up to a timeout.
+  // The data is thrown away anyway, and other databases are not affected.
+  const prisma = new PrismaClient({ datasourceUrl: testEnv.DATABASE_URL });
+  try {
+    await prisma.$executeRawUnsafe(
+      `ALTER DATABASE "${dbName}" SET synchronous_commit = off`,
+    );
+  } finally {
+    await prisma.$disconnect();
   }
 }
