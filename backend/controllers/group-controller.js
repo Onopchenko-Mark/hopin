@@ -242,6 +242,32 @@ const isLeg = (value) => isLength(value) && value <= MAX_LEG_METERS;
 // An encoded polyline uses only the characters "?" to "~", and each value ends
 // with one from "?" to "^". Two points take at least four of them.
 const POLYLINE = /^[?-~]{3,}[?-^]$/;
+// Far more than any real route has: 10,000 points take about 45 KB
+const MAX_ROUTE_POINTS = 100_000;
+
+// Whether a polyline6 decodes to 2 to MAX_ROUTE_POINTS points that are all
+// on the earth, so a client can fit the map to it. Each value is a run of
+// 5-bit chunks, the last below 0x20, holding the zigzag-encoded change of
+// the latitude or longitude in millionths of a degree.
+const isRouteGeometry = (geometry) => {
+  const coordinate = [0, 0]; // latitude, longitude
+  let values = 0;
+  let value = 0;
+  let chunks = 0;
+  for (let i = 0; i < geometry.length; i++) {
+    const chunk = geometry.charCodeAt(i) - 63;
+    // 6 chunks hold a change of 360 degrees
+    if (chunk < 0 || chunk > 63 || chunks === 6) return false;
+    value += (chunk & 0x1f) * 32 ** chunks++;
+    if (chunk >= 0x20) continue;
+    const axis = values++ % 2;
+    coordinate[axis] += value % 2 ? -(value + 1) / 2 : value / 2;
+    if (Math.abs(coordinate[axis]) > (axis ? 180e6 : 90e6)) return false;
+    if (values > 2 * MAX_ROUTE_POINTS) return false;
+    value = chunks = 0;
+  }
+  return chunks === 0 && values >= 4 && values % 2 === 0;
+};
 
 // Why a route body is unusable, or null. Checks only what clients read.
 const routeError = (route) => {
@@ -249,8 +275,12 @@ const routeError = (route) => {
     return "The route must be an object";
   }
   const { geometry, distance, duration, checkpoints, legs } = route;
-  if (typeof geometry !== "string" || !POLYLINE.test(geometry)) {
-    return "geometry must be an encoded polyline";
+  if (
+    typeof geometry !== "string" ||
+    !POLYLINE.test(geometry) ||
+    !isRouteGeometry(geometry)
+  ) {
+    return `geometry must be an encoded polyline of at most ${MAX_ROUTE_POINTS} points, with latitudes within 90 degrees and longitudes within 180`;
   }
   if (!isLength(distance) || !isLength(duration)) {
     return "distance and duration must be non-negative numbers";

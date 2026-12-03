@@ -5,7 +5,7 @@ import {
   useDragControls,
   useMotionValue,
 } from "framer-motion";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // How much of a closed sheet shows: the handle and the panel's header
 const PEEK = 72;
@@ -43,6 +43,15 @@ export default function MobileSheet({
     return () => observer.disconnect();
   }, [y]);
 
+  // Lifts the map's logo and attribution above the closed sheet (Map.css)
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--sheet-peek", `${PEEK}px`);
+    return () => {
+      root.removeProperty("--sheet-peek");
+    };
+  }, []);
+
   const snap = (next: boolean) => {
     openRef.current = next;
     setOpen(next);
@@ -55,8 +64,10 @@ export default function MobileSheet({
   };
 
   return (
+    // The map centers places above anything marked as covering it
     <motion.div
       ref={sheetRef}
+      data-covers-map=""
       // Below the place suggestions (z-30) of an input above it
       className="fixed bottom-0 inset-x-0 z-20 max-h-[75dvh] flex flex-col bg-surface rounded-t-2xl shadow-lg"
       style={{ y }}

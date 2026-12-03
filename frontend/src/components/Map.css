@@ -4,3 +4,10 @@
   /* Shows where the map goes while its tiles load */
   background-color: var(--color-gray-200);
 }
+
+/* Mapbox requires its logo and attribution to stay visible; a phone's
+   bottom sheet (MobileSheet) covers the bottom of the map */
+#map-container .mapboxgl-ctrl-bottom-left,
+#map-container .mapboxgl-ctrl-bottom-right {
+  bottom: var(--sheet-peek, 0px);
+}

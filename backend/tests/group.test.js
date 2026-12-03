@@ -509,6 +509,29 @@ describe("route", () => {
       "a geometry cut off mid-value",
       { ...route, geometry: route.geometry.slice(0, -1) },
     ],
+    // Clients cannot fit the map to a point off the earth
+    [
+      "a geometry with a latitude of 300",
+      { ...route, geometry: "_ope{P??o}@" },
+    ],
+    [
+      "a geometry with a latitude of 95",
+      {
+        ...route,
+        geometry: encodePolyline6([
+          [10, 95],
+          [11, 95],
+        ]),
+      },
+    ],
+    [
+      "a geometry with an odd number of values",
+      { ...route, geometry: "?????" },
+    ],
+    [
+      "a geometry value longer than 6 chunks",
+      { ...route, geometry: "~~~~~~~???" },
+    ],
     ["a string distance", { ...route, distance: "far" }],
     ["a negative duration", { ...route, duration: -1 }],
     ["checkpoints that are not a list", { ...route, checkpoints: "x" }],

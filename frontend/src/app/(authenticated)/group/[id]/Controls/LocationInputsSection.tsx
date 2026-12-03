@@ -8,7 +8,12 @@ import { updateGroupMember, useGroupStore } from "@/stores/GroupStore";
 import { MapPin as EndIcon, X as ClearIcon } from "lucide-react";
 import IconWrapper from "@/components/IconWrapper";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
-import { centerOnLocation, drawRoute, useMapStore } from "@/stores/MapStore";
+import {
+  centerOnLocation,
+  clearRoute,
+  drawRoute,
+  useMapStore,
+} from "@/stores/MapStore";
 import { Check as ConfirmIcon } from "lucide-react";
 import toast from "react-hot-toast";
 import { userApi } from "@/lib/apis/userAPI";
@@ -28,6 +33,15 @@ const LocationInputsSection = () => {
 
   // The place whose route preview should be on the map
   const previewing = useRef<Place | null>(null);
+  // The map outlives this page: take the preview along, and stop one still
+  // being fetched from being drawn once the page is gone
+  useEffect(() => {
+    const pick = previewing;
+    return () => {
+      pick.current = null;
+      clearRoute("user");
+    };
+  }, []);
 
   // Sets (or with null clears) the destination; the server tells the group
   const saveDestination = async (place: Place | null) => {
@@ -76,6 +90,8 @@ const LocationInputsSection = () => {
     setDestination(place);
     setDestinationChanged(true);
     previewing.current = place;
+    // Drop an earlier pick's preview; this one is drawn once it loads
+    clearRoute("user");
 
     const from = useUserStore.getState().user;
     if (!from?.location) return;

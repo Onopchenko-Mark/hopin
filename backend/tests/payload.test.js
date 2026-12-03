@@ -79,6 +79,15 @@ describe("route payload", () => {
     expect(row.route).toEqual(route);
   });
 
+  test("a route of more than 100,000 points is refused", async () => {
+    const { groupId, auth } = await driverGroup();
+    const res = await request(srv.server)
+      .put(`/api/groups/${groupId}/route`)
+      .set("Authorization", auth)
+      .send({ ...longRoute(), geometry: "_seK_seK" + "??".repeat(150_000) });
+    expect(res.status).toBe(400);
+  });
+
   test("the route endpoint takes bodies over the 100 KB default", async () => {
     const { groupId, auth } = await driverGroup();
     const route = longRoute(30_000);

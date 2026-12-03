@@ -22,8 +22,9 @@ const MIN_TURN_DEGREES = 3;
 // An unchanged heading is still resent this often, so members who open the
 // map later, or after a heading was lost, see where the car points
 const RESEND_MS = 3000;
-// Without a compass reading for this long, the course is used instead
-const COMPASS_STALE_MS = 5000;
+// For this long after a move, the course is used rather than the compass:
+// the course is where the car goes, the compass only where the phone points
+const COURSE_FRESH_MS = 10000;
 
 const normalize = (degrees: number) => ((degrees % 360) + 360) % 360;
 
@@ -38,22 +39,30 @@ const courseBetween = (a: Coordinates, b: Coordinates) => {
   return normalize(Math.atan2(x, y) / rad);
 };
 
-// The compass heading in an orientation event, or null if it has none
-const compassHeading = (event: CompassEvent) => {
+// How far the screen is turned counterclockwise from the device's portrait
+const screenAngle = () =>
+  screen.orientation?.angle ??
+  (window as { orientation?: number }).orientation ??
+  0;
+
+// The compass heading of the top of the screen in an orientation event, or
+// null if it has none. The event's readings are of the device's portrait
+// top edge, so the screen's turn is added.
+export const compassHeading = (event: CompassEvent, angle = 0) => {
   const ios = event.webkitCompassHeading;
-  if (typeof ios === "number" && ios >= 0) return normalize(ios);
+  if (typeof ios === "number" && ios >= 0) return normalize(ios + angle);
   // Elsewhere alpha grows counterclockwise, and is only tied to north when
   // the event is absolute
   if (event.absolute && typeof event.alpha === "number") {
-    return normalize(360 - event.alpha);
+    return normalize(360 - event.alpha + angle);
   }
   return null;
 };
 
-// Shares the driver's heading with the group: the compass when the device
-// has one, otherwise the course between successive positions. Mount it only
-// for the driver. When `needsPermission` is true, call `requestPermission`
-// from a tap to turn the compass on (iOS).
+// Shares the driver's heading with the group: the course between successive
+// positions while moving, otherwise the compass if the device has one. Mount
+// it only for the driver. When `needsPermission` is true, call
+// `requestPermission` from a tap to turn the compass on (iOS).
 export default function useDeviceOrientation() {
   const socket = useSocketStore((s) => s.socket);
   const userId = useUserStore((s) => s.user?.id);
@@ -63,7 +72,7 @@ export default function useDeviceOrientation() {
   // Bumped once permission is granted, to subscribe again
   const [granted, setGranted] = useState(0);
   const lastSent = useRef<{ heading: number; at: number } | null>(null);
-  const lastCompassAt = useRef(0);
+  const lastCourseAt = useRef(0);
   const lastLocation = useRef<Coordinates | null | undefined>(undefined);
 
   const report = useCallback(
@@ -90,10 +99,10 @@ export default function useDeviceOrientation() {
     setCanAsk(typeof ctor?.requestPermission === "function");
 
     const onOrientation = (event: Event) => {
-      const heading = compassHeading(event as CompassEvent);
+      const heading = compassHeading(event as CompassEvent, screenAngle());
       if (heading === null) return;
-      lastCompassAt.current = Date.now();
       setCompassSeen(true);
+      if (Date.now() - lastCourseAt.current < COURSE_FRESH_MS) return;
       report(heading);
     };
     // Chrome's plain deviceorientation is relative to where the device
@@ -110,13 +119,13 @@ export default function useDeviceOrientation() {
     const prev = lastLocation.current;
     lastLocation.current = location;
     if (!prev || !location) return;
-    if (Date.now() - lastCompassAt.current < COMPASS_STALE_MS) return;
     if (
       prev.latitude === location.latitude &&
       prev.longitude === location.longitude
     ) {
       return;
     }
+    lastCourseAt.current = Date.now();
     report(courseBetween(prev, location));
   }, [location, report]);
 

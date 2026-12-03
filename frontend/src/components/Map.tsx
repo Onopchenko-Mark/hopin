@@ -23,7 +23,7 @@ type MapProps = {
 export default function Map({ className, fitGroupRoute }: MapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { attachToContainer } = useMapInit();
-  const { map, isLoaded, setIsLoaded } = useMapStore();
+  const { map, isLoaded } = useMapStore();
   const group = useGroupStore((state) => state.group);
   const fitted = useRef(false);
   const dark = useIsDark();
@@ -32,21 +32,6 @@ export default function Map({ className, fitGroupRoute }: MapProps) {
   useEffect(() => {
     attachToContainer(containerRef.current);
   }, [attachToContainer]);
-
-  // Listen for map style load
-  useEffect(() => {
-    if (!map) return;
-
-    if (map.isStyleLoaded()) {
-      setIsLoaded(true);
-    } else {
-      const onStyleLoad = () => setIsLoaded(true);
-      map.on("style.load", onStyleLoad);
-      return () => {
-        map.off("style.load", onStyleLoad);
-      };
-    }
-  }, [map, setIsLoaded]);
 
   // Follow the theme
   useEffect(() => {

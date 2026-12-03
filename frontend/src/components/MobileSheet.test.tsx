@@ -99,3 +99,13 @@ test("otherwise the handle springs it, as the setting is when it moves", () => {
   expect(animate).toHaveBeenCalledOnce();
   expect(sheet().style.transform).toContain("translateY(388px)");
 });
+
+const peek = () =>
+  document.documentElement.style.getPropertyValue("--sheet-peek");
+
+test("the map's logo and attribution clear the sheet only while it is up", () => {
+  const { unmount } = show();
+  expect(peek()).toBe("72px");
+  unmount();
+  expect(peek()).toBe("");
+});
