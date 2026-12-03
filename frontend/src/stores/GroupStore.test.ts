@@ -162,11 +162,53 @@ describe("the trip in progress", () => {
     ]);
   });
 
+  test("a route without a point to measure from has no drive since", async () => {
+    vi.mocked(fetchRoute).mockClear();
+    const { resumeFrom, ...seen } = trip("T1");
+    expect(resumeFrom).toBeNull();
+    setActiveTrip(seen);
+    vi.mocked(fetchRoute).mockResolvedValue({
+      geometry: "",
+      distance: 500,
+      duration: 1,
+      checkpoints: [],
+    });
+    const driver = member("d");
+    await createGroupRoute([driver, { ...member("a"), id: "a:pickup" }]);
+    expect(fetchRoute).toHaveBeenCalledTimes(1);
+    expect(groupApi.updateGroupRoute).toHaveBeenLastCalledWith(
+      "G",
+      expect.not.objectContaining({ drivenMeters: expect.anything() }),
+    );
+  });
+
   test("does nothing without a group", () => {
     useGroupStore.setState({ group: undefined });
     setActiveTrip(trip("T1"));
     endActiveTrip("T1");
     expect(useGroupStore.getState().group).toBeUndefined();
+  });
+});
+
+describe("setGroupRoute", () => {
+  beforeEach(() => {
+    const driver = member("d");
+    useGroupStore.setState({
+      group: { id: "G", owner: driver, driver, members: [driver], route: null },
+      isRouteUpToDate: false,
+    });
+  });
+
+  test("a cleared route keeps the route out of date", () => {
+    useGroupStore.getState().setGroupRoute(null);
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
+  });
+
+  test("a new route is up to date", () => {
+    const route = { geometry: "", distance: 1, duration: 1, checkpoints: [] };
+    useGroupStore.getState().setGroupRoute(route);
+    expect(useGroupStore.getState().group?.route).toEqual(route);
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
   });
 });
 

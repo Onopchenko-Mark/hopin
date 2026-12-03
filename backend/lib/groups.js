@@ -9,6 +9,7 @@ import {
   activeTripSelect,
   announceCancelledTrip,
   cancelActiveTrip,
+  forgetStopLocations,
   formatActiveTrip,
 } from "./trips.js";
 
@@ -29,15 +30,16 @@ export const groupInclude = {
 };
 
 // The group as clients see it, with its trip in progress as activeTrip (or
-// null). Null if the group does not exist.
-export async function findGroup(id) {
+// null) as viewerId sees it (see formatActiveTrip). Null if the group does
+// not exist.
+export async function findGroup(id, viewerId = null) {
   const group = await prisma.group.findUnique({
     where: { id },
     include: groupInclude,
   });
   if (!group) return null;
   const { trips, ...rest } = group;
-  return { ...rest, activeTrip: formatActiveTrip(trips[0] ?? null) };
+  return { ...rest, activeTrip: formatActiveTrip(trips[0] ?? null, viewerId) };
 }
 
 // 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
@@ -77,10 +79,12 @@ export async function lockAsDriver(tx, groupId, userId, message) {
 }
 
 // Takes userId out of groupId inside tx and clears their destination and last
-// position, so neither lingers on into the next group. A driver
-// who leaves takes the route with them and cancels the trip in progress; a
-// rider who leaves stays on it. The last member leaving deletes the
-// group. An owner leaving other members behind must choose
+// position, so neither lingers on into the next group. A driver who leaves
+// takes the route with them and cancels the trip in progress; a rider who
+// leaves stays on it, though their stops on it lose their locations. Outside
+// a trip, a rider with a stop in the route takes the route with them too, as
+// its stops show where they were and are going. The last member leaving
+// deletes the group. An owner leaving other members behind must choose
 // { action: "delete" } (everybody is removed) or
 // { action: "transfer", newOwnerId }. When an account is deleted, choice
 // "auto" hands the group to the longest-standing member that is not a demo
@@ -92,6 +96,12 @@ export async function removeMember(tx, groupId, userId, choice) {
   const auto = choice === "auto" || choice === "dissolve";
   const group = await lockGroup(tx, groupId);
   if (!group && !auto) throw groupNotFound();
+  // Lock the members' rows too (Group then User, like everywhere else): a
+  // destination update, which locks only the User row, then finishes first
+  // or waits, so the destinationId read below is the one cleared and its
+  // Place the one deleted
+  await tx.$queryRaw`
+    SELECT id FROM "User" WHERE "groupId" = ${groupId} ORDER BY id FOR UPDATE`;
   const members = await tx.user.findMany({
     where: { groupId },
     select: { id: true, name: true, destinationId: true, demoExpiresAt: true },
@@ -140,14 +150,30 @@ export async function removeMember(tx, groupId, userId, choice) {
   const wasDriver = group.driverId === userId;
   const cancelledTrip =
     wasDriver || deleted ? await cancelActiveTrip(tx, groupId) : null;
+  let routeCleared = wasDriver;
+  // A rider stays on the trip in progress, but their stops' locations go
+  if (
+    !deleted &&
+    !wasDriver &&
+    !(await forgetStopLocations(tx, groupId, userId))
+  ) {
+    const { route } = await tx.group.findUnique({
+      where: { id: groupId },
+      select: { route: true },
+    });
+    routeCleared = !!route?.checkpoints?.some((c) =>
+      String(c?.id).startsWith(`${userId}:`),
+    );
+  }
   if (deleted) {
     await tx.group.delete({ where: { id: groupId } });
-  } else if (wasDriver || newOwnerId) {
+  } else if (newOwnerId || routeCleared) {
     await tx.group.update({
       where: { id: groupId },
       data: {
         ...(newOwnerId && { ownerId: newOwnerId }),
-        ...(wasDriver && { driverId: null, route: Prisma.DbNull }),
+        ...(wasDriver && { driverId: null }),
+        ...(routeCleared && { route: Prisma.DbNull }),
       },
     });
   }
@@ -167,6 +193,7 @@ export async function removeMember(tx, groupId, userId, choice) {
     newOwnerId,
     owner,
     cancelledTrip,
+    routeCleared,
   };
 }
 
@@ -176,7 +203,8 @@ export async function removeMember(tx, groupId, userId, choice) {
 // told of their own action. Best effort: it never throws, so a failed
 // broadcast cannot undo or interrupt what its caller does next.
 export async function announceRemoval(removal) {
-  const { groupId, userId, name, deleted, wasDriver, owner } = removal;
+  const { groupId, userId, name, deleted, wasDriver, owner, routeCleared } =
+    removal;
   try {
     if (removal.cancelledTrip) {
       announceCancelledTrip(
@@ -210,6 +238,8 @@ export async function announceRemoval(removal) {
         driver: null,
         message: `${name} is no longer the driver`,
       });
+    }
+    if (routeCleared) {
       io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: null });
     }
   } catch (err) {

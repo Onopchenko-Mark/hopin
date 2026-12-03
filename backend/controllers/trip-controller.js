@@ -8,6 +8,7 @@ import {
   activeTripSelect,
   announceCancelledTrip,
   cancelActiveTrip,
+  emitActiveTrip,
   emitToTrip,
   formatActiveTrip,
   formatParticipant,
@@ -67,8 +68,8 @@ export const startTrip = async (req, res) => {
         select: activeTripSelect,
       });
     });
-    const activeTrip = formatActiveTrip(trip);
-    io.to(groupId).emit(SocketEvents.TRIP_STARTED, { trip: activeTrip });
+    const activeTrip = formatActiveTrip(trip, userId);
+    emitActiveTrip(groupId, userId, SocketEvents.TRIP_STARTED, activeTrip);
     res.status(201).json(activeTrip);
   } catch (err) {
     sendError(res, err, "Error starting trip");
@@ -109,8 +110,8 @@ export const updateTripProgress = async (req, res) => {
         select: activeTripSelect,
       });
     });
-    const activeTrip = formatActiveTrip(trip);
-    io.to(groupId).emit(SocketEvents.TRIP_UPDATED, { trip: activeTrip });
+    const activeTrip = formatActiveTrip(trip, req.user.id);
+    emitActiveTrip(groupId, req.user.id, SocketEvents.TRIP_UPDATED, activeTrip);
     res.status(200).json(activeTrip);
   } catch (err) {
     sendError(res, err, "Error updating trip progress");

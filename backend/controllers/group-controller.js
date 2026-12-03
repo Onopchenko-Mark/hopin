@@ -16,30 +16,42 @@ import {
 import {
   announceCancelledTrip,
   cancelActiveTrip,
+  emitActiveTrip,
   rerouteTrip,
+  stopOwner,
 } from "../lib/trips.js";
+import { DEMO_START } from "../lib/demo.js";
 import { checkRateLimit } from "../middleware/rate-limit.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
 // Every handler changes state in one transaction and broadcasts only after it
 // has committed, so clients never hear about a change that was rolled back.
 
-// Puts userId into groupId inside tx, unless they are in a group already
-async function enterGroup(tx, userId, groupId) {
+// Puts userId into groupId inside tx, unless they are in a group already. A
+// destination is only set inside a group, so one left from before (stored
+// before that was enforced) is deleted rather than shown to the new group.
+// Leaving forgets a demo visitor's position like anybody's, so they get the
+// demo's starting point back.
+async function enterGroup(tx, userId, groupId, demo) {
   const { count } = await tx.user.updateMany({
     where: { id: userId, groupId: null },
-    data: { groupId, joinedGroupAt: new Date() },
+    data: {
+      groupId,
+      joinedGroupAt: new Date(),
+      ...(demo && { location: DEMO_START }),
+    },
   });
   if (count === 0) {
     throw new HttpError(409, "You are already in a group. Leave it first.");
   }
+  await tx.place.deleteMany({ where: { destinationOf: { id: userId } } });
 }
 
 // The group after a committed change. A concurrent request can delete it
 // before this read; that is a 409, not a 404, so a join does not count it as
-// a wrong code.
-async function findGroupAfterCommit(groupId) {
-  const group = await findGroup(groupId);
+// a wrong code. viewerId as in findGroup.
+async function findGroupAfterCommit(groupId, viewerId = null) {
+  const group = await findGroup(groupId, viewerId);
   if (!group) throw new HttpError(409, "The group was deleted");
   return group;
 }
@@ -58,7 +70,7 @@ export const createGroup = async (req, res) => {
       }
       // ownerId is unique, so a parallel create by the same user fails here
       await tx.group.create({ data: { id: groupId, ownerId: userId } });
-      await enterGroup(tx, userId, groupId);
+      await enterGroup(tx, userId, groupId, req.user.demo);
     });
     await syncGroupRoom(userId);
     res.status(201).json(await findGroupAfterCommit(groupId));
@@ -80,7 +92,7 @@ export const joinGroup = async (req, res) => {
       if (members >= MAX_GROUP_SIZE) {
         throw new HttpError(409, "This group is full");
       }
-      await enterGroup(tx, userId, group.id);
+      await enterGroup(tx, userId, group.id, req.user.demo);
       return group.id;
     });
     const group = await findGroupAfterCommit(groupId);
@@ -117,7 +129,7 @@ export const leaveGroup = async (req, res) => {
 
 export const getGroup = async (req, res) => {
   try {
-    const group = await findGroup(req.params.id);
+    const group = await findGroup(req.params.id, req.user.id);
     if (!group?.members.some((m) => m.id === req.user.id)) {
       throw groupNotFound();
     }
@@ -315,31 +327,43 @@ export const updateGroupRoute = async (req, res) => {
           participants: { select: { id: true, userId: true, isDriver: true } },
         },
       });
+      const members = await tx.user.findMany({
+        where: { groupId },
+        select: { id: true },
+      });
+      const memberIds = members.map((m) => m.id);
       if (trip) {
-        const members = await tx.user.findMany({
-          where: { groupId },
-          select: { id: true },
-        });
         await tx.trip.update({
           where: { id: trip.id },
-          data: rerouteTrip(
-            trip,
-            route,
-            members.map((m) => m.id),
-          ),
+          data: rerouteTrip(trip, route, memberIds),
         });
+      } else if (
+        // Planned before somebody left: it would keep where they were and
+        // are going, which leaving took out of the route
+        route?.checkpoints.some(({ id }) => {
+          const owner = stopOwner(id);
+          return owner && !memberIds.includes(owner);
+        })
+      ) {
+        throw new HttpError(
+          409,
+          "Somebody on this route has left the group. Update the route again.",
+        );
       }
       await tx.group.update({
         where: { id: groupId },
         data: { route: route ? slimRoute(route) : Prisma.DbNull },
       });
     });
-    const group = await findGroupAfterCommit(groupId);
+    const group = await findGroupAfterCommit(groupId, req.user.id);
     io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: group.route });
     if (group.activeTrip) {
-      io.to(groupId).emit(SocketEvents.TRIP_UPDATED, {
-        trip: group.activeTrip,
-      });
+      emitActiveTrip(
+        groupId,
+        req.user.id,
+        SocketEvents.TRIP_UPDATED,
+        group.activeTrip,
+      );
     }
     res.status(200).json(group);
   } catch (err) {

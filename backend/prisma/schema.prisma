@@ -131,7 +131,8 @@ model Trip {
   // for a participant's stop, and null (like participantId) for one that is
   // not a participant's. name is the place's name; a pickup's label comes
   // from the participant instead. Trips started before id and location were
-  // kept lack them, and finished ones lose location.
+  // kept lack them, and finished ones lose location, as do the stops of a
+  // member who leaves (or is not in the group when the route changes).
   stops         Json
   // Meters of each leg. One per stop when the route starts at the driver's
   // location, otherwise one fewer: the route starts at the first stop.

@@ -362,7 +362,7 @@ describe("update rate limits", () => {
   });
 
   test("setting and clearing a destination share one budget", async () => {
-    const a = await createUser();
+    const { a } = await group();
     const url = `/api/users/${a.user.id}/destination`;
     const place = {
       name: "CN Tower",

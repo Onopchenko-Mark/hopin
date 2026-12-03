@@ -1,5 +1,13 @@
 import request from "supertest";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import { connectSocket, createUser, startServer } from "./helpers.js";
@@ -9,7 +17,10 @@ const open = [];
 beforeAll(async () => {
   srv = await startServer();
 });
-afterEach(() => open.splice(0).forEach((s) => s.close()));
+afterEach(() => {
+  open.splice(0).forEach((s) => s.close());
+  vi.restoreAllMocks();
+});
 afterAll(() => srv.close());
 
 const as = (token) =>
@@ -76,6 +87,7 @@ describe("setting a destination", () => {
 
   test("replaces the previous Place instead of leaving it behind", async () => {
     const a = await createUser();
+    await makeGroup(a);
     const first = await setDestination(a, cnTower);
     const second = await setDestination(a, unionStation);
     expect(second.status).toBe(200);
@@ -88,6 +100,7 @@ describe("setting a destination", () => {
 
   test("trims the name and address", async () => {
     const a = await createUser();
+    await makeGroup(a);
     const res = await setDestination(a, {
       ...cnTower,
       name: "  CN Tower ",
@@ -120,12 +133,14 @@ describe("setting a destination", () => {
 
   test("a failed request does not block the next one", async () => {
     const a = await createUser();
+    await makeGroup(a);
     expect((await setDestination(a, {})).status).toBe(400);
     expect((await setDestination(a, cnTower)).status).toBe(200);
   });
 
   test("concurrent requests leave exactly one Place and never fail", async () => {
     const a = await createUser();
+    await makeGroup(a);
     for (let round = 0; round < 3; round++) {
       const results = await Promise.all(
         Array.from({ length: 10 }, () => setDestination(a, cnTower)),
@@ -147,9 +162,43 @@ describe("setting a destination", () => {
   });
 });
 
+describe("outside a group", () => {
+  test("setting a destination is refused", async () => {
+    const a = await createUser();
+    const res = await setDestination(a, cnTower);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      error: "Join a group before setting a destination",
+    });
+    expect(await prisma.place.count()).toBe(0);
+  });
+
+  test("a destination that arrives after leaving is not kept", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const socket = await connectSocket(srv, a.token);
+    open.push(socket);
+    const updates = [];
+    socket.on(E.MEMBER_UPDATED, (payload) => updates.push(payload));
+    const left = await as(b.token).post(`/api/groups/${groupId}/leave`);
+    expect(left.status).toBe(200);
+
+    expect((await setDestination(b, cnTower)).status).toBe(409);
+    expect(
+      (await prisma.user.findUnique({ where: { id: b.user.id } }))
+        .destinationId,
+    ).toBeNull();
+    expect(await prisma.place.count()).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(updates).toEqual([]);
+  });
+});
+
 describe("clearing a destination", () => {
   test("unlinks and deletes the Place", async () => {
     const a = await createUser();
+    await makeGroup(a);
     await setDestination(a, cnTower);
 
     const res = await clearDestination(a);
@@ -168,10 +217,42 @@ describe("clearing a destination", () => {
   test("cannot clear another user's destination", async () => {
     const a = await createUser();
     const b = await createUser();
+    await makeGroup(b);
     await setDestination(b, cnTower);
     const res = await as(a.token).delete(`/api/users/${b.user.id}/destination`);
     expect(res.status).toBe(403);
     expect(await prisma.place.count()).toBe(1);
+  });
+});
+
+describe("an account deleted mid-request", () => {
+  // The user row goes after the token was checked, before the handler locks it
+  const deleteFirst = (u) => {
+    const real = prisma.$transaction.bind(prisma);
+    vi.spyOn(prisma, "$transaction").mockImplementationOnce(async (fn) => {
+      await prisma.user.delete({ where: { id: u.user.id } });
+      return real(fn);
+    });
+  };
+
+  test("setting a destination is a 404", async () => {
+    const a = await createUser();
+    await makeGroup(a);
+    deleteFirst(a);
+    const res = await setDestination(a, cnTower);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "User not found" });
+    expect(await prisma.place.count()).toBe(0);
+  });
+
+  test("clearing a destination is a 404", async () => {
+    const a = await createUser();
+    await makeGroup(a);
+    expect((await setDestination(a, cnTower)).status).toBe(200);
+    deleteFirst(a);
+    const res = await clearDestination(a);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "User not found" });
   });
 });
 
@@ -187,6 +268,7 @@ describe("old write paths", () => {
 
 test("deleting the account deletes its destination Place", async () => {
   const a = await createUser();
+  await makeGroup(a);
   await setDestination(a, cnTower);
   expect((await as(a.token).delete(`/api/users/${a.user.id}`)).status).toBe(
     204,

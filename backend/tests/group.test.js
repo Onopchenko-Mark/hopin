@@ -55,6 +55,16 @@ const record = (socket) => {
 // Lets any broadcast still in flight arrive before asserting on it
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
+// Waits until another connection is waiting for a row lock
+const lockWaiter = async () => {
+  for (let waiting = 0; !waiting; ) {
+    await settle();
+    [{ waiting }] = await prisma.$queryRaw`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+  }
+};
+
 const users = (n) => Promise.all(Array.from({ length: n }, () => createUser()));
 
 // Owner creates a group and the others join it one after another, so the
@@ -99,6 +109,38 @@ describe("authentication", () => {
     expect(res.status).toBe(401);
   });
 });
+
+const home = {
+  name: "Home",
+  address: "1 Main St",
+  location: { latitude: 43.7, longitude: -79.4 },
+};
+// Gives u a destination without the API, which only sets one in a group
+const storeDestination = (u) =>
+  prisma.user.update({
+    where: { id: u.user.id },
+    data: { destination: { create: home } },
+  });
+
+// Runs send() while m's destination changes as in a destination update: m's
+// row is locked first, and the new Place replaces the old once send()'s
+// request waits for a lock. Returns send()'s response.
+const swapDestinationDuring = async (m, send) => {
+  let pending;
+  await prisma.$transaction(async (tx) => {
+    const [{ destinationId }] = await tx.$queryRaw`
+      SELECT "destinationId" FROM "User" WHERE id = ${m.user.id} FOR UPDATE`;
+    pending = send().then((res) => res);
+    await lockWaiter();
+    const { id } = await tx.place.create({ data: home });
+    await tx.user.update({
+      where: { id: m.user.id },
+      data: { destinationId: id },
+    });
+    await tx.place.delete({ where: { id: destinationId } });
+  });
+  return pending;
+};
 
 const groupRow = (id) => prisma.group.findUnique({ where: { id } });
 const userRow = (u) => prisma.user.findUnique({ where: { id: u.user.id } });
@@ -250,6 +292,33 @@ describe("creating and joining", () => {
       );
       expect((await leave(b, groupId)).status).toBe(200);
     }
+  });
+
+  test("joining or creating deletes a destination left from before", async () => {
+    const [a, b, c] = await users(3);
+    // Stored outside a group before that was refused
+    await storeDestination(b);
+    await storeDestination(c);
+    const groupId = await makeGroup(a);
+    const got = record(await connect(a));
+    const joined = await as(b).post(`/api/groups/${groupId}/join`);
+    expect(joined.status).toBe(200);
+    expect(
+      joined.body.members.find((m) => m.id === b.user.id).destination,
+    ).toBeNull();
+    const created = await as(c).post("/api/groups");
+    expect(created.status).toBe(201);
+    expect(created.body.members[0].destination).toBeNull();
+    expect(await prisma.place.count()).toBe(0);
+    await settle();
+    expect(got).toEqual([
+      {
+        event: E.NEW_MEMBER,
+        payload: {
+          user: expect.objectContaining({ id: b.user.id, destination: null }),
+        },
+      },
+    ]);
   });
 
   test(`a group holds at most ${MAX_GROUP_SIZE} members`, async () => {
@@ -565,6 +634,77 @@ describe("leaving", () => {
     expect((await becomeDriver(c, groupId)).status).toBe(200);
   });
 
+  // b's pickup and drop-off, as the driver's client builds them
+  const routeWithStopsOf = (b) => ({
+    ...route,
+    legs: [600, 600],
+    checkpoints: ["pickup", "dropoff"].map((kind) => ({
+      ...route.checkpoints[0],
+      id: `${b.user.id}:${kind}`,
+    })),
+  });
+
+  test("a rider who leaves takes their stops out of the route", async () => {
+    const [a, b, c, d] = await users(4);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    expect((await putRoute(c, groupId, routeWithStopsOf(b))).status).toBe(200);
+    const got = record(await connect(a));
+
+    expect((await leave(b, groupId)).status).toBe(200);
+    expect((await groupRow(groupId)).route).toBeNull();
+    await settle();
+    expect(got).toEqual([
+      expect.objectContaining({ event: E.MEMBER_LEFT }),
+      { event: E.ROUTE_UPDATED, payload: { route: null } },
+    ]);
+    const joined = await as(d).post(`/api/groups/${groupId}/join`);
+    expect(joined.body.route).toBeNull();
+
+    // The driver's page planned it again before hearing of the leave
+    const stale = await putRoute(c, groupId, routeWithStopsOf(b));
+    expect(stale.status).toBe(409);
+    expect((await groupRow(groupId)).route).toBeNull();
+  });
+
+  test("an owner who hands the group over takes their stops out of the route", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    expect((await putRoute(c, groupId, routeWithStopsOf(a))).status).toBe(200);
+    const got = record(await connect(b));
+
+    const res = await leave(a, groupId, {
+      action: "transfer",
+      newOwnerId: b.user.id,
+    });
+    expect(res.status).toBe(200);
+    expect(await groupRow(groupId)).toMatchObject({
+      ownerId: b.user.id,
+      driverId: c.user.id,
+      route: null,
+    });
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([
+      E.MEMBER_LEFT,
+      E.OWNER_CHANGED,
+      E.ROUTE_UPDATED,
+    ]);
+  });
+
+  test("a member without stops leaves the route as it is", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    expect((await putRoute(c, groupId, route)).status).toBe(200);
+    const got = record(await connect(a));
+
+    expect((await leave(b, groupId)).status).toBe(200);
+    expect((await groupRow(groupId)).route).toEqual(route);
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([E.MEMBER_LEFT]);
+  });
+
   test("an owner must choose between deleting and transferring", async () => {
     const [a, b] = await users(2);
     const groupId = await makeGroup(a, b);
@@ -673,6 +813,28 @@ describe("leaving", () => {
     const groupId = await makeGroup(a);
     expect((await leave(b, groupId)).status).toBe(404);
     expect((await leave(b, "NOPE-NOPE")).status).toBe(404);
+  });
+
+  test("a destination changed while its member leaves leaves no Place", async () => {
+    const [a, m] = await users(2);
+    const groupId = await makeGroup(a, m);
+    expect((await setDestination(m)).status).toBe(200);
+    const res = await swapDestinationDuring(m, () => leave(m, groupId));
+    expect(res.status).toBe(200);
+    expect((await userRow(m)).destinationId).toBeNull();
+    expect(await prisma.place.count()).toBe(0);
+  });
+
+  test("a destination changed while the owner deletes the group leaves no Place", async () => {
+    const [a, m] = await users(2);
+    const groupId = await makeGroup(a, m);
+    expect((await setDestination(m)).status).toBe(200);
+    const res = await swapDestinationDuring(m, () =>
+      leave(a, groupId, { action: "delete" }),
+    );
+    expect(res.status).toBe(200);
+    expect(await groupRow(groupId)).toBeNull();
+    expect(await prisma.place.count()).toBe(0);
   });
 
   test("parallel leaves by every member leave no group behind", async () => {
@@ -880,6 +1042,41 @@ describe("deleting an account", () => {
     const groupId = await makeGroup(a, visitor, b);
     expect((await deleteAccount(a)).status).toBe(204);
     expect(await groupRow(groupId)).toMatchObject({ ownerId: b.user.id });
+  });
+
+  test.each([
+    ["outside a group", false],
+    ["of a member", true],
+  ])(
+    "a destination changed during the deletion %s leaves no Place",
+    async (_, inGroup) => {
+      const [a, b] = await users(2);
+      if (inGroup) await makeGroup(b, a);
+      await storeDestination(a);
+      const res = await swapDestinationDuring(a, () => deleteAccount(a));
+      expect(res.status).toBe(204);
+      expect(await userRow(a)).toBeNull();
+      expect(await prisma.place.count()).toBe(0);
+    },
+  );
+
+  test("a rider's deletion takes their stops out of the route", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    expect(
+      (
+        await putRoute(c, groupId, {
+          ...route,
+          legs: [600],
+          checkpoints: [
+            { ...route.checkpoints[0], id: `${b.user.id}:dropoff` },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+    expect((await deleteAccount(b)).status).toBe(204);
+    expect((await groupRow(groupId)).route).toBeNull();
   });
 
   test("a member's deletion only removes them", async () => {

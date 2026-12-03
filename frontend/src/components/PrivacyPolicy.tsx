@@ -153,8 +153,10 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
             includes the road path from the driver&apos;s position and each
             rider&apos;s pickup point (where they were at that moment) and
             destination. These stay in the route until it is replaced or cleared
-            (a new plan or a change of driver) or the group is deleted, even if
-            the rider leaves.
+            (a new plan or a change of driver) or the group is deleted. A rider
+            who leaves the group clears the route, except during a trip in
+            progress, which still needs their stops: then the route keeps them
+            until it is replaced or cleared.
           </li>
           <li>
             If you are a group&apos;s driver, the direction your device is
@@ -174,14 +176,16 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
         <Subheading className={h3}>Trips and fare splits</Subheading>
         <p>
           When the driver starts a trip, HopIn records who is on it, the names
-          of the stops in order (not their coordinates) and the distance of each
-          leg. When the trip is finished it records the gas price, the
-          car&apos;s fuel efficiency (also remembered as the driver&apos;s
-          default), extra costs such as tolls or parking, which riders did not
-          come, each rider&apos;s share and whether it is unpaid, marked paid or
-          confirmed. HopIn moves no money: riders pay the driver outside the
-          app. A trip is visible to the people on it, and to the group while it
-          is in progress.
+          of the stops in order and the distance of each leg. Until the trip is
+          finished it also keeps the stops&apos; coordinates and where the
+          driver started, to measure the route when it changes; a rider&apos;s
+          stops lose their coordinates when they leave the group. When the trip
+          is finished it records the gas price, the car&apos;s fuel efficiency
+          (also remembered as the driver&apos;s default), extra costs such as
+          tolls or parking, which riders did not come, each rider&apos;s share
+          and whether it is unpaid, marked paid or confirmed. HopIn moves no
+          money: riders pay the driver outside the app. A trip is visible to the
+          people on it, and to the group while it is in progress.
         </p>
 
         <Subheading className={h3}>Donations</Subheading>
@@ -371,9 +375,9 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
             account. Stripe keeps its own records.
           </li>
           <li>
-            A route your group&apos;s driver planned while you were a member
-            keeps your pickup point and destination until the route is replaced
-            or cleared, or the group is deleted.
+            If a trip was in progress, your group&apos;s route keeps your pickup
+            point and destination until the route is replaced or cleared, or the
+            group is deleted.
           </li>
           <li>Log lines, until they are rotated out.</li>
           <li>

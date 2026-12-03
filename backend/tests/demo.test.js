@@ -16,6 +16,7 @@ import { splitFare } from "../lib/fare.js";
 import {
   DEMO_LIFETIME_MS,
   MAX_DEMOS_PER_CLIENT,
+  DEMO_START,
   MAX_LIVE_DEMOS,
   endDemo,
   sweepDemos,
@@ -654,6 +655,42 @@ describe("a demo visitor", () => {
     ).toBe(0);
     expect(await sweepDemos()).toBe(3);
     expect(await countRows()).toEqual(before);
+  });
+
+  test("is at the demo's start in a group it creates, and nowhere outside one", async () => {
+    const { id, token, group } = await demo();
+    const left = await as(token)
+      .post(`/api/groups/${group.id}/leave`)
+      .send({ action: "delete" });
+    expect(left.status).toBe(200);
+    expect((await prisma.user.findUnique({ where: { id } })).location).toBe(
+      null,
+    );
+    const created = await as(token).post("/api/groups");
+    expect(created.status).toBe(201);
+    expect(created.body.members[0].location).toEqual(DEMO_START);
+  });
+
+  test("is at the demo's start when it rejoins by code", async () => {
+    const { id, token, group } = await demo();
+    const rider = group.members.find((m) => m.id !== id);
+    const left = await as(token)
+      .post(`/api/groups/${group.id}/leave`)
+      .send({ action: "transfer", newOwnerId: rider.id });
+    expect(left.status).toBe(200);
+    const real = await createUser();
+    expect(
+      (await as(real.token).post(`/api/groups/${group.id}/join`)).status,
+    ).toBe(200);
+    const socket = await connect(real.token);
+    const joined = new Promise((resolve) => socket.once(E.NEW_MEMBER, resolve));
+
+    const res = await as(token).post(`/api/groups/${group.id}/join`);
+    expect(res.status).toBe(200);
+    expect(res.body.members.find((m) => m.id === id).location).toEqual(
+      DEMO_START,
+    );
+    expect((await joined).user.location).toEqual(DEMO_START);
   });
 
   test("cannot upload a picture or send a position, but can rename", async () => {

@@ -44,7 +44,8 @@ export const formatParticipant = ({
 });
 
 // A trip's stops without their locations, which may be of members who have
-// left: they are not shown, nor kept once the trip is over
+// left: they are not shown, nor kept once the trip is over or for a member
+// once they leave (see forgetStopLocations)
 export const withoutLocations = (stops) =>
   stops.map(({ id, participantId, kind, name }) => ({
     id,
@@ -53,20 +54,62 @@ export const withoutLocations = (stops) =>
     name,
   }));
 
-// Changing the route during the trip needs only resumeFrom of the locations:
-// the last stop done, or the start
-export const formatActiveTrip = (trip) => {
+// The trip in progress as viewerId sees it. Changing the route during the
+// trip needs only resumeFrom of the locations: the last stop done, or the
+// start. Only the driver changes it, so only the driver gets it.
+export const formatActiveTrip = (trip, viewerId = null) => {
   if (!trip) return trip;
   const { stops, doneStops, startLocation, participants, ...rest } = trip;
+  const isDriver = participants.some(
+    (p) => p.isDriver && viewerId && p.user?.id === viewerId,
+  );
   return {
     ...rest,
     stops: withoutLocations(stops),
     doneStops,
-    resumeFrom:
-      (doneStops > 0 ? stops[doneStops - 1].location : startLocation) ?? null,
+    ...(isDriver && {
+      resumeFrom:
+        (doneStops > 0 ? stops[doneStops - 1].location : startLocation) ?? null,
+    }),
     participants: participants.map(formatParticipant),
   };
 };
+
+// Sends the group a change to its trip in progress, given as its driver
+// sees it: only the driver's sockets get resumeFrom
+export const emitActiveTrip = (groupId, driverId, event, trip) => {
+  const forMembers = { ...trip };
+  delete forMembers.resumeFrom;
+  io.to(groupId).except(userRoom(driverId)).emit(event, { trip: forMembers });
+  io.to(userRoom(driverId)).emit(event, { trip });
+};
+
+// The user a checkpoint id "<userId>:pickup" or "<userId>:dropoff" is of
+const STOP_ID = /^(.+):(pickup|dropoff)$/;
+export const stopOwner = (id) => id.match(STOP_ID)?.[1];
+
+// Takes userId's stops' locations out of groupId's trip in progress inside
+// tx, as they leave the group but stay on the trip. False if there is no
+// trip in progress.
+export async function forgetStopLocations(tx, groupId, userId) {
+  const trip = await tx.trip.findFirst({
+    where: { groupId, status: "in_progress" },
+    select: { id: true, stops: true },
+  });
+  if (!trip) return false;
+  const theirs = (s) => s.id && stopOwner(s.id) === userId;
+  if (trip.stops.some(theirs)) {
+    await tx.trip.update({
+      where: { id: trip.id },
+      data: {
+        stops: trip.stops.map((s) =>
+          theirs(s) ? withoutLocations([s])[0] : s,
+        ),
+      },
+    });
+  }
+  return true;
+}
 
 // Deletes the group's trip in progress inside tx. Returns what
 // announceCancelledTrip needs, or null if there was none.
@@ -99,13 +142,14 @@ export const announceCancelledTrip = ({ groupId, tripId, userIds }, message) =>
 
 // The trip's stops for route checkpoints. A checkpoint id is
 // "<userId>:pickup" or "<userId>:dropoff"; any other stop, or one of somebody
-// not in the group, is nobody's. participantIds maps each user on the trip to
-// their participant id and gains the members who are not on it yet. A pickup
-// is labelled with its participant's live name, so only other stops keep
-// theirs. Only a stop's coordinates are kept of its location.
+// not in the group (which keeps no location), is nobody's. participantIds
+// maps each user on the trip to their participant id and gains the members
+// who are not on it yet. A pickup is labelled with its participant's live
+// name, so only other stops keep theirs. Only a stop's coordinates are kept
+// of its location.
 function toStops(checkpoints, memberIds, participantIds) {
   return checkpoints.map(({ id, name, location: at }) => {
-    const [, userId, kind] = id.match(/^(.+):(pickup|dropoff)$/) ?? [];
+    const [, userId, kind] = id.match(STOP_ID) ?? [];
     const location = at && { latitude: at.latitude, longitude: at.longitude };
     if (!memberIds.includes(userId)) {
       return {
@@ -113,7 +157,7 @@ function toStops(checkpoints, memberIds, participantIds) {
         participantId: null,
         kind: null,
         name: name.trim(),
-        location,
+        ...(!userId && { location }),
       };
     }
     if (!participantIds.has(userId)) participantIds.set(userId, randomUUID());

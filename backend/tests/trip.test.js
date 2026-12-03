@@ -34,6 +34,13 @@ const record = (socket) => {
   return events;
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+// The trip in progress as a member who does not drive sees it: without the
+// location the driver measures a new route from
+const asMember = (trip) => {
+  const seen = { ...trip };
+  delete seen.resumeFrom;
+  return seen;
+};
 
 const as = (u) =>
   new Proxy(
@@ -137,9 +144,11 @@ describe("starting", () => {
     const g = await exampleGroup({ startTrip: false });
     const socket = await connect(g.ben);
     const started = next(socket, E.TRIP_STARTED);
+    const driverStarted = next(await connect(g.dana), E.TRIP_STARTED);
 
     const res = await start(g.dana, g.groupId);
     expect(res.status).toBe(201);
+    expect(res.body).toHaveProperty("resumeFrom", null);
     expect(res.body.participants).toHaveLength(3);
     expect(res.body.participants).toEqual(
       expect.arrayContaining([
@@ -153,10 +162,11 @@ describe("starting", () => {
         expect.objectContaining({ userId: g.cal.user.id, isDriver: false }),
       ]),
     );
-    expect((await started).trip).toEqual(res.body);
+    expect((await started).trip).toStrictEqual(asMember(res.body));
+    expect((await driverStarted).trip).toEqual(res.body);
 
     const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
-    expect(group.body.activeTrip).toEqual(res.body);
+    expect(group.body.activeTrip).toStrictEqual(asMember(res.body));
 
     const row = await prisma.trip.findUnique({ where: { id: res.body.id } });
     expect(row).toMatchObject({
@@ -254,15 +264,17 @@ describe("starting", () => {
       where: { id: dana.user.id },
       data: { location: here },
     });
-    // A stop of somebody not in the group is nobody's
-    await putRoute(
-      dana,
-      groupId,
-      route(
-        [stop("someone:pickup", "X"), stop(`${dana.user.id}:dropoff`, "Home")],
-        [1000, 2000],
-      ),
+    // A stop of somebody not in the group is nobody's. Only a route kept
+    // from a trip they left during has one: a new one is refused.
+    const kept = route(
+      [stop("someone:pickup", "X"), stop(`${dana.user.id}:dropoff`, "Home")],
+      [1000, 2000],
     );
+    expect((await putRoute(dana, groupId, kept)).status).toBe(409);
+    await prisma.group.update({
+      where: { id: groupId },
+      data: { route: kept },
+    });
     const res = await start(dana, groupId);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ doneStops: 0, resumeFrom: here });
@@ -301,11 +313,13 @@ describe("checking off stops", () => {
     const g = await exampleGroup();
     const socket = await connect(g.ben);
     const updated = next(socket, E.TRIP_UPDATED);
+    const driverUpdated = next(await connect(g.dana), E.TRIP_UPDATED);
 
     const res = await progress(g.dana, g.groupId, 1);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: g.trip.id, doneStops: 1 });
-    expect((await updated).trip).toEqual(res.body);
+    expect((await updated).trip).toStrictEqual(asMember(res.body));
+    expect((await driverUpdated).trip).toEqual(res.body);
 
     // A repeated tap changes nothing; skipping a stop is refused
     expect((await progress(g.dana, g.groupId, 1)).body.doneStops).toBe(1);
@@ -366,6 +380,7 @@ describe("changing the route during a trip", () => {
     const g = await lateRider();
     const socket = await connect(g.ben);
     const updated = next(socket, E.TRIP_UPDATED);
+    const driverUpdated = next(await connect(g.dana), E.TRIP_UPDATED);
 
     const res = await putRoute(g.dana, g.groupId, g.rest);
     expect(res.status).toBe(200);
@@ -373,7 +388,9 @@ describe("changing the route during a trip", () => {
     expect(res.body.route.checkpoints).toHaveLength(5);
     expect(res.body.route).not.toHaveProperty("drivenMeters");
     const trip = res.body.activeTrip;
-    expect((await updated).trip).toEqual(trip);
+    expect((await updated).trip).toStrictEqual(asMember(trip));
+    expect((await driverUpdated).trip).toEqual(trip);
+    expect(trip.resumeFrom).toEqual(stop("x", "x").location);
     expect(trip.doneStops).toBe(2);
     expect(trip.participants.map((p) => p.name).sort()).toEqual([
       "Ben",
@@ -471,14 +488,21 @@ describe("changing the route during a trip", () => {
     const g = await exampleGroup();
     const here = { latitude: 43.7, longitude: -79.4 };
     await prisma.trip.updateMany({ data: { startLocation: here } });
-    const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
-    expect(group.body.activeTrip.resumeFrom).toEqual(here);
-    expect(JSON.stringify(group.body.activeTrip)).not.toMatch(
-      /latitude.*43\.65/,
-    );
+    const seenBy = async (u) =>
+      (await as(u).get(`/api/groups/${g.groupId}`)).body.activeTrip;
+    const mine = async (u) =>
+      (await as(u).get("/api/users/me/group")).body.activeTrip;
+    expect((await seenBy(g.dana)).resumeFrom).toEqual(here);
+    expect((await mine(g.dana)).resumeFrom).toEqual(here);
+    for (const trip of [await seenBy(g.ben), await mine(g.ben)]) {
+      expect(trip).not.toHaveProperty("resumeFrom");
+      expect(JSON.stringify(trip)).not.toMatch(/latitude/);
+    }
 
     const res = await progress(g.dana, g.groupId, 1);
     expect(res.body.resumeFrom).toEqual(stop("x", "x").location);
+    expect((await seenBy(g.dana)).resumeFrom).toEqual(res.body.resumeFrom);
+    expect(JSON.stringify(await seenBy(g.ben))).not.toMatch(/latitude/);
     expect(res.body.stops[0]).not.toHaveProperty("location");
     expect(res.body).not.toHaveProperty("startLocation");
 
@@ -615,11 +639,11 @@ describe("changing the route during a trip", () => {
     }
     expect(row.stops[2].name).toBe("Union Station");
 
-    const socket = await connect(g.ben);
+    const socket = await connect(g.dana);
     const updated = next(socket, E.TRIP_UPDATED);
     expect((await progress(g.dana, g.groupId, 1)).body.resumeFrom).toEqual(at);
     expect((await updated).trip.resumeFrom).toEqual(at);
-    const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
+    const group = await as(g.dana).get(`/api/groups/${g.groupId}`);
     expect(group.body.activeTrip.resumeFrom).toEqual(at);
   });
 
@@ -1252,11 +1276,13 @@ describe("leaving and deleting", () => {
     expect(
       (await as(g.cal).post(`/api/groups/${g.groupId}/leave`)).status,
     ).toBe(200);
-    // Cal is no longer a member, but the trip still names him
+    // Cal is no longer a member, but the trip still names him, and the
+    // route, which is what is left of the trip, keeps his stops
     const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
     expect(group.body.activeTrip.participants.map((p) => p.name)).toContain(
       "Cal",
     );
+    expect(group.body.route.checkpoints).toHaveLength(5);
     const socket = await connect(g.cal);
     const finished = next(socket, E.TRIP_FINISHED);
 
@@ -1267,6 +1293,95 @@ describe("leaving and deleting", () => {
       status: "unpaid",
     });
     expect((await getTrip(g.cal, trip.id)).status).toBe(200);
+  });
+
+  const stopsInProgress = async () =>
+    (await prisma.trip.findFirst({ where: { status: "in_progress" } })).stops;
+  const located = (stops, u) =>
+    stops
+      .filter((s) => s.id.startsWith(`${u.user.id}:`))
+      .map((s) => "location" in s);
+
+  test.each([
+    ["leaves", (g) => as(g.cal).post(`/api/groups/${g.groupId}/leave`)],
+    [
+      "deletes the account",
+      (g) => as(g.cal).delete(`/api/users/${g.cal.user.id}`),
+    ],
+  ])(
+    "a rider who %s during the trip takes their stops' locations along",
+    async (_, go) => {
+      const g = await exampleGroup();
+      expect((await go(g)).status).toBeLessThan(300);
+      const stops = await stopsInProgress();
+      expect(located(stops, g.cal)).toEqual([false, false]);
+      expect(located(stops, g.ben)).toEqual([true, true]);
+      expect(located(stops, g.dana)).toEqual([true]);
+      const trip = await finishExample(g);
+      expect(
+        trip.participants.find((p) => p.userId === null || p.name === "Cal")
+          .share,
+      ).toEqual({ amountCents: 50, status: "unpaid" });
+    },
+  );
+
+  test("riders who leave one after the other both take their locations along", async () => {
+    const g = await exampleGroup();
+    for (const u of [g.cal, g.ben]) {
+      expect((await as(u).post(`/api/groups/${g.groupId}/leave`)).status).toBe(
+        200,
+      );
+    }
+    const stops = await stopsInProgress();
+    expect(located(stops, g.cal)).toEqual([false, false]);
+    expect(located(stops, g.ben)).toEqual([false, false]);
+    expect(located(stops, g.dana)).toEqual([true]);
+  });
+
+  test("a newcomer learns no location of a stop done by a rider who left", async () => {
+    const g = await exampleGroup();
+    await as(g.dana).put(tripUrl(g.groupId, "progress")).send({ doneStops: 1 });
+    expect(
+      (await as(g.ben).post(`/api/groups/${g.groupId}/leave`)).status,
+    ).toBe(200);
+    const eve = await createUser();
+    const joined = await as(eve).post(`/api/groups/${g.groupId}/join`);
+    expect(joined.status).toBe(200);
+    expect(JSON.stringify(joined.body.activeTrip)).not.toMatch(/latitude/);
+    const group = await as(g.cal).get(`/api/groups/${g.groupId}`);
+    expect(JSON.stringify(group.body.activeTrip)).not.toMatch(/latitude/);
+  });
+
+  test("the driver no longer measures from a stop of a rider who left", async () => {
+    const g = await exampleGroup();
+    for (const doneStops of [1, 2]) {
+      await as(g.dana).put(tripUrl(g.groupId, "progress")).send({ doneStops });
+    }
+    expect(
+      (await as(g.cal).post(`/api/groups/${g.groupId}/leave`)).status,
+    ).toBe(200);
+    const group = await as(g.dana).get(`/api/groups/${g.groupId}`);
+    expect(group.body.activeTrip.resumeFrom).toBeNull();
+  });
+
+  test("a new route brings back no location of a rider who left", async () => {
+    const g = await exampleGroup();
+    expect(
+      (await as(g.cal).post(`/api/groups/${g.groupId}/leave`)).status,
+    ).toBe(200);
+    const rest = route(
+      [
+        stop(`${g.ben.user.id}:pickup`, "Ben"),
+        stop(`${g.cal.user.id}:dropoff`, "Union Station"),
+        stop(`${g.ben.user.id}:dropoff`, "Airport"),
+        stop(`${g.dana.user.id}:dropoff`, "Home"),
+      ],
+      [4000, 16000, 12000, 8000],
+    );
+    expect((await putRoute(g.dana, g.groupId, rest)).status).toBe(200);
+    const stops = await stopsInProgress();
+    expect(located(stops, g.cal)).toEqual([false]);
+    expect(located(stops, g.ben)).toEqual([true, true]);
   });
 
   test("finished trips and their shares outlive the group", async () => {

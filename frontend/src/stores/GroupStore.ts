@@ -62,7 +62,8 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
           ...state.group,
           route,
         },
-        isRouteUpToDate: true,
+        // A route cleared because a member left still needs a new one
+        isRouteUpToDate: route ? true : state.isRouteUpToDate,
       };
     });
   },

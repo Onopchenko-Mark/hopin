@@ -29,6 +29,10 @@ const clientDemosKey = (client) =>
 
 const at = (latitude, longitude) => ({ latitude, longitude });
 
+// Where the visitor is whenever they are in a group, as a demo never sends a
+// position of its own
+export const DEMO_START = at(43.6555, -79.4598);
+
 // Where everyone is and goes, west to east across Toronto. The route visits
 // them in this order: the visitor's start, each rider's pickup, each rider's
 // drop-off and the visitor's own. demo-route.json is the Mapbox Directions
@@ -36,7 +40,7 @@ const at = (latitude, longitude) => ({ latitude, longitude });
 const VISITOR = {
   name: "Visitor",
   color: "hsl(24, 90%, 50%)",
-  location: at(43.6555, -79.4598),
+  location: DEMO_START,
   destination: {
     name: "Distillery District",
     address: "55 Mill St, Toronto, ON M5A 3C4",

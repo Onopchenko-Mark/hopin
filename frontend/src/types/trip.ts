@@ -44,8 +44,9 @@ export type ActiveTrip = {
   stops: TripStop[];
   doneStops: number;
   // Where the last stop done is, or without one the trip's start if the
-  // route started at the driver: a new route measures the drive from there
-  resumeFrom: Coordinates | null;
+  // route started at the driver: a new route measures the drive from there.
+  // Only the driver gets it.
+  resumeFrom?: Coordinates | null;
   participants: Participant[];
 };
 

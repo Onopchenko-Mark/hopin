@@ -9,6 +9,7 @@ import { removeAvatar, saveAvatar } from "../lib/avatars.js";
 import { deleteAccount } from "../lib/accounts.js";
 import { endDemo } from "../lib/demo.js";
 import { logger } from "../lib/logger.js";
+import { HttpError } from "../utils/httpError.js";
 
 // Update the user's name and avatar. The route has already checked that the
 // user is updating their own profile and validated the name.
@@ -118,7 +119,9 @@ const placeError = ({ name, address, location } = {}) => {
 
 // PATCH sets the user's destination to the Place in the body, DELETE clears
 // it. The new Place is linked and the previous one deleted in one
-// transaction, so no orphan Place rows are left behind.
+// transaction, so no orphan Place rows are left behind. Only a group sees the
+// destination, so none is set outside one: a request that arrives as the
+// user leaves cannot bring back the destination leaving deleted.
 export async function updateDestination(req, res) {
   try {
     const userId = req.user.id;
@@ -141,11 +144,22 @@ export async function updateDestination(req, res) {
       // Lock the user's row so concurrent writes run one after another.
       // Otherwise both read the same old destinationId and one new Place is
       // left orphaned (or the second delete fails with a 500).
-      const [{ destinationId }] = await tx.$queryRaw`
-        SELECT "destinationId" FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const [row] = await tx.$queryRaw`
+        SELECT "destinationId", "groupId" FROM "User"
+        WHERE id = ${userId} FOR UPDATE`;
+      // Deleted since the token was checked (another tab, the demo sweep)
+      if (!row) throw new HttpError(404, "User not found");
+      const { destinationId, groupId } = row;
+      if (place && !groupId) {
+        throw new HttpError(409, "Join a group before setting a destination");
+      }
+      // One UPDATE of the row: a nested create would update it twice, and the
+      // second would wait for the group's lock that a leave holds while it
+      // waits for this row (a deadlock)
+      const created = place && (await tx.place.create({ data: place }));
       const updated = await tx.user.update({
         where: { id: userId },
-        data: { destination: place ? { create: place } : { disconnect: true } },
+        data: { destinationId: created?.id ?? null },
         select: userSafeSelect,
       });
       if (destinationId) {
@@ -157,6 +171,9 @@ export async function updateDestination(req, res) {
     await broadcastUserUpdate(userId, "destinationUpdate");
     return res.status(200).json(user);
   } catch (error) {
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ error: error.message });
+    }
     logger.error({ err: error }, "Error updating destination");
     return res.status(500).json({ error: "Failed to update destination" });
   }
@@ -195,7 +212,7 @@ export async function getUserGroup(req, res) {
       return res.status(404).json({ error: "User is not in a group" });
     }
 
-    const group = await findGroup(user.groupId);
+    const group = await findGroup(user.groupId, req.user.id);
 
     if (!group) {
       return res.status(404).json({ error: "Group not found" });
