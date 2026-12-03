@@ -6,7 +6,7 @@ import toast from "react-hot-toast";
 import { validateName } from "@/utils/sanitize";
 import { useUserStore } from "@/stores/UserStore";
 import Image from "next/image";
-import { avatarSrc } from "@/lib/avatar";
+import { AVATAR_TYPES, avatarSrc, MAX_AVATAR_BYTES } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
 import Button from "@/components/buttons/Button";
 import { setUnsavedChanges } from "@/lib/accountModal";
@@ -116,6 +116,16 @@ function UserAccount() {
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const problem = !AVATAR_TYPES.includes(file.type)
+        ? "The picture must be a PNG, JPEG or WebP image"
+        : file.size > MAX_AVATAR_BYTES
+          ? "The picture must be 5 MB or smaller"
+          : null;
+      if (problem) {
+        toast.error(problem);
+        e.target.value = ""; // so the same file can be picked again
+        return;
+      }
 
       setFormData((prev) => ({ ...prev, avatar: file }));
 
@@ -263,7 +273,7 @@ function UserAccount() {
                 id="avatar-upload"
                 name="avatar"
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={AVATAR_TYPES.join(",")}
                 className="hidden"
                 onChange={handleFileChange}
               />

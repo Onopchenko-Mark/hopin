@@ -5,7 +5,7 @@ import {
   resetFailAttempts,
 } from "../middleware/rate-limit.js";
 import { broadcastUserUpdate, findGroup } from "../lib/groups.js";
-import { removeAvatar, saveAvatar } from "../lib/avatars.js";
+import { removeAvatar, retireAvatar, saveAvatar } from "../lib/avatars.js";
 import { deleteAccount } from "../lib/accounts.js";
 import { endDemo } from "../lib/demo.js";
 import { logger } from "../lib/logger.js";
@@ -21,35 +21,48 @@ export async function updateProfile(req, res) {
         .status(403)
         .json({ error: "A demo account cannot have a profile picture" });
     }
+    // Checked before the image is processed; the avatar it replaces is read
+    // again with the write below
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { avatar: true },
+      select: { id: true },
     });
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const updateData = {};
     if (req.body.name !== undefined) updateData.name = req.body.name;
     if (req.file) {
-      updateData.avatar = await saveAvatar(req.file.buffer);
-      if (!updateData.avatar) {
+      const saved = await saveAvatar(req.file.buffer);
+      if (saved.error) {
         if (await checkRateLimit(req, res)) return;
-        return res
-          .status(400)
-          .json({ error: "The avatar must be a PNG, JPEG or WebP image" });
+        return res.status(saved.status).json({ error: saved.error });
       }
+      updateData.avatar = saved.avatar;
     }
 
-    const updatedUser = await prisma.user
-      .update({
-        where: { id: req.user.id },
-        data: updateData,
-        select: userSafeSelect,
+    // The row is locked while the avatar it replaces is read, so whatever
+    // ran meanwhile, each request retires exactly the avatar it replaced
+    const updatedUser = await prisma
+      .$transaction(async (tx) => {
+        const [row] = await tx.$queryRaw`
+          SELECT avatar FROM "User" WHERE id = ${req.user.id} FOR UPDATE`;
+        if (!row) return null;
+        // Before the commit, so the sweep never finds it unreferenced and old
+        if (updateData.avatar) await retireAvatar(row.avatar);
+        return tx.user.update({
+          where: { id: req.user.id },
+          data: updateData,
+          select: userSafeSelect,
+        });
       })
       .catch(async (error) => {
         await removeAvatar(updateData.avatar); // nothing refers to it
         throw error;
       });
-    if (updateData.avatar) await removeAvatar(user.avatar);
+    if (!updatedUser) {
+      await removeAvatar(updateData.avatar);
+      return res.status(404).json({ error: "User not found" });
+    }
 
     await resetFailAttempts(req);
     if (Object.keys(updateData).length > 0) {

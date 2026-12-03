@@ -6,7 +6,7 @@ import {
   createRateLimiter,
   createRequestLimiter,
 } from "../middleware/rate-limit.js";
-import { createLock } from "../middleware/lock.js";
+import { withLock } from "../middleware/lock.js";
 import {
   checkContentType,
   validateRequestSchema,
@@ -68,9 +68,11 @@ const avatarQuota = createRequestLimiter("avatarUploadRL", {
 
 // Update the user's name and avatar. Invalid names and files count as
 // failures, and every upload counts toward avatarQuota. The lock is taken
-// last, so a request rejected before the controller runs does not wait on it.
-// Two uploads at once would otherwise each delete only the avatar they
-// replaced and leave one file behind.
+// last, so a request rejected before the controller runs does not wait on it,
+// and held until updateProfile has finished, even if the client went away. It
+// only turns a second upload away with 409: updateProfile locks the user's
+// row to read the avatar it replaces, so no file is left behind even if the
+// lock expired.
 userRouter.patch(
   "/:id",
   authenticateToken,
@@ -91,8 +93,7 @@ userRouter.patch(
   }),
   handleMiddlewareErrors,
   (req, res, next) => (req.file ? avatarQuota(req, res, next) : next()),
-  createLock("updateProfileLock"),
-  updateProfile,
+  withLock("updateProfileLock", updateProfile),
 );
 
 // A single UPDATE, so concurrent calls need no lock: the last one wins
@@ -137,8 +138,7 @@ userRouter.delete(
   createRateLimiter("deleteUserRL"),
   requireSelf,
   handleMiddlewareErrors,
-  createLock("deleteUserLock"),
-  deleteUser,
+  withLock("deleteUserLock", deleteUser),
 );
 
 userRouter.get("/me/group", authenticateToken, getUserGroup);

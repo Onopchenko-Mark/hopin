@@ -116,8 +116,9 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
           metadata such as the GPS position a photo can carry, scaled down to at
           most 512 by 512 pixels and stored as a file on HopIn&apos;s server, at
           a random, hard-to-guess address that anyone who has it can open. Your
-          group and the people on your trips see it. Uploading a new one deletes
-          the old file.
+          group and the people on your trips see it. When you upload a new one,
+          the old file is deleted a day later, so that night&apos;s backup still
+          matches the database.
         </p>
 
         <Subheading className={h3}>Your location</Subheading>
@@ -355,7 +356,10 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
             deletes your account: name, email address, password hash, location,
             fuel efficiency and supporter flag;
           </li>
-          <li>deletes your profile picture file and your destination;</li>
+          <li>
+            deletes your destination, and your profile picture file a day later
+            (so that night&apos;s backup still matches the database);
+          </li>
           <li>
             takes you out of your group. A group you own passes to its
             longest-standing member, preferring real accounts over demo ones, or

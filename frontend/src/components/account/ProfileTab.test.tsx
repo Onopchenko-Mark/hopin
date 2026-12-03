@@ -7,11 +7,16 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
 import { mayLeave } from "@/lib/accountModal";
 import { useQuestion } from "@/lib/confirm";
 import type { User } from "@/types/user";
 import ProfileTab from "./ProfileTab";
+
+vi.mock("react-hot-toast", () => ({
+  default: { error: vi.fn(), success: vi.fn() },
+}));
 
 const updateProfile = vi.fn();
 
@@ -95,4 +100,41 @@ test("a long name and email wrap inside the pane", () => {
   const name = classes(screen.getByText("x".repeat(60)));
   expect(name).toContain("wrap-anywhere");
   expect(name).toContain("min-w-0");
+});
+
+const pick = (file: File) => {
+  const input = document.getElementById("avatar-upload") as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [file] } });
+  return input;
+};
+
+test.each([
+  [
+    new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.jpg", {
+      type: "image/jpeg",
+    }),
+    "The picture must be 5 MB or smaller",
+  ],
+  [
+    new File(["GIF89a"], "a.gif", { type: "image/gif" }),
+    "The picture must be a PNG, JPEG or WebP image",
+  ],
+])("a picture the server would refuse is not taken", async (file, message) => {
+  const input = pick(file);
+  expect(toast.error).toHaveBeenCalledWith(message);
+  expect(input.value).toBe("");
+  expect(screen.queryByAltText("Avatar preview")).toBeNull();
+  expect(mayLeave()).toBe(true);
+  save();
+  await vi.waitFor(() => expect(updateProfile).toHaveBeenCalledOnce());
+  const data: FormData = updateProfile.mock.calls[0][0];
+  expect(data.getAll("avatar").some((v) => v instanceof File && v.size)).toBe(
+    false,
+  );
+});
+
+test("a PNG within the limit is previewed and makes leaving ask", async () => {
+  pick(new File(["png"], "a.png", { type: "image/png" }));
+  expect(await screen.findByAltText("Avatar preview")).toBeTruthy();
+  expect(mayLeave()).toBeInstanceOf(Promise);
 });

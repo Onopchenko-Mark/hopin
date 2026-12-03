@@ -1,7 +1,7 @@
 import { prisma } from "./prisma.js";
 import { disconnectUser } from "./socket.js";
 import { announceRemoval, lockGroup, removeMember } from "./groups.js";
-import { removeAvatar } from "./avatars.js";
+import { retireAvatar } from "./avatars.js";
 import { revokeUserTokens } from "../utils/jwt.js";
 
 // A map color derived from the account id
@@ -45,16 +45,19 @@ async function deleteInTx(tx, userId, dissolveGroups) {
   if (user.destinationId) {
     await tx.place.deleteMany({ where: { id: user.destinationId } });
   }
-  return { removal, avatar: user.avatar };
+  // Before the commit, so the sweep never finds it unreferenced and old
+  await retireAvatar(user.avatar);
+  return { removal };
 }
 
 // Deletes an account. It leaves its group first: a group it owns passes to
 // the longest-standing member who is not a demo account, and one in the set
 // dissolveGroups is deleted with everybody taken out of it; a group nobody is
-// left in is deleted either way. Then the user, their destination and avatar
-// go, every token is revoked and every socket closed. Donations stay on
-// record without them, and trips with them as a deleted user. Returns false
-// if there was no such account, also when a concurrent call deleted it
+// left in is deleted either way. Then the user and their destination go,
+// every token is revoked and every socket closed. The avatar file is left to
+// the sweep, which deletes it a day later (see retireAvatar). Donations stay
+// on record without them, and trips with them as a deleted user. Returns
+// false if there was no such account, also when a concurrent call deleted it
 // first. The user's row is locked after their group's; if they entered or
 // left a group in between, it starts over (at most 3 times).
 export async function deleteAccount(userId, { dissolveGroups = null } = {}) {
@@ -76,7 +79,6 @@ export async function deleteAccount(userId, { dissolveGroups = null } = {}) {
     // Signed in elsewhere too: those tokens now get a 401, which signs out
     await revokeUserTokens(userId);
     disconnectUser(userId);
-    await removeAvatar(deleted.avatar);
   }
   return true;
 }

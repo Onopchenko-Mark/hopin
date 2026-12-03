@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { signOut as nextAuthSignOut } from "next-auth/react";
+import toast from "react-hot-toast";
+import { ApiError } from "@/utils/apiUtils";
 import { authApi } from "@/lib/apis/authAPI";
 import { userApi } from "@/lib/apis/userAPI";
 import { expireSession, releaseSignOut } from "@/lib/apis/api";
 import { useSocketStore } from "./SocketStore";
 import { useUserStore } from "./UserStore";
-import { ApiError } from "@/utils/apiUtils";
 
 vi.mock("next-auth/react", () => ({
   signOut: vi.fn(),
@@ -217,4 +218,29 @@ describe("loading the user", () => {
       callbackUrl: "/",
     });
   });
+});
+
+describe("a failed profile save", () => {
+  const fail = async (error: unknown) => {
+    vi.mocked(userApi.updateProfile).mockRejectedValue(error);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      useUserStore.getState().updateProfile(new FormData()),
+    ).rejects.toBe(error);
+    return vi.mocked(toast.error).mock.lastCall?.[0];
+  };
+
+  test.each([
+    ["File too large", 413],
+    ["Too many failed attempts. Try again later.", 429],
+  ])("shows the server's reason %j", async (message, status) => {
+    expect(await fail(new ApiError(message, status))).toBe(message);
+  });
+
+  test.each([new Error(""), "x"])(
+    "falls back to a generic message",
+    async (e) => {
+      expect(await fail(e)).toBe("Failed to update profile. Please try again.");
+    },
+  );
 });

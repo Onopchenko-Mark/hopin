@@ -159,6 +159,8 @@ docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_res
 docker compose -f compose.prod.yaml --env-file .env.prod exec -T backend tar xzf - -C /app/uploads < backups/uploads-<date>.tgz
 ```
 
+The dump and the archive are taken one after the other while HopIn runs. They still match because the backend keeps an avatar file nobody refers to any more for 24 hours before deleting it (an hourly sweep does that), so a backup run must finish well within that.
+
 The backups sit on the same disk as the data, so copy them off the server as well, or turn on Lightsail's automatic snapshots.
 
 ### Sharing the proxy with other apps

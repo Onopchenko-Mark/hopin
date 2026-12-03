@@ -82,7 +82,12 @@ export const useUserStore = create<UserState>((set, get) => ({
       return updatedUser;
     } catch (error: unknown) {
       console.error("Failed to update profile:", error);
-      toast.error("Failed to update profile. Please try again.");
+      // The server says why, such as a file that is too large
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to update profile. Please try again.",
+      );
       throw error;
     }
   },

@@ -14,6 +14,10 @@ umask 077
 # looks like a good backup
 trap 'rm -f backups/*.partial' EXIT
 
+# The dump and the archive are taken one after the other from the running
+# app. They agree because the backend keeps an avatar it no longer refers to
+# for AVATAR_GRACE_MS (24 hours, backend/lib/avatars.js) before deleting it,
+# so a run must finish well within that.
 compose exec -T postgres pg_dump -U hopin -Fc hopin >"backups/hopin-$day.dump.partial"
 mv "backups/hopin-$day.dump.partial" "backups/hopin-$day.dump"
 compose exec -T backend tar czf - -C /app/uploads . >"backups/uploads-$day.tgz.partial"

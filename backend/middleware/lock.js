@@ -12,38 +12,31 @@ return 0`;
 export const releaseLock = (key, token) =>
   redisClient.eval(RELEASE, { keys: [key], arguments: [token] });
 
-// Lets one request per user through at a time for the given action; another
-// one arriving meanwhile gets 409. The lock is released when the response has
-// been sent (or the connection closed), however the request ended, and
-// expires after ttlMs in case the process dies first.
-export function createLock(keyPrefix, ttlMs = 10_000) {
-  return async function lock(req, res, next) {
+// Runs handler for one request per user at a time for the given action;
+// another one arriving meanwhile gets 409. The lock is released once the
+// handler has finished, even if the client disconnected earlier, and expires
+// after ttlMs in case the process dies first.
+export function withLock(keyPrefix, handler, ttlMs = 10_000) {
+  return async function locked(req, res, next) {
     const key = `${keyPrefix}:${req.user.id}`;
     const token = randomUUID();
+    let acquired;
     try {
-      const acquired = await redisClient.set(key, token, {
-        NX: true,
-        PX: ttlMs,
-      });
-      if (!acquired) {
-        return res.status(409).json({
-          error: "Another request for this action is still in progress",
-        });
-      }
+      acquired = await redisClient.set(key, token, { NX: true, PX: ttlMs });
     } catch (error) {
       return next(error);
     }
-
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
+    if (!acquired) {
+      return res.status(409).json({
+        error: "Another request for this action is still in progress",
+      });
+    }
+    try {
+      return await handler(req, res, next);
+    } finally {
       releaseLock(key, token).catch((err) =>
         logger.error({ err, key }, "Failed to release lock"),
       );
-    };
-    res.once("finish", release);
-    res.once("close", release);
-    next();
+    }
   };
 }

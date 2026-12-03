@@ -15,9 +15,11 @@ import {
 import { prisma } from "../lib/prisma.js";
 import {
   AVATAR_DIR,
+  AVATAR_GRACE_MS,
   AVATAR_UPLOAD_LIMITS,
   MAX_CONCURRENT_DECODES,
   saveAvatar,
+  sweepAvatars,
 } from "../lib/avatars.js";
 import { createUser, startServer } from "./helpers.js";
 
@@ -25,6 +27,8 @@ const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 const HTML = Buffer.from(
   "<html><script>alert(document.domain)</script></html>",
 );
+
+const NOT_AN_IMAGE = "The avatar must be a PNG, JPEG or WebP image";
 
 const image = (format) =>
   sharp({
@@ -65,6 +69,16 @@ const upload = (token, id, buffer, filename = "avatar.png", contentType) =>
 const avatarOf = async (id) =>
   (await prisma.user.findUnique({ where: { id } })).avatar;
 
+const fileOf = (avatar) => path.join(AVATAR_DIR, path.basename(avatar));
+const TWO_DAYS_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
+// Sweeps only the files this test created, so files other tests (or a local
+// dev server) keep in the shared directory are left alone
+const sweep = (now) => {
+  vi.spyOn(fs.promises, "readdir").mockResolvedValueOnce(newFiles());
+  return sweepAvatars(now);
+};
+
 describe("avatar upload", () => {
   test.each([
     ["an HTML file", HTML],
@@ -79,6 +93,7 @@ describe("avatar upload", () => {
     const { user, token } = await createUser();
     const res = await upload(token, user.id, payload);
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe(NOT_AN_IMAGE);
     expect(newFiles()).toEqual([]);
     expect(await avatarOf(user.id)).toBeNull();
   });
@@ -149,20 +164,179 @@ describe("avatar upload", () => {
     expect(newFiles()).toEqual([]);
   });
 
-  test("replacing an avatar deletes the old file", async () => {
+  test("an image over the pixel limit is rejected as too large", async () => {
+    const { user, token } = await createUser();
+    const huge = await sharp({
+      create: { width: 8000, height: 7000, channels: 3, background: "#3366ff" },
+    })
+      .jpeg()
+      .toBuffer();
+    expect(huge.length).toBeLessThan(5 * 1024 * 1024);
+    const res = await upload(token, user.id, huge);
+    expect(res.status).toBe(413);
+    expect(res.body.error).toMatch(/at most 50 megapixels/);
+    expect(newFiles()).toEqual([]);
+    expect(await avatarOf(user.id)).toBeNull();
+  });
+
+  test("a truncated image is rejected as not an image", async () => {
+    const { user, token } = await createUser();
+    const res = await upload(
+      token,
+      user.id,
+      (await image("png")).subarray(0, 40),
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(NOT_AN_IMAGE);
+    expect(newFiles()).toEqual([]);
+  });
+
+  test("replacing an avatar keeps the old file until the sweep", async () => {
+    const { user, token } = await createUser();
+    const first = await upload(token, user.id, await image("png"));
+    fs.utimesSync(fileOf(first.body.avatar), TWO_DAYS_AGO, TWO_DAYS_AGO);
+    const second = await upload(token, user.id, await image("webp"));
+    expect(second.status).toBe(200);
+    expect(first.body.avatar).not.toBe(second.body.avatar);
+    expect(newFiles().sort()).toEqual(
+      [first.body.avatar, second.body.avatar]
+        .map((a) => path.basename(a))
+        .sort(),
+    );
+    // Retired now, so a backup taken meanwhile still has it
+    expect(fs.statSync(fileOf(first.body.avatar)).mtimeMs).toBeGreaterThan(
+      Date.now() - 60_000,
+    );
+    expect((await request(srv.server).get(first.body.avatar)).status).toBe(200);
+  });
+
+  test("deleting an account keeps its avatar until the sweep", async () => {
+    const { user, token } = await createUser();
+    const { body } = await upload(token, user.id, await image("png"));
+    const res = await request(srv.server)
+      .delete(`/api/users/${user.id}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(204);
+    expect(newFiles()).toEqual([path.basename(body.avatar)]);
+    expect(await sweep(Date.now() + AVATAR_GRACE_MS + 1000)).toBe(1);
+    expect(newFiles()).toEqual([]);
+  });
+
+  test("the sweep removes retired avatars after the grace period", async () => {
     const { user, token } = await createUser();
     const first = await upload(token, user.id, await image("png"));
     const second = await upload(token, user.id, await image("webp"));
-    expect(second.status).toBe(200);
+    expect(await sweep(Date.now() + AVATAR_GRACE_MS + 1000)).toBe(1);
     expect(newFiles()).toEqual([path.basename(second.body.avatar)]);
     expect(first.body.avatar).not.toBe(second.body.avatar);
   });
 
+  test("the sweep keeps recently retired avatars", async () => {
+    const { user, token } = await createUser();
+    await upload(token, user.id, await image("png"));
+    await upload(token, user.id, await image("webp"));
+    expect(await sweep(Date.now())).toBe(0);
+    expect(newFiles()).toHaveLength(2);
+  });
+
+  test("the sweep keeps old files that are referenced", async () => {
+    const { user, token } = await createUser();
+    const { body } = await upload(token, user.id, await image("png"));
+    fs.utimesSync(fileOf(body.avatar), TWO_DAYS_AGO, TWO_DAYS_AGO);
+    expect(await sweep(Date.now())).toBe(0);
+    expect(newFiles()).toEqual([path.basename(body.avatar)]);
+  });
+
   test("the new file is removed when saving the profile fails", async () => {
     const { user, token } = await createUser();
-    vi.spyOn(prisma.user, "update").mockRejectedValueOnce(new Error("db down"));
+    vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(
+      new Error("db down"),
+    );
     const res = await upload(token, user.id, await image("png"));
     expect(res.status).toBe(500);
+    expect(newFiles()).toEqual([]);
+  });
+
+  test("an aborted upload keeps the lock until the update finishes", async () => {
+    const { user, token } = await createUser();
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const original = prisma.user.findUnique.bind(prisma.user);
+    vi.spyOn(prisma.user, "findUnique").mockImplementationOnce(async (args) => {
+      await gate;
+      return original(args);
+    });
+    await expect(
+      upload(token, user.id, await image("png")).timeout(200),
+    ).rejects.toThrow();
+
+    const retry = await upload(token, user.id, await image("webp"));
+    expect(retry.status).toBe(409);
+
+    open();
+    await vi.waitFor(async () => expect(await avatarOf(user.id)).toBeTruthy());
+    expect(newFiles()).toEqual([path.basename(await avatarOf(user.id))]);
+  });
+
+  test("a stale avatar read does not leave the replaced file unretired", async () => {
+    const { user, token } = await createUser();
+    const first = await upload(token, user.id, await image("png"));
+    fs.utimesSync(fileOf(first.body.avatar), TWO_DAYS_AGO, TWO_DAYS_AGO);
+    // As if another upload had replaced it after this one read the row
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValueOnce({
+      id: user.id,
+      avatar: null,
+    });
+    const second = await upload(token, user.id, await image("webp"));
+    expect(second.status).toBe(200);
+    expect(await avatarOf(user.id)).toBe(second.body.avatar);
+    expect(await sweep(Date.now())).toBe(0);
+    expect(await sweep(Date.now() + AVATAR_GRACE_MS + 1000)).toBe(1);
+    expect(newFiles()).toEqual([path.basename(second.body.avatar)]);
+  });
+
+  test("deleting the account mid-upload returns 404 and leaves no file", async () => {
+    const { user, token } = await createUser();
+    const original = prisma.$transaction.bind(prisma);
+    vi.spyOn(prisma, "$transaction").mockImplementationOnce(async (fn) => {
+      await prisma.user.delete({ where: { id: user.id } });
+      return original(fn);
+    });
+    const res = await upload(token, user.id, await image("png"));
+    expect(res.status).toBe(404);
+    expect(newFiles()).toEqual([]);
+  });
+
+  test("an avatar uploaded while the account is being deleted is retired with it", async () => {
+    const { user, token } = await createUser();
+    await upload(token, user.id, await image("png"));
+    const group = await request(srv.server)
+      .post("/api/groups")
+      .set("Authorization", `Bearer ${token}`);
+    expect(group.status).toBe(201);
+    let deletion, uploaded;
+    // Hold the group lock until the deletion has read the user and waits for
+    // it, then upload a new avatar
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Group" WHERE id = ${group.body.id} FOR UPDATE`;
+      deletion = request(srv.server)
+        .delete(`/api/users/${user.id}`)
+        .set("Authorization", `Bearer ${token}`)
+        .then((res) => res);
+      for (let waiting = 0; !waiting; ) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        [{ waiting }] = await prisma.$queryRaw`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+      }
+      uploaded = await upload(token, user.id, await image("webp"));
+      expect(uploaded.status).toBe(200);
+      fs.utimesSync(fileOf(uploaded.body.avatar), TWO_DAYS_AGO, TWO_DAYS_AGO);
+    });
+    expect((await deletion).status).toBe(204);
+    expect(await prisma.user.findUnique({ where: { id: user.id } })).toBeNull();
+    expect(await sweep(Date.now())).toBe(0);
+    expect(await sweep(Date.now() + AVATAR_GRACE_MS + 1000)).toBe(2);
     expect(newFiles()).toEqual([]);
   });
 
@@ -206,7 +380,9 @@ describe("avatar limits", () => {
     expect(blocked.status).toBe(429);
     expect(blocked.body).toEqual({ error: expect.any(String) });
     expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
-    expect(newFiles()).toEqual([path.basename(last.body.avatar)]);
+    // The replaced ones wait for the sweep; the blocked one was never stored
+    expect(newFiles()).toHaveLength(perUser);
+    expect(newFiles()).toContain(path.basename(last.body.avatar));
     expect(await avatarOf(a.user.id)).toBe(last.body.avatar);
 
     // Not for a name-only update, and not for another account elsewhere
@@ -254,7 +430,9 @@ describe("avatar limits", () => {
     const create = (width, height) =>
       sharp({ create: { width, height, channels: 3, background: "#fff" } });
     const png = await create(5001, 5001).png().toBuffer();
-    expect((await upload(token, user.id, png)).status).toBe(400);
+    const res = await upload(token, user.id, png);
+    expect(res.status).toBe(413);
+    expect(res.body.error).toMatch(/at most 25 megapixels/);
     expect(newFiles()).toEqual([]);
     const jpeg = await create(6000, 5000).jpeg().toBuffer();
     expect((await upload(token, user.id, jpeg)).status).toBe(200);
