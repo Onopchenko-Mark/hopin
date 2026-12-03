@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { io, syncGroupRoom, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
@@ -9,6 +10,7 @@ import {
   findGroup,
   groupNotFound,
   lockAsDriver,
+  lockAsOwner,
   lockGroup,
   newGroupCode,
   removeMember,
@@ -56,9 +58,10 @@ async function findGroupAfterCommit(groupId, viewerId = null) {
   return group;
 }
 
+// The id is not the join code, so a page URL lets nobody join
 export const createGroup = async (req, res) => {
   const userId = req.user.id;
-  const groupId = newGroupCode();
+  const groupId = randomUUID();
   try {
     await prisma.$transaction(async (tx) => {
       // Owners are in their group, so without this they would hit the
@@ -69,7 +72,9 @@ export const createGroup = async (req, res) => {
         throw new HttpError(409, "You are already in a group. Leave it first.");
       }
       // ownerId is unique, so a parallel create by the same user fails here
-      await tx.group.create({ data: { id: groupId, ownerId: userId } });
+      await tx.group.create({
+        data: { id: groupId, joinCode: newGroupCode(), ownerId: userId },
+      });
       await enterGroup(tx, userId, groupId, req.user.demo);
     });
     await syncGroupRoom(userId);
@@ -85,9 +90,10 @@ export const joinGroup = async (req, res) => {
   const userId = req.user.id;
   try {
     const groupId = await prisma.$transaction(async (tx) => {
-      // People type codes in any case. Locks the row like lockGroup.
+      // People type codes in any case (and codes from before newGroupCode()
+      // are lowercase). Locks the row like lockGroup.
       const [group] = await tx.$queryRaw`
-        SELECT id FROM "Group" WHERE upper(id) = upper(${req.params.id})
+        SELECT id FROM "Group" WHERE upper("joinCode") = upper(${req.params.code})
         FOR UPDATE`;
       if (!group) throw new HttpError(404, "Group not found");
       const members = await tx.user.count({ where: { groupId: group.id } });
@@ -130,6 +136,55 @@ export const leaveGroup = async (req, res) => {
     });
   } catch (err) {
     sendError(res, err, "Error leaving group");
+  }
+};
+
+// The owner takes another member out of the group, as if they had left, and
+// their tabs go home
+export const removeGroupMember = async (req, res) => {
+  const { id: groupId, userId } = req.params;
+  try {
+    const removal = await prisma.$transaction(async (tx) => {
+      await lockAsOwner(
+        tx,
+        groupId,
+        req.user.id,
+        "Only the owner can remove members",
+      );
+      if (userId === req.user.id) {
+        throw new HttpError(400, "Leave the group instead");
+      }
+      // Joins and leaves wait for the group's lock, so this holds
+      if (!(await tx.user.count({ where: { id: userId, groupId } }))) {
+        throw new HttpError(404, "That user is not in this group");
+      }
+      return removeMember(tx, groupId, userId);
+    });
+    await announceRemoval(removal, true);
+    res.status(200).json(await findGroupAfterCommit(groupId, req.user.id));
+  } catch (err) {
+    sendError(res, err, "Error removing member");
+  }
+};
+
+// The owner replaces the join code; the old one stops working at once
+export const newJoinCode = async (req, res) => {
+  const { id: groupId } = req.params;
+  try {
+    const joinCode = newGroupCode();
+    await prisma.$transaction(async (tx) => {
+      await lockAsOwner(
+        tx,
+        groupId,
+        req.user.id,
+        "Only the owner can change the code",
+      );
+      await tx.group.update({ where: { id: groupId }, data: { joinCode } });
+    });
+    io.to(groupId).emit(SocketEvents.JOIN_CODE_CHANGED, { joinCode });
+    res.status(200).json(await findGroupAfterCommit(groupId, req.user.id));
+  } catch (err) {
+    sendError(res, err, "Error changing the join code");
   }
 };
 

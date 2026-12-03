@@ -42,8 +42,9 @@ export async function findGroup(id, viewerId = null) {
   return { ...rest, activeTrip: formatActiveTrip(trips[0] ?? null, viewerId) };
 }
 
-// 32 symbols without the look-alikes 0/O and 1/I, so 8 of them give about
-// 10^12 codes. A collision fails the create with a 409 and the user retries.
+// Join codes: 32 symbols without the look-alikes 0/O and 1/I, so 8 of them
+// give about 10^12 codes. A collision fails the change with a 409 and the
+// user retries.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const codePart = () =>
   Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(32)]).join("");
@@ -76,6 +77,16 @@ export async function lockAsDriver(tx, groupId, userId, message) {
   if (group.driverId === userId) return group;
   await assertMember(tx, groupId, userId);
   throw new HttpError(403, message);
+}
+
+// Locks the group inside tx (see lockGroup) and checks that userId owns it
+// and is in it: a 403 with message for another member, a 404 for anyone else
+export async function lockAsOwner(tx, groupId, userId, message) {
+  const group = await lockGroup(tx, groupId);
+  if (!group) throw groupNotFound();
+  await assertMember(tx, groupId, userId);
+  if (group.ownerId !== userId) throw new HttpError(403, message);
+  return group;
 }
 
 // Takes userId out of groupId inside tx and clears their destination and last
@@ -197,12 +208,13 @@ export async function removeMember(tx, groupId, userId, choice) {
   };
 }
 
-// Broadcasts a committed removeMember. The leaver's sockets are moved out of
-// the room only after MEMBER_LEFT, so their other tabs hear it too; a
-// deletion names the user whose leaving deleted the group, so they are not
+// Broadcasts a committed removeMember; removed says the owner took the user
+// out. The leaver's tabs hear MEMBER_LEFT too, and only then are their
+// sockets moved out of the room, so they hear nothing of the group after it.
+// A deletion names the user whose leaving deleted the group, so they are not
 // told of their own action. Best effort: it never throws, so a failed
 // broadcast cannot undo or interrupt what its caller does next.
-export async function announceRemoval(removal) {
+export async function announceRemoval(removal, removed = false) {
   const { groupId, userId, name, deleted, wasDriver, owner, routeCleared } =
     removal;
   try {
@@ -222,7 +234,11 @@ export async function announceRemoval(removal) {
       closeGroupRoom(groupId);
       return;
     }
-    io.to(groupId).emit(SocketEvents.MEMBER_LEFT, { userId, username: name });
+    io.to([groupId, userRoom(userId)]).emit(SocketEvents.MEMBER_LEFT, {
+      userId,
+      username: name,
+      ...(removed && { removed }),
+    });
     // The members still hear the rest if this fails
     await syncGroupRoom(userId).catch((err) =>
       logger.error({ err }, "Error moving a leaver out of the group room"),

@@ -7,6 +7,7 @@ import {
   updateDriverHeading,
   resyncGroup,
   setGroupOwner,
+  setJoinCode,
   setActiveTrip,
   updateActiveTrip,
   endActiveTrip,
@@ -93,15 +94,39 @@ export const initSocketHandlers = (socket: Socket) => {
 
   onGroup(
     SocketEvents.MEMBER_LEFT,
-    ({ userId, username }: { userId: string; username: string }) => {
-      // This user left from another tab; the group page then goes home
+    ({
+      userId,
+      username,
+      removed,
+    }: {
+      userId: string;
+      username: string;
+      // The owner took them out
+      removed?: boolean;
+    }) => {
+      // This user left from another tab, or the owner removed them; the
+      // group page then goes home
       if (userId === useUserStore.getState().user?.id) {
-        useGroupStore.getState().setGroup(undefined);
+        const { group, setGroup } = useGroupStore.getState();
+        if (removed && group) {
+          const owner = group.owner?.name;
+          toast(`You were removed from ${owner ? `${owner}'s` : "the"} group`);
+        }
+        setGroup(undefined);
         return;
       }
       removeGroupMember(userId);
-      toast(`${username} left the group.`);
+      toast(
+        removed
+          ? `${username} was removed from the group.`
+          : `${username} left the group.`,
+      );
     },
+  );
+
+  onGroup(
+    SocketEvents.JOIN_CODE_CHANGED,
+    ({ joinCode }: { joinCode: string }) => setJoinCode(joinCode),
   );
 
   onGroup(SocketEvents.GROUP_DELETED, ({ userId }: { userId?: string }) => {

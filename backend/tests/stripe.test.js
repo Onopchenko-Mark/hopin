@@ -14,7 +14,12 @@ import { stripe } from "../lib/stripe.js";
 import { MAX_GROUP_SIZE } from "../lib/groups.js";
 import { sweepDemos } from "../lib/demo.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
-import { connectSocket, createUser, startServer } from "./helpers.js";
+import {
+  connectSocket,
+  createUser,
+  startServer,
+  joinCodeOf,
+} from "./helpers.js";
 
 // lib/stripe.js reads the flag when it is first imported, and every test file
 // gets its own module registry, so this file alone runs with Stripe on.
@@ -69,7 +74,8 @@ const as = (token) =>
 
 const users = (n) => Promise.all(Array.from({ length: n }, () => createUser()));
 
-const join = (u, groupId) => as(u.token).post(`/api/groups/${groupId}/join`);
+const join = async (u, groupId) =>
+  as(u.token).post(`/api/groups/${await joinCodeOf(groupId)}/join`);
 
 // A group owned by owner with the given members in it
 const makeGroup = async (owner, ...members) => {
@@ -153,7 +159,7 @@ describe("checkout", () => {
       "/group/",
       "/group/AB_C",
       "/group/%2e%2e",
-      "/group/ABCD-EFGH-JKLM-NPQR",
+      "/group/0b5c3f9e-6a1d-4c8e-9f2a-7d3e1b4c5a6f0",
       "/account",
       "home",
       "/home\n",
@@ -210,6 +216,10 @@ describe("checkout", () => {
     ["/home", "/home"],
     ["/group/ABCD-EF23", "/group/ABCD-EF23"],
     ["/group/k3x-042", "/group/k3x-042"],
+    [
+      "/group/0b5c3f9e-6a1d-4c8e-9f2a-7d3e1b4c5a6f",
+      "/group/0b5c3f9e-6a1d-4c8e-9f2a-7d3e1b4c5a6f",
+    ],
   ])(
     "returnTo %j sends the donor back to %s with the donate tab open",
     async (returnTo, path) => {

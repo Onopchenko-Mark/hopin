@@ -18,6 +18,7 @@ import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
 import type { Route } from "@/types/route";
 import { hasLocation } from "@/lib/apis/directionsAPI";
+import { useUserStore } from "@/stores/UserStore";
 import RouteList from "./RouteList";
 
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
@@ -53,6 +54,7 @@ const setGroup = (members: User[], route: Route | null = null) =>
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: dan,
         driver: dan,
         members,
@@ -205,6 +207,7 @@ test("without two located places the panel says why there is no route", () => {
       useGroupStore.setState({
         group: {
           id: "G",
+          joinCode: "JOIN-CODE",
           owner: lost,
           driver: lost,
           members: [lost, rider],
@@ -490,6 +493,7 @@ test("a route made before the driver had a location is regenerated once they hav
       useGroupStore.setState({
         group: {
           id: "G",
+          joinCode: "JOIN-CODE",
           owner: lost,
           driver: lost,
           members: [lost, ann, bob],
@@ -890,9 +894,17 @@ test("a driver alone with nowhere to go sees how stops arrive", () => {
   expect(
     screen.getByRole("heading", { level: 2, name: "No stops yet" }),
   ).toBeTruthy();
-  expect(screen.getByText("G")).toBeTruthy();
+  expect(screen.getByText("JOIN-CODE")).toBeTruthy();
   expect(screen.queryByText("Update route")).toBeNull();
   // The list comes back once a rider joins
   setGroup([{ ...dan, destination: null }, ann]);
   expect(rows()).toEqual(["Ann", "LibraryDrop off Ann"]);
+});
+
+test("the owner removes members from the member list, not the route", () => {
+  useUserStore.setState({ user: dan });
+  render(<RouteList />);
+  expect(rows().length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  useUserStore.setState({ user: null });
 });

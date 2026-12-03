@@ -14,7 +14,11 @@ import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import { POSITION_LIMIT, DESTINATION_LIMIT } from "../routes/user-router.js";
-import { ROUTE_LIMIT, TRIP_PROGRESS_LIMIT } from "../routes/group-router.js";
+import {
+  MEMBERSHIP_LIMIT,
+  ROUTE_LIMIT,
+  TRIP_PROGRESS_LIMIT,
+} from "../routes/group-router.js";
 import {
   TEST_PASSWORD,
   connectSocket,
@@ -312,7 +316,9 @@ describe("update rate limits", () => {
   const group = async () => {
     const [a, b] = [await createUser(), await createUser()];
     const { body } = await as(a).post("/api/groups");
-    expect((await as(b).post(`/api/groups/${body.id}/join`)).status).toBe(200);
+    expect((await as(b).post(`/api/groups/${body.joinCode}/join`)).status).toBe(
+      200,
+    );
     expect(
       (await as(a).post(`/api/groups/${body.id}/become-driver`)).status,
     ).toBe(200);
@@ -407,5 +413,28 @@ describe("update rate limits", () => {
         .put(`/api/groups/${groupId}/trip/progress`)
         .send(body(TRIP_PROGRESS_LIMIT.perUser)),
     );
+  });
+
+  test("membership changes share one budget per user", async () => {
+    const { a, b, groupId } = await group();
+    const changes = [
+      () => as(a).post(`/api/groups/${groupId}/unbecome-driver`),
+      () => as(a).post(`/api/groups/${groupId}/become-driver`),
+      () => as(a).post(`/api/groups/${groupId}/join-code`),
+    ];
+    // Creating the group and becoming its driver were two
+    for (let i = 0; i < MEMBERSHIP_LIMIT.perUser - 2; i++) {
+      expect((await changes[i % changes.length]()).status).toBe(200);
+    }
+    for (const send of [
+      ...changes,
+      () => as(a).delete(`/api/groups/${groupId}/members/${b.user.id}`),
+      () => as(a).post(`/api/groups/${groupId}/leave`),
+      () => as(a).post("/api/groups"),
+    ]) {
+      expectLimited(await send());
+    }
+    // Per user: b still can
+    expect((await as(b).post(`/api/groups/${groupId}/leave`)).status).toBe(200);
   });
 });

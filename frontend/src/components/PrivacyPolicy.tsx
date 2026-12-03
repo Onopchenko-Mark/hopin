@@ -137,10 +137,10 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
           </li>
           <li>
             It is deleted when you leave your group (also when the group is
-            deleted) and when you sign out, and your group&apos;s map stops
-            showing it right away. Otherwise it stays until a newer position
-            replaces it or you delete your account, also when you close HopIn
-            without signing out or your sign-in expires.
+            deleted or its owner removes you) and when you sign out, and your
+            group&apos;s map stops showing it right away. Otherwise it stays
+            until a newer position replaces it or you delete your account, also
+            when you close HopIn without signing out or your sign-in expires.
           </li>
           <li>
             A HopIn page that is still open and signed in on another device
@@ -171,7 +171,10 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
           own the group or drive. Your destination is the place you pick (its
           name, address and coordinates); members of your group see it. You have
           one destination at a time, and it is deleted when you pick another,
-          clear it or leave the group.
+          clear it, or leave or are removed from the group. Anyone with the
+          group&apos;s join code can join it and then sees the members&apos;
+          positions and destinations. The owner can remove members and replace
+          the code, after which the old code no longer works.
         </p>
 
         <Subheading className={h3}>Trips and fare splits</Subheading>

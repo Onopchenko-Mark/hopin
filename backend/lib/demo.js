@@ -138,8 +138,8 @@ export async function createDemo(client) {
     }
 
     const demoExpiresAt = new Date(now + DEMO_LIFETIME_MS);
-    const groupId = newGroupCode();
-    await tx.group.create({ data: { id: groupId } });
+    const groupId = randomUUID();
+    await tx.group.create({ data: { id: groupId, joinCode: newGroupCode() } });
 
     // Members are ordered by when they joined: the visitor first
     const minute = 60 * 1000;

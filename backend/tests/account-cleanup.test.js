@@ -22,7 +22,7 @@ test("a failed broadcast still revokes the deleted account's tokens", async () =
   const res = await request(srv.server).post("/api/groups").set(auth(a));
   expect(res.status).toBe(201);
   const join = await request(srv.server)
-    .post(`/api/groups/${res.body.id}/join`)
+    .post(`/api/groups/${res.body.joinCode}/join`)
     .set(auth(b));
   expect(join.status).toBe(200);
 

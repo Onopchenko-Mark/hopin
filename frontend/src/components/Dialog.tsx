@@ -9,6 +9,21 @@ import { twMerge } from "tailwind-merge";
 export const focusMain = () =>
   document.querySelector<HTMLElement>("main")?.focus();
 
+// Runs action for the pressed button. If that button goes away meanwhile
+// (say a role changed), focus moves to <main> (see focusMain); a button still
+// there (the action failed) gets it back, as being disabled meanwhile may
+// have dropped it. Not when focus moved on meanwhile.
+export const refocusAfter = async (
+  button: HTMLElement,
+  action: () => Promise<unknown>,
+) => {
+  await action();
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  if (button.isConnected) button.focus();
+  else focusMain();
+};
+
 // A modal dialog on the native <dialog>: the browser keeps focus inside it
 // and closes it on Escape. Focus goes back to where it was on unmount, or
 // to the page's <main> when that element is gone (see focusMain). The

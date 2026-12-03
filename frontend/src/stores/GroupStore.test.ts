@@ -32,6 +32,8 @@ vi.mock("@/lib/apis/groupAPI", () => ({
     getUserGroup: vi.fn(),
     createGroup: vi.fn(),
     joinGroup: vi.fn(),
+    removeMember: vi.fn(),
+    newJoinCode: vi.fn(),
   },
 }));
 vi.mock("@/lib/apis/directionsAPI", async (importOriginal) => ({
@@ -64,6 +66,7 @@ describe("updateGroupMember", () => {
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: driver,
         driver,
         members: [driver, member("a")],
@@ -140,7 +143,14 @@ describe("the trip in progress", () => {
   beforeEach(() => {
     const driver = member("d");
     useGroupStore.setState({
-      group: { id: "G", owner: driver, driver, members: [driver], route: null },
+      group: {
+        id: "G",
+        joinCode: "JOIN-CODE",
+        owner: driver,
+        driver,
+        members: [driver],
+        route: null,
+      },
     });
   });
 
@@ -313,7 +323,14 @@ describe("setGroupRoute", () => {
   beforeEach(() => {
     const driver = member("d");
     useGroupStore.setState({
-      group: { id: "G", owner: driver, driver, members: [driver], route: null },
+      group: {
+        id: "G",
+        joinCode: "JOIN-CODE",
+        owner: driver,
+        driver,
+        members: [driver],
+        route: null,
+      },
       isRouteUpToDate: false,
     });
   });
@@ -336,7 +353,14 @@ describe("createGroupRoute", () => {
   const unlocated = (id: string) => ({ ...member(id), location: null });
   beforeEach(() => {
     useGroupStore.setState({
-      group: { id: "G", owner: driver, driver, members: [driver], route: null },
+      group: {
+        id: "G",
+        joinCode: "JOIN-CODE",
+        owner: driver,
+        driver,
+        members: [driver],
+        route: null,
+      },
       isRouteUpToDate: false,
     });
   });
@@ -470,6 +494,7 @@ describe("leaving and changing the driver", () => {
   const [d, a] = [member("d"), member("a")];
   const group = {
     id: "G",
+    joinCode: "JOIN-CODE",
     owner: d,
     driver: null,
     members: [d, a],
@@ -583,6 +608,7 @@ describe("re-reading the group", () => {
   const r = member("r");
   const group = (...members: User[]): Group => ({
     id: "G",
+    joinCode: "JOIN-CODE",
     owner: d,
     driver: d,
     members,
@@ -653,6 +679,7 @@ test.each(["createGroup", "joinGroup"] as const)(
     const d = member("d");
     const group = {
       id: "G",
+      joinCode: "JOIN-CODE",
       owner: d,
       driver: null,
       members: [d],
@@ -675,6 +702,7 @@ test("a resync takes the route as up to date", async () => {
   const driver = member("d");
   const group = {
     id: "G",
+    joinCode: "JOIN-CODE",
     owner: driver,
     driver,
     members: [driver],
@@ -685,4 +713,61 @@ test("a resync takes the route as up to date", async () => {
   await resyncGroup();
   expect(useGroupStore.getState().group).toEqual(group);
   expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+});
+
+describe("the owner's controls", () => {
+  const [o, r, s2] = [member("o"), member("r"), member("s")];
+  const group: Group = {
+    id: "G",
+    joinCode: "OLDC-ODE2",
+    owner: o,
+    driver: r,
+    members: [o, r, s2],
+    route: null,
+  };
+  beforeEach(() => useGroupStore.setState({ group, isRouteUpToDate: true }));
+
+  test("a removed driver takes the route with them", async () => {
+    vi.mocked(groupApi.removeMember).mockResolvedValue(group);
+    await expect(useGroupStore.getState().removeMember("r")).resolves.toBe(
+      true,
+    );
+    expect(groupApi.removeMember).toHaveBeenCalledWith("G", "r");
+    expect(useGroupStore.getState()).toMatchObject({
+      group: { members: [o, s2], driver: null, route: null },
+      isRouteUpToDate: false,
+    });
+  });
+
+  test("a failed removal says why and re-reads the group", async () => {
+    vi.mocked(groupApi.removeMember).mockRejectedValue(
+      new Error("That user is not in this group"),
+    );
+    vi.mocked(groupApi.getUserGroup).mockResolvedValue(group);
+    await expect(useGroupStore.getState().removeMember("r")).resolves.toBe(
+      false,
+    );
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "That user is not in this group",
+    );
+    expect(groupApi.getUserGroup).toHaveBeenCalledOnce();
+  });
+
+  test("a new code replaces the one shown", async () => {
+    vi.mocked(groupApi.newJoinCode).mockResolvedValue({
+      ...group,
+      joinCode: "NEWC-ODE2",
+    });
+    await expect(useGroupStore.getState().newJoinCode()).resolves.toBe(true);
+    expect(useGroupStore.getState().group?.joinCode).toBe("NEWC-ODE2");
+
+    vi.mocked(groupApi.newJoinCode).mockRejectedValue(
+      new Error("Only the owner can change the code"),
+    );
+    await expect(useGroupStore.getState().newJoinCode()).resolves.toBe(false);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Only the owner can change the code",
+    );
+    expect(useGroupStore.getState().group?.joinCode).toBe("NEWC-ODE2");
+  });
 });

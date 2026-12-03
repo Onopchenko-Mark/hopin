@@ -8,22 +8,8 @@ import { confirmTripCancel, useGroupStore } from "@/stores/GroupStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
-import { focusMain } from "@/components/Dialog";
-
-// The pressed button goes away when the role changes, so focus moves to
-// <main> instead of falling back to <body> (see focusMain). A button still
-// there (the action failed) gets it back, as being disabled meanwhile may
-// have dropped it. Not when focus moved on meanwhile.
-const refocusAfter = async (
-  button: HTMLElement,
-  action: () => Promise<unknown>,
-) => {
-  await action();
-  const active = document.activeElement;
-  if (active && active !== document.body) return;
-  if (button.isConnected) button.focus();
-  else focusMain();
-};
+import { refocusAfter } from "@/components/Dialog";
+import RemoveMemberButton from "./RemoveMemberButton";
 
 const DriverSection = ({ driver }: { driver: User | null }) => {
   const user = useUserStore((s) => s.user);
@@ -82,6 +68,7 @@ const DriverInfo = ({
             name={isCurrentUser ? "You" : driver.name}
           />
         )}
+        <RemoveMemberButton member={driver} />
         {/* Button to unassign yourself as the driver */}
         {isCurrentUser && (
           <button

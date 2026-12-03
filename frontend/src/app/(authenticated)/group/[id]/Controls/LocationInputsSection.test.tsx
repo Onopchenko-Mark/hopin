@@ -103,6 +103,7 @@ const setGroup = (destination: Place | null, route: Route | null = null) =>
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: ann,
         driver: null,
         members: [{ ...ann, destination }],

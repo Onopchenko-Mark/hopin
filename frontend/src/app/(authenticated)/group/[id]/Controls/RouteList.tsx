@@ -86,6 +86,7 @@ const routeMatches = (
 // rest can still be reordered and the route regenerated from where they are.
 const RouteList = () => {
   const groupId = useGroupStore((s) => s.group?.id);
+  const joinCode = useGroupStore((s) => s.group?.joinCode);
   const members = useGroupStore((s) => s.group?.members);
   const driver = useGroupStore((s) => s.group?.driver);
   const [items, setItems] = useState<RouteStop[]>([]);
@@ -327,7 +328,7 @@ const RouteList = () => {
     return (
       <EmptyState
         title="No stops yet"
-        action={groupId && <GroupCode code={groupId} />}
+        action={joinCode && <GroupCode code={joinCode} />}
       >
         Pickups and drop-offs show up here as riders join with the group code.
       </EmptyState>

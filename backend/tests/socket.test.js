@@ -27,6 +27,7 @@ import {
   createUser,
   failTokenLookups,
   startServer,
+  joinCodeOf,
 } from "./helpers.js";
 
 let srv;
@@ -81,7 +82,9 @@ const makeGroup = async (owner, ...members) => {
   const res = await as(owner.token).post("/api/groups");
   expect(res.status).toBe(201);
   for (const m of members) {
-    const join = await as(m.token).post(`/api/groups/${res.body.id}/join`);
+    const join = await as(m.token).post(
+      `/api/groups/${res.body.joinCode}/join`,
+    );
     expect(join.status).toBe(200);
   }
   return res.body.id;
@@ -339,7 +342,7 @@ describe("group rooms", () => {
     const member = await connect(b.token);
     const got = record(member);
 
-    await as(c.token).post(`/api/groups/${groupId}/join`);
+    await as(c.token).post(`/api/groups/${await joinCodeOf(groupId)}/join`);
     await move(a);
     await as(a.token).post(`/api/groups/${groupId}/become-driver`);
     await as(a.token)
@@ -556,7 +559,7 @@ describe("driver heading", () => {
   test("a member who joins later receives the driver's heading", async () => {
     const { groupId, driver } = await setup();
     const c = await createUser();
-    await as(c.token).post(`/api/groups/${groupId}/join`);
+    await as(c.token).post(`/api/groups/${await joinCodeOf(groupId)}/join`);
     const late = await connect(c.token);
     const heading = next(late, E.DRIVER_HEADING_UPDATED);
     driver.emit(E.UPDATE_HEADING, { heading: 271.5 });
@@ -600,7 +603,6 @@ describe("room syncs", () => {
 
   const setGroupId = (u, groupId) =>
     prisma.user.update({ where: { id: u.user.id }, data: { groupId } });
-  const join = (u, groupId) => as(u.token).post(`/api/groups/${groupId}/join`);
   const leave = (u, groupId) =>
     as(u.token).post(`/api/groups/${groupId}/leave`);
 
@@ -636,9 +638,15 @@ describe("room syncs", () => {
     const a = await createUser();
     const b = await createUser();
     const groupId = await makeGroup(a);
+    const code = await joinCodeOf(groupId);
     const socket = await connect(b.token);
     for (let i = 0; i < 20; i += 1) {
-      await Promise.all([join(b, groupId), leave(b, groupId)]);
+      // Far more leaves than anybody makes, so out of the rate limit
+      await redisClient.del(`membershipRL-user:${b.user.id}`);
+      await Promise.all([
+        as(b.token).post(`/api/groups/${code}/join`),
+        leave(b, groupId),
+      ]);
       await settle();
       const { groupId: now } = await prisma.user.findUnique({
         where: { id: b.user.id },
@@ -735,9 +743,10 @@ describe("handshake races", () => {
     const held = gate(b.user.id, handshake);
     const pending = connecting(b.token);
     await held.reached;
-    expect((await as(b.token).post(`/api/groups/${groupId}/join`)).status).toBe(
-      200,
-    );
+    expect(
+      (await as(b.token).post(`/api/groups/${await joinCodeOf(groupId)}/join`))
+        .status,
+    ).toBe(200);
     held.release();
     const socket = await pending;
     await settle();

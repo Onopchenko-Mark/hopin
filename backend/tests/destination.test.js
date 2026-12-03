@@ -62,7 +62,9 @@ const makeGroup = async (owner, ...members) => {
   const res = await as(owner.token).post("/api/groups");
   expect(res.status).toBe(201);
   for (const m of members) {
-    const join = await as(m.token).post(`/api/groups/${res.body.id}/join`);
+    const join = await as(m.token).post(
+      `/api/groups/${res.body.joinCode}/join`,
+    );
     expect(join.status).toBe(200);
   }
   return res.body.id;

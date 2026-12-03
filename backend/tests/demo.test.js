@@ -26,6 +26,7 @@ import {
   createUser,
   encodePolyline6,
   startServer,
+  joinCodeOf,
 } from "./helpers.js";
 
 let srv;
@@ -356,7 +357,7 @@ describe("an ended demo", () => {
     const real = await createUser();
     const other = await createUser();
     const { body: realGroup } = await as(real.token).post("/api/groups");
-    await as(other.token).post(`/api/groups/${realGroup.id}/join`);
+    await as(other.token).post(`/api/groups/${realGroup.joinCode}/join`);
     await as(other.token)
       .patch(`/api/users/${other.user.id}/destination`)
       .send({
@@ -392,7 +393,7 @@ describe("an ended demo", () => {
   const rideAlong = async (d, ...reals) => {
     for (const r of reals) {
       expect(
-        (await as(r.token).post(`/api/groups/${d.group.id}/join`)).status,
+        (await as(r.token).post(`/api/groups/${d.group.joinCode}/join`)).status,
       ).toBe(200);
     }
     const { route } = d.group;
@@ -524,7 +525,13 @@ describe("a group a demo visitor came to own", () => {
     const groupId = (await as(a.token).post("/api/groups")).body.id;
     const url = `/api/groups/${groupId}`;
     for (const u of [d, b, c]) {
-      expect((await as(u.token).post(`${url}/join`)).status).toBe(200);
+      expect(
+        (
+          await as(u.token).post(
+            `/api/groups/${await joinCodeOf(groupId)}/join`,
+          )
+        ).status,
+      ).toBe(200);
     }
     const destination = await as(c.token)
       .patch(`/api/users/${c.user.id}/destination`)
@@ -574,9 +581,10 @@ describe("a group a demo visitor came to own", () => {
     const created = await as(d.token).post("/api/groups");
     expect(created.status).toBe(201);
     const groupId = created.body.id;
-    expect((await as(b.token).post(`/api/groups/${groupId}/join`)).status).toBe(
-      200,
-    );
+    expect(
+      (await as(b.token).post(`/api/groups/${await joinCodeOf(groupId)}/join`))
+        .status,
+    ).toBe(200);
     expect(await endDemo(d.id)).toBe(true);
     expect(await groupRow(groupId)).toMatchObject({ ownerId: b.user.id });
   });
@@ -585,7 +593,8 @@ describe("a group a demo visitor came to own", () => {
     const d = await demo();
     const real = await createUser();
     expect(
-      (await as(real.token).post(`/api/groups/${d.group.id}/join`)).status,
+      (await as(real.token).post(`/api/groups/${d.group.joinCode}/join`))
+        .status,
     ).toBe(200);
     await leaveDemoGroup(d);
     await expireAllDemos();
@@ -680,12 +689,12 @@ describe("a demo visitor", () => {
     expect(left.status).toBe(200);
     const real = await createUser();
     expect(
-      (await as(real.token).post(`/api/groups/${group.id}/join`)).status,
+      (await as(real.token).post(`/api/groups/${group.joinCode}/join`)).status,
     ).toBe(200);
     const socket = await connect(real.token);
     const joined = new Promise((resolve) => socket.once(E.NEW_MEMBER, resolve));
 
-    const res = await as(token).post(`/api/groups/${group.id}/join`);
+    const res = await as(token).post(`/api/groups/${group.joinCode}/join`);
     expect(res.status).toBe(200);
     expect(res.body.members.find((m) => m.id === id).location).toEqual(
       DEMO_START,

@@ -19,6 +19,7 @@ import {
   createUser,
   encodePolyline6,
   startServer,
+  joinCodeOf,
 } from "./helpers.js";
 
 let srv;
@@ -73,7 +74,7 @@ const makeGroup = async (owner, ...members) => {
   const res = await as(owner).post("/api/groups");
   expect(res.status).toBe(201);
   for (const m of members) {
-    const join = await as(m).post(`/api/groups/${res.body.id}/join`);
+    const join = await as(m).post(`/api/groups/${res.body.joinCode}/join`);
     expect(join.status).toBe(200);
   }
   return res.body.id;
@@ -103,6 +104,8 @@ describe("authentication", () => {
     ["post", "/api/groups/ABCD-EFGH/become-driver"],
     ["post", "/api/groups/ABCD-EFGH/unbecome-driver"],
     ["put", "/api/groups/ABCD-EFGH/route"],
+    ["delete", "/api/groups/ABCD-EFGH/members/x"],
+    ["post", "/api/groups/ABCD-EFGH/join-code"],
     ["get", "/api/users/me/group"],
   ])("%s %s without a token is 401", async (method, path) => {
     const res = await request(srv.server)[method](path);
@@ -168,7 +171,9 @@ describe("creating and joining", () => {
     const [a] = await users(1);
     const res = await as(a).post("/api/groups");
     expect(res.status).toBe(201);
-    expect(res.body.id).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(res.body.joinCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    // The id is in page URLs, so it is not the code
+    expect(res.body.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(res.body.owner.id).toBe(a.user.id);
     expect(res.body.members.map((m) => m.id)).toEqual([a.user.id]);
     expect(res.body.members[0].joinedGroupAt).toBeTruthy();
@@ -204,8 +209,12 @@ describe("creating and joining", () => {
         "You are already in a group. Leave it first.",
       );
     }
-    expect((await as(b).post(`/api/groups/${other}/join`)).status).toBe(409);
-    expect((await as(b).post(`/api/groups/${first}/join`)).status).toBe(409);
+    expect(
+      (await as(b).post(`/api/groups/${await joinCodeOf(other)}/join`)).status,
+    ).toBe(409);
+    expect(
+      (await as(b).post(`/api/groups/${await joinCodeOf(first)}/join`)).status,
+    ).toBe(409);
     expect((await userRow(b)).groupId).toBe(first);
     expect(await prisma.group.count()).toBe(2);
     await settle();
@@ -228,7 +237,10 @@ describe("creating and joining", () => {
     const groupId = await makeGroup(a);
     const ownerGot = record(await connect(a));
     const otherTab = record(await connect(b));
-    expect((await as(b).post(`/api/groups/${groupId}/join`)).status).toBe(200);
+    expect(
+      (await as(b).post(`/api/groups/${await joinCodeOf(groupId)}/join`))
+        .status,
+    ).toBe(200);
     await settle();
     expect(ownerGot.map((e) => e.event)).toEqual([E.NEW_MEMBER]);
     expect(otherTab).toEqual([{ event: E.GROUP_JOINED, payload: { groupId } }]);
@@ -263,7 +275,9 @@ describe("creating and joining", () => {
   test("a unique constraint violation is a 409, not a 500", async () => {
     const [a, b] = await users(2);
     // Left over from before joins were checked: a owns a group it is not in
-    await prisma.group.create({ data: { id: "OLD-0001", ownerId: a.user.id } });
+    await prisma.group.create({
+      data: { id: "OLD-0001", joinCode: "OLD-0001", ownerId: a.user.id },
+    });
     expect((await as(a).post("/api/groups")).status).toBe(409);
     expect((await as(b).post("/api/groups")).status).toBe(201);
   });
@@ -271,14 +285,16 @@ describe("creating and joining", () => {
   test("a code is matched in any case", async () => {
     const [a, b, c] = await users(3);
     const groupId = await makeGroup(a);
-    const joined = await as(b).post(
-      `/api/groups/${groupId.toLowerCase()}/join`,
-    );
+    const code = await joinCodeOf(groupId);
+    const joined = await as(b).post(`/api/groups/${code.toLowerCase()}/join`);
     expect(joined.status).toBe(200);
     expect(joined.body.id).toBe(groupId);
     expect((await userRow(b)).groupId).toBe(groupId);
-    // Codes from before they were uppercase
-    await prisma.group.create({ data: { id: "ab3-042", ownerId: c.user.id } });
+    // A group from before join codes kept its id as its code, which was
+    // lowercase before codes were uppercase
+    await prisma.group.create({
+      data: { id: "ab3-042", joinCode: "ab3-042", ownerId: c.user.id },
+    });
     const old = await as(c).post("/api/groups/AB3-042/join");
     expect(old.status).toBe(200);
     expect((await userRow(c)).groupId).toBe("ab3-042");
@@ -299,9 +315,10 @@ describe("creating and joining", () => {
     const groupId = await makeGroup(owner);
     // The right code among them is refused or one of the ten looked up
     const results = await Promise.all(
-      [...Array.from({ length: 14 }, (_, i) => `NOPE-${i}`), groupId].map(
-        (code) => as(a).post(`/api/groups/${code}/join`),
-      ),
+      [
+        ...Array.from({ length: 14 }, (_, i) => `NOPE-${i}`),
+        await joinCodeOf(groupId),
+      ].map((code) => as(a).post(`/api/groups/${code}/join`)),
     );
     const count = (status) => results.filter((r) => r.status === status).length;
     expect(count(404) + count(200)).toBe(10);
@@ -312,9 +329,10 @@ describe("creating and joining", () => {
     const [owner, b] = await users(2);
     const groupId = await makeGroup(owner);
     for (let i = 0; i < 12; i++) {
-      expect((await as(b).post(`/api/groups/${groupId}/join`)).status).toBe(
-        200,
-      );
+      expect(
+        (await as(b).post(`/api/groups/${await joinCodeOf(groupId)}/join`))
+          .status,
+      ).toBe(200);
       expect((await leave(b, groupId)).status).toBe(200);
     }
   });
@@ -326,7 +344,9 @@ describe("creating and joining", () => {
     await storeDestination(c);
     const groupId = await makeGroup(a);
     const got = record(await connect(a));
-    const joined = await as(b).post(`/api/groups/${groupId}/join`);
+    const joined = await as(b).post(
+      `/api/groups/${await joinCodeOf(groupId)}/join`,
+    );
     expect(joined.status).toBe(200);
     expect(
       joined.body.members.find((m) => m.id === b.user.id).destination,
@@ -352,8 +372,8 @@ describe("creating and joining", () => {
     const [last, extra] = rest.slice(-2);
     // The last free seat goes to exactly one of two parallel joins
     const results = await Promise.all([
-      as(last).post(`/api/groups/${groupId}/join`),
-      as(extra).post(`/api/groups/${groupId}/join`),
+      as(last).post(`/api/groups/${await joinCodeOf(groupId)}/join`),
+      as(extra).post(`/api/groups/${await joinCodeOf(groupId)}/join`),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(await prisma.user.count({ where: { groupId } })).toBe(
@@ -444,6 +464,8 @@ test("non-members cannot tell an existing group from a missing one", async () =>
         .send({ from: 0, doneStops: 1, stopId: null }),
     (id) => as(outsider).post(`/api/groups/${id}/trip/preview`).send(fuel),
     (id) => as(outsider).post(`/api/groups/${id}/trip/finish`).send(fuel),
+    (id) => as(outsider).delete(`/api/groups/${id}/members/${b.user.id}`),
+    (id) => as(outsider).post(`/api/groups/${id}/join-code`),
   ];
   const answers = async () => {
     for (const send of requests) {
@@ -706,7 +728,9 @@ describe("leaving", () => {
       expect.objectContaining({ event: E.MEMBER_LEFT }),
       { event: E.ROUTE_UPDATED, payload: { route: null } },
     ]);
-    const joined = await as(d).post(`/api/groups/${groupId}/join`);
+    const joined = await as(d).post(
+      `/api/groups/${await joinCodeOf(groupId)}/join`,
+    );
     expect(joined.body.route).toBeNull();
 
     // The driver's page planned it again before hearing of the leave
@@ -902,6 +926,201 @@ describe("leaving", () => {
   });
 });
 
+describe("the owner's controls", () => {
+  const remove = (u, groupId, m) =>
+    as(u).delete(`/api/groups/${groupId}/members/${m.user.id}`);
+  const newCode = (u, groupId) =>
+    as(u).post(`/api/groups/${groupId}/join-code`);
+
+  test("a removed member is out at once and hears nothing more", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await setDestination(b)).status).toBe(200);
+    const removedTab = record(await connect(b));
+    const ownerGot = record(await connect(a));
+
+    const res = await remove(a, groupId, b);
+    expect(res.status).toBe(200);
+    expect(res.body.members.map((m) => m.id)).toEqual(
+      [a, c].map((u) => u.user.id),
+    );
+    expect(await userRow(b)).toMatchObject({
+      groupId: null,
+      joinedGroupAt: null,
+      destinationId: null,
+      location: null,
+    });
+    expect(await prisma.place.count()).toBe(0);
+    expect((await as(b).get(`/api/groups/${groupId}`)).status).toBe(404);
+    await settle();
+    const left = {
+      event: E.MEMBER_LEFT,
+      payload: { userId: b.user.id, username: b.user.name, removed: true },
+    };
+    expect(ownerGot).toEqual([left]);
+    expect(removedTab).toEqual([left]);
+
+    // The group goes on without them
+    await as(a)
+      .patch(`/api/users/${a.user.id}/position?field=location`)
+      .send({ latitude: 43.7, longitude: -79.4 });
+    expect((await setDestination(c)).status).toBe(200);
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+    expect((await newCode(a, groupId)).status).toBe(200);
+    await settle();
+    expect(ownerGot.length).toBeGreaterThan(1);
+    expect(removedTab).toEqual([left]);
+  });
+
+  test("only the owner can remove members or change the code", async () => {
+    const [a, b, c, outsider] = await users(4);
+    const groupId = await makeGroup(a, b, c);
+    const code = await joinCodeOf(groupId);
+
+    const byMember = await remove(b, groupId, c);
+    expect(byMember.status).toBe(403);
+    expect(byMember.body).toEqual({
+      error: "Only the owner can remove members",
+    });
+    expect((await remove(b, groupId, a)).status).toBe(403);
+    const codeByMember = await newCode(b, groupId);
+    expect(codeByMember.status).toBe(403);
+    expect(codeByMember.body).toEqual({
+      error: "Only the owner can change the code",
+    });
+    for (const res of [
+      await remove(outsider, groupId, b),
+      await newCode(outsider, groupId),
+    ]) {
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: "Group not found" });
+    }
+    // The owner leaves instead, choosing what happens to the group
+    const self = await remove(a, groupId, a);
+    expect(self.status).toBe(400);
+    expect(self.body).toEqual({ error: "Leave the group instead" });
+    const stranger = await remove(a, groupId, outsider);
+    expect(stranger.status).toBe(404);
+    expect(stranger.body).toEqual({ error: "That user is not in this group" });
+
+    expect(await prisma.user.count({ where: { groupId } })).toBe(3);
+    expect((await groupRow(groupId)).joinCode).toBe(code);
+  });
+
+  test("a new code replaces the old one at once", async () => {
+    const [a, b, c, d] = await users(4);
+    const groupId = await makeGroup(a, b);
+    const oldCode = await joinCodeOf(groupId);
+    const memberGot = record(await connect(b));
+
+    const res = await newCode(a, groupId);
+    expect(res.status).toBe(200);
+    const { joinCode } = res.body;
+    expect(joinCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(joinCode).not.toBe(oldCode);
+    expect(res.body.id).toBe(groupId);
+    await settle();
+    expect(memberGot).toEqual([
+      { event: E.JOIN_CODE_CHANGED, payload: { joinCode } },
+    ]);
+
+    const old = await as(c).post(`/api/groups/${oldCode}/join`);
+    expect(old.status).toBe(404);
+    expect(old.body).toEqual({ error: "Group not found" });
+    // Nor does the id let anybody in
+    expect((await as(c).post(`/api/groups/${groupId}/join`)).status).toBe(404);
+    const joined = await as(d).post(
+      `/api/groups/${joinCode.toLowerCase()}/join`,
+    );
+    expect(joined.status).toBe(200);
+    expect(joined.body.id).toBe(groupId);
+  });
+
+  test("a group from before join codes keeps its code until a new one", async () => {
+    const [a, b, c] = await users(3);
+    // As the migration left it: the id is its code
+    await prisma.group.create({
+      data: { id: "ABCD-EF23", joinCode: "ABCD-EF23", ownerId: a.user.id },
+    });
+    await prisma.user.update({
+      where: { id: a.user.id },
+      data: { groupId: "ABCD-EF23", joinedGroupAt: new Date() },
+    });
+    expect((await as(b).post("/api/groups/abcd-ef23/join")).status).toBe(200);
+    const { body } = await newCode(a, "ABCD-EF23");
+    expect(body.id).toBe("ABCD-EF23");
+    expect((await as(c).post("/api/groups/ABCD-EF23/join")).status).toBe(404);
+    expect((await as(c).post(`/api/groups/${body.joinCode}/join`)).status).toBe(
+      200,
+    );
+  });
+
+  test("removing the driver during a trip is like the driver leaving", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(b, groupId)).status).toBe(200);
+    expect((await putRoute(b, groupId, route)).status).toBe(200);
+    const trip = await as(b).post(`/api/groups/${groupId}/trip`);
+    expect(trip.status).toBe(201);
+    const got = record(await connect(c));
+
+    expect((await remove(a, groupId, b)).status).toBe(200);
+    expect(await groupRow(groupId)).toMatchObject({
+      driverId: null,
+      route: null,
+    });
+    // A cancelled trip is not recorded
+    expect(await prisma.trip.count()).toBe(0);
+    await settle();
+    expect(got).toEqual([
+      {
+        event: E.TRIP_CANCELLED,
+        payload: expect.objectContaining({
+          tripId: trip.body.id,
+          message: `The trip was cancelled because ${b.user.name} is no longer the driver`,
+        }),
+      },
+      expect.objectContaining({ event: E.MEMBER_LEFT }),
+      {
+        event: E.DRIVER_CHANGED,
+        payload: expect.objectContaining({ driver: null }),
+      },
+      { event: E.ROUTE_UPDATED, payload: { route: null } },
+    ]);
+    // Somebody else can drive now
+    expect((await becomeDriver(c, groupId)).status).toBe(200);
+  });
+
+  test("a rider removed during a trip stays on it, like one who leaves", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    // c's pickup and drop-off
+    const withStops = {
+      ...route,
+      legs: [600, 600],
+      checkpoints: ["pickup", "dropoff"].map((kind) => ({
+        ...route.checkpoints[0],
+        id: `${c.user.id}:${kind}`,
+      })),
+    };
+    expect((await putRoute(a, groupId, withStops)).status).toBe(200);
+    const trip = await as(a).post(`/api/groups/${groupId}/trip`);
+    expect(trip.status).toBe(201);
+
+    expect((await remove(a, groupId, c)).status).toBe(200);
+    const after = await prisma.trip.findUnique({
+      where: { id: trip.body.id },
+      include: { participants: true },
+    });
+    expect(after.status).toBe("in_progress");
+    expect(after.participants.map((p) => p.userId)).toContain(c.user.id);
+    // Their stops stay, without where they were and are going
+    expect(after.stops.every((stop) => !stop.location)).toBe(true);
+    expect((await groupRow(groupId)).driverId).toBe(a.user.id);
+  });
+});
+
 describe("deleting an account", () => {
   const deleteAccount = (u) => as(u).delete(`/api/users/${u.user.id}`);
   // Until a query is waiting for a lock that a test's transaction holds
@@ -1014,7 +1233,9 @@ describe("deleting an account", () => {
     const [a] = await users(1);
     let deletion;
     await prisma.$transaction(async (tx) => {
-      await tx.group.create({ data: { id: "TEST-RACE", ownerId: a.user.id } });
+      await tx.group.create({
+        data: { id: "TEST-RACE", joinCode: "TEST-RACE", ownerId: a.user.id },
+      });
       await tx.user.update({
         where: { id: a.user.id },
         data: { groupId: "TEST-RACE", joinedGroupAt: new Date() },
@@ -1155,11 +1376,12 @@ describe("a change racing the read after it", () => {
   test("a join whose group is deleted is a 409 and announces nothing", async () => {
     const [a, b, c] = await users(3);
     const groupId = await makeGroup(a, b);
+    const code = await joinCodeOf(groupId);
     const got = record(await connect(b));
     const logged = vi.spyOn(logger, "error");
     beforeNextRead(() => leave(a, groupId, { action: "delete" }));
 
-    const res = await as(c).post(`/api/groups/${groupId}/join`);
+    const res = await as(c).post(`/api/groups/${code}/join`);
     expect(res.status).toBe(409);
     expect(res.body).toEqual(deleted);
     expect(logged).not.toHaveBeenCalled();

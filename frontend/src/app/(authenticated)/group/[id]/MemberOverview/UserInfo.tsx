@@ -8,14 +8,18 @@ import { centerOnLocation } from "@/stores/MapStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
+import RemoveMemberButton from "./RemoveMemberButton";
 
-// noLocation says what a missing location means where the member is shown
+// noLocation says what a missing location means where the member is shown;
+// removable offers the owner a Remove button (in the member list only)
 const UserInfo = ({
   user,
   noLocation = "Location not shared",
+  removable = false,
 }: {
   user: User | null;
   noLocation?: string;
+  removable?: boolean;
 }) => {
   const curUser = useUserStore((s) => s.user);
 
@@ -50,7 +54,10 @@ const UserInfo = ({
           )}
         </div>
       </div>
-      <LocationButton location={user.location} name={displayName} />
+      <div className="flex gap-2 items-center">
+        <LocationButton location={user.location} name={displayName} />
+        {removable && <RemoveMemberButton member={user} />}
+      </div>
     </div>
   );
 };

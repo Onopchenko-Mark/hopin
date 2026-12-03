@@ -53,6 +53,7 @@ beforeEach(() => {
     pendingAction: null,
     group: {
       id: "G",
+      joinCode: "JOIN-CODE",
       owner: ann,
       driver: bob,
       members: [ann, bob, cat],

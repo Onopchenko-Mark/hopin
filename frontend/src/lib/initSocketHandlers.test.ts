@@ -68,6 +68,7 @@ const inGroupWith = (activeTrip: ActiveTrip | null) =>
   useGroupStore.setState({
     group: {
       id: "G",
+      joinCode: "JOIN-CODE",
       owner: dana,
       driver: dana,
       members: [dana],
@@ -288,6 +289,7 @@ describe("a member update", () => {
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: dana,
         driver: null,
         members: [dana, { ...dana, id: "ben", name: "Ben" }],
@@ -371,5 +373,53 @@ describe("a group created or joined in another tab", () => {
     inGroupWith(null);
     handlers[SocketEvents.GROUP_JOINED]({ groupId: "G" });
     expect(groupApi.getUserGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe("the owner's controls", () => {
+  const bob: User = { id: "bob", name: "Bob", color: "#000000" };
+  const inGroupOfTwo = () =>
+    useGroupStore.setState({
+      group: {
+        id: "G",
+        joinCode: "JOIN-CODE",
+        owner: dana,
+        driver: null,
+        members: [dana, bob],
+        route: null,
+      },
+    });
+
+  test("a removed member is told who removed them and leaves the group", () => {
+    useUserStore.setState({ user: bob });
+    inGroupOfTwo();
+    handlers[SocketEvents.MEMBER_LEFT]({
+      userId: "bob",
+      username: "Bob",
+      removed: true,
+    });
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      "You were removed from Dana's group",
+    );
+    expect(useGroupStore.getState().group).toBeUndefined();
+  });
+
+  test("the others hear that a member was removed, not that they left", () => {
+    inGroupOfTwo();
+    handlers[SocketEvents.MEMBER_LEFT]({
+      userId: "bob",
+      username: "Bob",
+      removed: true,
+    });
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      "Bob was removed from the group.",
+    );
+    expect(useGroupStore.getState().group?.members).toEqual([dana]);
+  });
+
+  test("a new code reaches every member", () => {
+    inGroupOfTwo();
+    handlers[SocketEvents.JOIN_CODE_CHANGED]({ joinCode: "NEWC-ODE2" });
+    expect(useGroupStore.getState().group?.joinCode).toBe("NEWC-ODE2");
   });
 });

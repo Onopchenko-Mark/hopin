@@ -22,7 +22,7 @@ const PassengerSection = ({ members }: PassengerSectionProps) => {
           {/* Always pin the user to the top */}
           {user && userIsPassenger && <UserInfo user={user} />}
           {otherMembers.map((member) => (
-            <UserInfo key={member.id} user={member} />
+            <UserInfo key={member.id} user={member} removable />
           ))}
         </>
       ) : (

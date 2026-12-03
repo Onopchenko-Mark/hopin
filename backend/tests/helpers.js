@@ -91,3 +91,12 @@ export function encodePolyline6(points) {
   }
   return out;
 }
+
+// The code people join groupId with
+export const joinCodeOf = async (groupId) =>
+  (
+    await prisma.group.findUnique({
+      where: { id: groupId },
+      select: { joinCode: true },
+    })
+  ).joinCode;

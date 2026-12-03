@@ -75,6 +75,7 @@ const openDialog = () => {
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: me,
         driver: me,
         members: [me],

@@ -42,7 +42,8 @@ beforeAll(() => {
 const member = (id: string): User => ({ id, name: id, color: "#000000" });
 const [ann, bob] = [member("ann"), member("bob")];
 const group = (owner: User, members: User[]): Group => ({
-  id: "ABCD-EFGH",
+  id: "G1",
+  joinCode: "ABCD-EFGH",
   owner,
   driver: null,
   members,
@@ -83,6 +84,10 @@ test("offers no create or join until the user's group is known", () => {
 
   act(() => useGroupStore.getState().setGroup(group(ann, [ann])));
   expect(inGroup()).toBeTruthy();
+  // The code to share is shown; the link goes by the id
+  expect(
+    screen.getByRole("link", { name: "Back to group" }).getAttribute("href"),
+  ).toBe("/group/G1");
   expect(screen.queryByText("Share a ride")).toBeNull();
 });
 

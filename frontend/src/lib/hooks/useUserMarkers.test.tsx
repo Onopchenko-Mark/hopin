@@ -61,6 +61,7 @@ test("a member whose position is forgotten leaves the map", () => {
     useGroupStore.setState({
       group: {
         id: "G",
+        joinCode: "JOIN-CODE",
         owner: me,
         driver: null,
         members: [me, bob, cy],

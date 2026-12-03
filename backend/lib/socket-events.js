@@ -10,6 +10,8 @@ export const SocketEvents = Object.freeze({
   DRIVER_CHANGED: "driver_changed",
   ROUTE_UPDATED: "route_updated",
   DRIVER_HEADING_UPDATED: "driver_heading_updated",
+  // The owner issued a new join code; the old one no longer works
+  JOIN_CODE_CHANGED: "join_code_changed",
   // Server to the group room and the trip's participants
   TRIP_STARTED: "trip_started",
   // Server to the group room: stops checked off, or the route changed

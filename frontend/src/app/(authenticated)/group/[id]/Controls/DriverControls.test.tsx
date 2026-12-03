@@ -55,6 +55,7 @@ beforeEach(() => {
   useGroupStore.setState({
     group: {
       id: "G",
+      joinCode: "JOIN-CODE",
       owner: dan,
       driver: dan,
       members: [dan, ann, bob],
@@ -141,7 +142,14 @@ test("only the open tab shows, and the route keeps an unsaved order", async () =
 
 const setRoute = (route: Route | null) =>
   useGroupStore.setState({
-    group: { id: "G", owner: dan, driver: dan, members: [dan], route },
+    group: {
+      id: "G",
+      joinCode: "JOIN-CODE",
+      owner: dan,
+      driver: dan,
+      members: [dan],
+      route,
+    },
   });
 
 test("shows the route's distance as trips do, and its nearest minute", () => {

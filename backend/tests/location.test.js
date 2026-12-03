@@ -3,7 +3,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import { signJWT } from "../utils/jwt.js";
-import { connectSocket, createUser, startServer } from "./helpers.js";
+import {
+  connectSocket,
+  createUser,
+  startServer,
+  joinCodeOf,
+} from "./helpers.js";
 
 // A user's last position is kept only while it can still be current: leaving
 // the group or signing out forgets it.
@@ -41,9 +46,9 @@ const makeGroup = async (owner, ...members) => {
   const res = await as(owner).post("/api/groups");
   expect(res.status).toBe(201);
   for (const m of members) {
-    expect((await as(m).post(`/api/groups/${res.body.id}/join`)).status).toBe(
-      200,
-    );
+    expect(
+      (await as(m).post(`/api/groups/${res.body.joinCode}/join`)).status,
+    ).toBe(200);
   }
   return res.body.id;
 };
@@ -107,7 +112,9 @@ describe("leaving a group forgets the position", () => {
 
     const second = (await as(c).post("/api/groups")).body.id;
     const announced = next(await connect(c), E.NEW_MEMBER);
-    const join = await as(b).post(`/api/groups/${second}/join`);
+    const join = await as(b).post(
+      `/api/groups/${await joinCodeOf(second)}/join`,
+    );
     const seen = join.body.members.find((m) => m.id === b.user.id);
     expect(seen.location).toBeNull();
     expect((await announced).user.location).toBeNull();

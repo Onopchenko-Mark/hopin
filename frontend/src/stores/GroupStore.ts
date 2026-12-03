@@ -39,6 +39,9 @@ interface GroupState {
   getGroup: (groupId: string) => Promise<void>;
   becomeDriver: () => Promise<boolean>;
   unbecomeDriver: () => Promise<void>;
+  // Owner only. Whether it worked; a failure is shown here.
+  removeMember: (userId: string) => Promise<boolean>;
+  newJoinCode: () => Promise<boolean>;
 }
 
 export const useGroupStore = create<GroupState>()((set, get) => ({
@@ -189,7 +192,42 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       set({ pendingAction: null });
     }
   },
+
+  // As when they leave, which the socket event says too
+  removeMember: async (userId) => {
+    const { group } = get();
+    if (!group) return false;
+    try {
+      await groupApi.removeMember(group.id, userId);
+      removeGroupMember(userId);
+      return true;
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Failed to remove the member."));
+      // They may have left already
+      await resyncGroup();
+      return false;
+    }
+  },
+
+  newJoinCode: async () => {
+    const { group } = get();
+    if (!group) return false;
+    try {
+      const updated = await groupApi.newJoinCode(group.id);
+      setJoinCode(updated!.joinCode);
+      return true;
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Failed to make a new code."));
+      return false;
+    }
+  },
 }));
+
+export const setJoinCode = (joinCode: string) => {
+  useGroupStore.setState((state) =>
+    state.group ? { group: { ...state.group, joinCode } } : state,
+  );
+};
 
 export const addGroupMember = (user: User) => {
   useGroupStore.setState((state) => {

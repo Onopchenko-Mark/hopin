@@ -17,9 +17,10 @@ export const donationRouter = Router();
 
 // Where Stripe sends the donor back: the page they donated from. Only the
 // pages the account modal opens on, so it can never point off the site or
-// anywhere else on it. Group ids are letters, digits and dashes (groups made
-// before newGroupCode() have lowercase ones like "k3x-042").
-const RETURN_PATH = /^\/(home|group\/[A-Za-z0-9-]{1,16})$/;
+// anywhere else on it. Group ids are letters, digits and dashes: UUIDs, or
+// for older groups their first join code (lowercase ones like "k3x-042"
+// before newGroupCode()).
+const RETURN_PATH = /^\/(home|group\/[A-Za-z0-9-]{1,36})$/;
 
 // The preset amounts, and whether Stripe runs in test mode
 donationRouter.get("/options", getDonationOptions);

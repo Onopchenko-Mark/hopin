@@ -7,13 +7,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { useGroupStore } from "@/stores/GroupStore";
 import { answer, useQuestion } from "@/lib/confirm";
 import type { ActiveTrip } from "@/types/trip";
 import { useUserStore } from "@/stores/UserStore";
 import type { User } from "@/types/user";
 import MemberOverview from "./MemberOverview";
+
+// Answers the confirm dialog on screen
+const reply = (ok: boolean) =>
+  act(async () => answer(useQuestion.getState().asked!.id, ok));
 
 const actions = useGroupStore.getState();
 afterEach(() => {
@@ -35,6 +39,7 @@ const show = (me: User, members: User[], driver: User | null = null) => {
     useGroupStore.setState({
       group: {
         id: "ABCD-EFGH",
+        joinCode: "JOIN-CODE",
         owner: members[0],
         driver,
         members,
@@ -180,4 +185,99 @@ test("a member without a location says so instead of a map button", () => {
   expect(
     screen.queryByRole("button", { name: "Show you on the map" }),
   ).toBeNull();
+});
+
+describe("the owner's controls", () => {
+  test("only the owner can remove others or make a new code", () => {
+    show(bob, [ann, bob], ann);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New code" })).toBeNull();
+    expect(screen.getByText("JOIN-CODE")).toBeTruthy();
+    cleanup();
+
+    show(ann, [ann, bob, member("Cat")], bob);
+    // Not themselves: they leave instead
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Remove / })
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Remove Bob from the group", "Remove Cat from the group"]);
+    const newCode = screen.getByRole("button", { name: "New code" });
+    expect(newCode.getAttribute("aria-describedby")).toBe("new-code-hint");
+    expect(document.getElementById("new-code-hint")?.textContent).toBe(
+      "A new code stops the old one from working.",
+    );
+  });
+
+  test("removing asks first, then focus moves to main", async () => {
+    const removeMember = vi.fn(async (id: string) => {
+      useGroupStore.setState((s) => ({
+        group: {
+          ...s.group!,
+          members: s.group!.members.filter((m) => m.id !== id),
+        },
+      }));
+      return true;
+    });
+    useGroupStore.setState({ removeMember });
+    show(ann, [ann, bob]);
+    const remove = screen.getByRole("button", {
+      name: "Remove Bob from the group",
+    });
+    remove.focus();
+
+    fireEvent.click(remove);
+    expect(useQuestion.getState().asked).toMatchObject({
+      title: "Remove Bob?",
+      confirmText: "Remove",
+      danger: true,
+    });
+    await reply(false);
+    expect(removeMember).not.toHaveBeenCalled();
+
+    fireEvent.click(remove);
+    await reply(true);
+    expect(removeMember).toHaveBeenCalledExactlyOnceWith("bob");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector("main")),
+    );
+    expect(screen.queryByText("Bob")).toBeNull();
+  });
+
+  test("removing the driver during a trip says it cancels the trip", () => {
+    show(ann, [ann, bob], bob);
+    act(() =>
+      useGroupStore.setState((s) => ({
+        group: { ...s.group!, activeTrip: { id: "T1" } as ActiveTrip },
+      })),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Bob from the group" }),
+    );
+    expect(useQuestion.getState().asked?.message).toContain(
+      "This cancels the trip in progress.",
+    );
+  });
+
+  test("a new code asks first and keeps focus on the button", async () => {
+    const newJoinCode = vi.fn(async () => {
+      useGroupStore.setState((s) => ({
+        group: { ...s.group!, joinCode: "NEWC-ODE2" },
+      }));
+      return true;
+    });
+    useGroupStore.setState({ newJoinCode });
+    show(ann, [ann, bob]);
+    const button = screen.getByRole("button", { name: "New code" });
+    button.focus();
+
+    fireEvent.click(button);
+    expect(useQuestion.getState().asked?.message).toMatch(
+      /current code stops working/,
+    );
+    await reply(true);
+    expect(newJoinCode).toHaveBeenCalledOnce();
+    expect(screen.getByText("NEWC-ODE2")).toBeTruthy();
+    expect(document.activeElement).toBe(button);
+  });
 });

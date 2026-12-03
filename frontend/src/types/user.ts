@@ -24,6 +24,8 @@ export type LeaveChoice =
 
 export type Group = {
   id: string;
+  // What people join with; the owner can replace it, the id stays
+  joinCode: string;
   owner: User | null;
   driver: User | null;
   members: User[];

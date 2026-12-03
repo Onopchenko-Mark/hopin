@@ -67,6 +67,8 @@ model Place {
 
 model Group {
   id        String   @id // We generate ids for groups on creation
+  // What people join with. The owner can replace it; the id never changes.
+  joinCode  String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

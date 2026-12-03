@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLeaveGroup } from "@/components/LeaveGroupDialog";
 import Dialog from "@/components/Dialog";
+import { Group } from "@/types/user";
 
 // mapbox-gl is large and needs the browser, so it loads with this page only
 const Map = dynamic(() => import("@/components/Map"), { ssr: false });
@@ -39,7 +40,7 @@ export default function HomePage() {
       <div className="absolute inset-x-4 bottom-10 z-10 flex justify-center pointer-events-none">
         <div className="pointer-events-auto w-full max-w-md bg-surface rounded-xl shadow-md p-5">
           {group ? (
-            <InGroupCard groupId={group.id} />
+            <InGroupCard group={group} />
           ) : loadingGroup ? (
             <GroupLoadingCard />
           ) : (
@@ -87,14 +88,14 @@ const GroupLoadingCard = () => (
 );
 
 // Someone already in a group goes back to it from here, or leaves it
-const InGroupCard = ({ groupId }: { groupId: string }) => {
+const InGroupCard = ({ group }: { group: Group }) => {
   const { leave, dialog, busy } = useLeaveGroup();
 
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="font-heading text-xl font-semibold tracking-tight text-gray-900">
-          You&apos;re in group {groupId}
+          You&apos;re in group {group.joinCode}
         </h1>
         <p className="font-body text-base text-gray-600">
           A group is one ride. Leave it to start or join another.
@@ -103,7 +104,7 @@ const InGroupCard = ({ groupId }: { groupId: string }) => {
       <div className="flex gap-3">
         <Button
           text="Back to group"
-          href={`/group/${groupId}`}
+          href={`/group/${group.id}`}
           className="flex-1 px-4"
         />
         <Button

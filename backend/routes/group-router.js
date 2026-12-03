@@ -11,6 +11,8 @@ import {
   joinGroup,
   leaveGroup,
   getGroup,
+  newJoinCode,
+  removeGroupMember,
   becomeDriver,
   unbecomeDriver,
   updateGroupRoute,
@@ -33,7 +35,7 @@ const groupRouter = Router();
 
 // Only failed joins (unknown codes) use up attempts
 groupRouter.post(
-  "/:id/join",
+  "/:code/join",
   authenticateToken,
   createRateLimiter("joinGroupRL", {
     maxAttemptsIP: 30,
@@ -45,12 +47,38 @@ groupRouter.post(
   joinGroup,
 );
 
-groupRouter.post("/:id/leave", authenticateToken, leaveGroup);
+// Each locks the group and is sent to all of it; one budget for them all
+export const MEMBERSHIP_LIMIT = { perUser: 30, duration: 60 };
+const membershipLimit = createRequestLimiter("membershipRL", MEMBERSHIP_LIMIT);
 
-groupRouter.post("/:id/become-driver", authenticateToken, becomeDriver);
-groupRouter.post("/:id/unbecome-driver", authenticateToken, unbecomeDriver);
+groupRouter.post("/", authenticateToken, membershipLimit, createGroup);
+groupRouter.post("/:id/leave", authenticateToken, membershipLimit, leaveGroup);
+groupRouter.post(
+  "/:id/become-driver",
+  authenticateToken,
+  membershipLimit,
+  becomeDriver,
+);
+groupRouter.post(
+  "/:id/unbecome-driver",
+  authenticateToken,
+  membershipLimit,
+  unbecomeDriver,
+);
+// Owner only
+groupRouter.delete(
+  "/:id/members/:userId",
+  authenticateToken,
+  membershipLimit,
+  removeGroupMember,
+);
+groupRouter.post(
+  "/:id/join-code",
+  authenticateToken,
+  membershipLimit,
+  newJoinCode,
+);
 
-groupRouter.post("/", authenticateToken, createGroup);
 groupRouter.get("/:id", authenticateToken, getGroup);
 
 // Route changes and trip progress lock the group and are sent to all of it,

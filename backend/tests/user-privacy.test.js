@@ -1,7 +1,12 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
-import { TEST_PASSWORD, createUser, startServer } from "./helpers.js";
+import {
+  TEST_PASSWORD,
+  createUser,
+  startServer,
+  joinCodeOf,
+} from "./helpers.js";
 
 let srv;
 beforeAll(async () => {
@@ -68,7 +73,7 @@ test("no response that returns users contains a password", async () => {
       .patch(`/api/users/${owner.user.id}/position?field=location`)
       .send({ latitude: 43.7, longitude: -79.4 }),
     group,
-    await m.post(`/api/groups/${groupId}/join`),
+    await m.post(`/api/groups/${await joinCodeOf(groupId)}/join`),
     await o.get(`/api/groups/${groupId}`),
     await m.get("/api/users/me/group"),
     await m.post(`/api/groups/${groupId}/become-driver`),

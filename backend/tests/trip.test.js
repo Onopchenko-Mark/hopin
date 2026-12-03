@@ -10,6 +10,7 @@ import {
   createUser,
   encodePolyline6,
   startServer,
+  joinCodeOf,
 } from "./helpers.js";
 
 let srv;
@@ -57,9 +58,9 @@ const makeGroup = async (owner, ...members) => {
   const res = await as(owner).post("/api/groups");
   expect(res.status).toBe(201);
   for (const m of members) {
-    expect((await as(m).post(`/api/groups/${res.body.id}/join`)).status).toBe(
-      200,
-    );
+    expect(
+      (await as(m).post(`/api/groups/${res.body.joinCode}/join`)).status,
+    ).toBe(200);
   }
   return res.body.id;
 };
@@ -308,9 +309,10 @@ describe("starting", () => {
   test("a member who joins during the trip is not on it until the route has their stop", async () => {
     const g = await exampleGroup();
     const late = await createUser();
-    expect((await as(late).post(`/api/groups/${g.groupId}/join`)).status).toBe(
-      200,
-    );
+    expect(
+      (await as(late).post(`/api/groups/${await joinCodeOf(g.groupId)}/join`))
+        .status,
+    ).toBe(200);
     const trip = await finishExample(g);
     expect(trip.participants.map((p) => p.userId)).not.toContain(late.user.id);
     expect((await getTrip(late, trip.id)).status).toBe(403);
@@ -404,7 +406,7 @@ describe("changing the route during a trip", () => {
     await progress(g.dana, g.groupId, 1);
     await progress(g.dana, g.groupId, 2);
     const eve = await createUser({ name: "Eve" });
-    await as(eve).post(`/api/groups/${g.groupId}/join`);
+    await as(eve).post(`/api/groups/${await joinCodeOf(g.groupId)}/join`);
     const rest = {
       ...route(
         [
@@ -519,7 +521,7 @@ describe("changing the route during a trip", () => {
     ).toBe(200);
     // Fay shares no location, so the route has only her drop-off
     const fay = await createUser({ name: "Fay" });
-    await as(fay).post(`/api/groups/${g.groupId}/join`);
+    await as(fay).post(`/api/groups/${await joinCodeOf(g.groupId)}/join`);
     const rest = route(
       [
         stop(`${g.cal.user.id}:dropoff`, "Union Station"),
@@ -1104,7 +1106,7 @@ describe("finishing", () => {
   test("only the trip's participants are told to see what they owe", async () => {
     const g = await exampleGroup();
     const late = await createUser();
-    await as(late).post(`/api/groups/${g.groupId}/join`);
+    await as(late).post(`/api/groups/${await joinCodeOf(g.groupId)}/join`);
     const lateEvents = record(await connect(late));
     const benEvents = record(await connect(g.ben));
     await finishExample(g);
@@ -1459,7 +1461,9 @@ describe("leaving and deleting", () => {
       (await as(g.ben).post(`/api/groups/${g.groupId}/leave`)).status,
     ).toBe(200);
     const eve = await createUser();
-    const joined = await as(eve).post(`/api/groups/${g.groupId}/join`);
+    const joined = await as(eve).post(
+      `/api/groups/${await joinCodeOf(g.groupId)}/join`,
+    );
     expect(joined.status).toBe(200);
     expect(JSON.stringify(joined.body.activeTrip)).not.toMatch(/latitude/);
     const group = await as(g.cal).get(`/api/groups/${g.groupId}`);

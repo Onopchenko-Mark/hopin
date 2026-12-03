@@ -80,6 +80,28 @@ export const groupApi = {
       handleApiError(error as AxiosError);
     }
   },
+  // Owner only
+  removeMember: async (groupId: string, userId: string) => {
+    try {
+      const response = await getAuthenticatedApi().then((api) =>
+        api.delete<Group>(`/groups/${groupId}/members/${userId}`),
+      );
+      return response.data;
+    } catch (error) {
+      handleApiError(error as AxiosError);
+    }
+  },
+  // Owner only; the old code stops working
+  newJoinCode: async (groupId: string) => {
+    try {
+      const response = await getAuthenticatedApi().then((api) =>
+        api.post<Group>(`/groups/${groupId}/join-code`),
+      );
+      return response.data;
+    } catch (error) {
+      handleApiError(error as AxiosError);
+    }
+  },
   // null clears the route
   updateGroupRoute: async (groupId: string, route: Route | null) => {
     try {
