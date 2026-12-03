@@ -58,7 +58,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 // Waits until another connection is waiting for a row lock
 const lockWaiter = async () => {
-  for (let waiting = 0; !waiting; ) {
+  for (let waiting = 0; !waiting;) {
     await settle();
     [{ waiting }] = await prisma.$queryRaw`
       SELECT count(*)::int AS waiting FROM pg_stat_activity
@@ -1125,7 +1125,7 @@ describe("deleting an account", () => {
   const deleteAccount = (u) => as(u).delete(`/api/users/${u.user.id}`);
   // Until a query is waiting for a lock that a test's transaction holds
   const lockWaiter = async () => {
-    for (let waiting = 0; !waiting; ) {
+    for (let waiting = 0; !waiting;) {
       await settle();
       [{ waiting }] = await prisma.$queryRaw`
         SELECT count(*)::int AS waiting FROM pg_stat_activity

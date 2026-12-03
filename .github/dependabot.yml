@@ -1,0 +1,42 @@
+# Weekly version updates. Minor and patch updates are grouped into one pull
+# request per ecosystem; each major update gets its own. Security updates are
+# enabled in the repository settings and open as soon as an advisory appears.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directories: ["/backend", "/frontend"]
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: ["/backend", "/frontend"]
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    # A new Postgres major cannot open the existing data volume; it needs a
+    # dump and restore, so it is upgraded by hand rather than by a pull request
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-minor-and-patch:
+        update-types: [minor, patch]

@@ -323,7 +323,7 @@ describe("avatar upload", () => {
         .delete(`/api/users/${user.id}`)
         .set("Authorization", `Bearer ${token}`)
         .then((res) => res);
-      for (let waiting = 0; !waiting; ) {
+      for (let waiting = 0; !waiting;) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         [{ waiting }] = await prisma.$queryRaw`
           SELECT count(*)::int AS waiting FROM pg_stat_activity

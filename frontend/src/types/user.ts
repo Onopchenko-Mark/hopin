@@ -19,8 +19,7 @@ export type User = Locatable & {
 
 // What an owner leaving other members behind chooses
 export type LeaveChoice =
-  | { action: "delete" }
-  | { action: "transfer"; newOwnerId: string };
+  { action: "delete" } | { action: "transfer"; newOwnerId: string };
 
 export type Group = {
   id: string;

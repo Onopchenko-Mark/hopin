@@ -71,9 +71,9 @@ export const useSyncUser = () => {
 
     updateLocation(location, inGroup && !isDemo).catch((error) => {
       // 401: signing out. 429: sent too often; the next move sends a fresh one
-      if (
-        !(error instanceof ApiError && [401, 429].includes(error.status ?? 0))
-      ) {
+      if (!(
+        error instanceof ApiError && [401, 429].includes(error.status ?? 0)
+      )) {
         // One toast at a time however often this fails
         toast.error("Failed to update your location.", { id: "location-sync" });
       }
