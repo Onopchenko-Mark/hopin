@@ -1,5 +1,5 @@
 import { AxiosError } from "axios";
-import { handleApiError } from "@/utils/apiUtils";
+import { ApiError, handleApiError } from "@/utils/apiUtils";
 import {
   ActiveTrip,
   FinishTripBody,
@@ -28,22 +28,30 @@ const request = async <T>(method: Method, url: string, body?: unknown) => {
   }
 };
 
+// An id as one path segment, so it can never change which endpoint is called
+// (encoding leaves "." and ".." as they are, and the URL would resolve them)
+const seg = (id: string) => {
+  if (!id || id === "." || id === "..") throw new ApiError("Not found.", 404);
+  return encodeURIComponent(id);
+};
+
 // The group's trip is started, previewed and finished by its driver
 export const tripApi = {
-  start: (groupId: string) =>
-    request<ActiveTrip>("post", `/groups/${groupId}/trip`),
+  start: async (groupId: string) =>
+    request<ActiveTrip>("post", `/groups/${seg(groupId)}/trip`),
   // Checks off the next stop, or with one fewer undoes the last. from is the
   // count the driver saw and stopId the stop's id, so a stale view is refused.
-  progress: (
+  progress: async (
     groupId: string,
     change: { from: number; doneStops: number; stopId: string | null },
-  ) => request<ActiveTrip>("put", `/groups/${groupId}/trip/progress`, change),
-  cancel: (groupId: string) =>
-    request<{ message: string }>("delete", `/groups/${groupId}/trip`),
-  preview: (groupId: string, body: FinishTripBody) =>
-    request<TripPreview>("post", `/groups/${groupId}/trip/preview`, body),
-  finish: (groupId: string, body: FinishTripBody) =>
-    request<Trip>("post", `/groups/${groupId}/trip/finish`, body),
+  ) =>
+    request<ActiveTrip>("put", `/groups/${seg(groupId)}/trip/progress`, change),
+  cancel: async (groupId: string) =>
+    request<{ message: string }>("delete", `/groups/${seg(groupId)}/trip`),
+  preview: async (groupId: string, body: FinishTripBody) =>
+    request<TripPreview>("post", `/groups/${seg(groupId)}/trip/preview`, body),
+  finish: async (groupId: string, body: FinishTripBody) =>
+    request<Trip>("post", `/groups/${seg(groupId)}/trip/finish`, body),
 
   // The finish form's prefill
   defaults: () => request<TripDefaults>("get", "/trips/defaults"),
@@ -53,10 +61,16 @@ export const tripApi = {
       "get",
       cursor ? `/trips?cursor=${encodeURIComponent(cursor)}` : "/trips",
     ),
-  get: (tripId: string) => request<Trip>("get", `/trips/${tripId}`),
+  get: async (tripId: string) => request<Trip>("get", `/trips/${seg(tripId)}`),
   // Resolves to the participant with the share's new status
-  updateShare: (tripId: string, participantId: string, status: ShareStatus) =>
-    request<Participant>("patch", `/trips/${tripId}/shares/${participantId}`, {
-      status,
-    }),
+  updateShare: async (
+    tripId: string,
+    participantId: string,
+    status: ShareStatus,
+  ) =>
+    request<Participant>(
+      "patch",
+      `/trips/${seg(tripId)}/shares/${seg(participantId)}`,
+      { status },
+    ),
 };

@@ -12,7 +12,8 @@ export type ShareAction = {
 // What the viewer may do with a participant's share. The driver settles any
 // share: confirms it at any time, declines a rider's mark and may undo a
 // confirmation. The rider may mark theirs paid, an optional heads-up to the
-// driver, and undo that until it is confirmed.
+// driver, and undo that until it is confirmed. Each aria-label starts with
+// its button's text, so voice control finds the button by what it shows.
 export const shareActions = (
   p: Participant,
   userId: string | undefined,
@@ -32,7 +33,7 @@ export const shareActions = (
     }
     const confirm = action(
       "Confirm paid",
-      `Confirm ${p.name}'s share paid`,
+      `Confirm paid for ${p.name}`,
       "confirmed",
       "solid",
     );
@@ -43,7 +44,12 @@ export const shareActions = (
   if (p.userId !== userId) return [];
   if (status === "unpaid") {
     return [
-      action("Mark as paid", "Mark your share as paid", "marked_paid", "solid"),
+      action(
+        "Mark as paid",
+        "Mark as paid for your share",
+        "marked_paid",
+        "solid",
+      ),
     ];
   }
   return status === "marked_paid"

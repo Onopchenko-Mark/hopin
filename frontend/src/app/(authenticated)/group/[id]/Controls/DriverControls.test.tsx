@@ -10,8 +10,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
+import type { Route } from "@/types/route";
 import type { User } from "@/types/user";
-import DriverControls from "./DriverControls";
+import DriverControls, { RouteInfo } from "./DriverControls";
 
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -136,4 +137,28 @@ test("only the open tab shows, and the route keeps an unsaved order", async () =
     "ann:pickup",
     "dan:dropoff",
   ]);
+});
+
+const setRoute = (route: Route | null) =>
+  useGroupStore.setState({
+    group: { id: "G", owner: dan, driver: dan, members: [dan], route },
+  });
+
+test("shows the route's distance as trips do, and its nearest minute", () => {
+  setRoute({
+    geometry: "",
+    distance: 12_050,
+    duration: 61,
+    legs: [12_050],
+    checkpoints: [],
+  });
+  render(<RouteInfo />);
+  expect(screen.getByText("12.1 km")).toBeTruthy();
+  expect(screen.getByText("1 min")).toBeTruthy();
+});
+
+test("shows nothing without a route", () => {
+  setRoute(null);
+  const { container } = render(<RouteInfo />);
+  expect(container.firstChild).toBeNull();
 });

@@ -13,38 +13,49 @@ interface TripState {
 
 export const useTripStore = create<TripState>()(() => ({ nextCursor: null }));
 
-// The first page, or with more the page after those loaded
+// Bumped each time the list starts over: a page asked for before that
+// belongs to an older list and is dropped
+let listGen = 0;
+
+// The first page, or with more the page after those loaded. Resolves to
+// false when a newer first page made this one stale.
 export const loadTrips = async (more = false) => {
-  const { trips, nextCursor } = useTripStore.getState();
-  const page = await tripApi.list(more ? nextCursor : null);
+  const gen = more ? listGen : ++listGen;
+  const page = await tripApi.list(
+    more ? useTripStore.getState().nextCursor : null,
+  );
+  if (gen !== listGen) return false;
+  // Read after the wait, so changes made meanwhile are kept
+  const { trips } = useTripStore.getState();
   useTripStore.setState({
     trips: more ? [...(trips ?? []), ...page.trips] : page.trips,
     nextCursor: page.nextCursor,
   });
+  return true;
 };
 
-export const loadTrip = async (tripId: string) => {
-  useTripStore.setState({ trip: await tripApi.get(tripId) });
+// The trip whose detail was last asked for; a response for any other is stale
+let wanted: string | null = null;
+
+const fetchTrip = async (tripId: string) => {
+  const trip = await tripApi.get(tripId);
+  if (wanted === tripId) useTripStore.setState({ trip });
 };
 
-// Reloads the open trip in the background, unless another one is opened
-// before the answer comes
-const reloadTrip = (tripId: string) =>
-  tripApi
-    .get(tripId)
-    .then((fresh) => {
-      if (useTripStore.getState().trip?.id === tripId) {
-        useTripStore.setState({ trip: fresh });
-      }
-    })
-    .catch(() => {});
+export const loadTrip = (tripId: string) => {
+  wanted = tripId;
+  return fetchTrip(tripId);
+};
+
+// Reloads a trip in the background; the answer lands only if it is still
+// the one wanted
+const reloadTrip = (tripId: string) => fetchTrip(tripId).catch(() => {});
 
 // A trip finished: the list, if loaded, starts over to include it, and the
-// trip, if open, gets its costs
+// trip, if wanted, gets its costs
 export const tripFinished = (tripId: string) => {
-  const { trips, trip } = useTripStore.getState();
-  if (trips) loadTrips().catch(() => {});
-  if (trip?.id === tripId) reloadTrip(tripId);
+  if (useTripStore.getState().trips) loadTrips().catch(() => {});
+  if (wanted === tripId) reloadTrip(tripId);
 };
 
 // Events sent while the socket was down are lost, so a (re)connect re-reads

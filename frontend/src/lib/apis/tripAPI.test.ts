@@ -69,6 +69,29 @@ describe("tripApi", () => {
     expect(api.get).toHaveBeenLastCalledWith("/trips?cursor=a%2Fb");
   });
 
+  test("keeps each id inside one path segment", async () => {
+    await tripApi.get("../groups/X");
+    expect(api.get).toHaveBeenLastCalledWith("/trips/..%2Fgroups%2FX");
+    await tripApi.get("a?b#c");
+    expect(api.get).toHaveBeenLastCalledWith("/trips/a%3Fb%23c");
+    await tripApi.updateShare("../x", "p/1", "confirmed");
+    expect(api.patch).toHaveBeenLastCalledWith("/trips/..%2Fx/shares/p%2F1", {
+      status: "confirmed",
+    });
+    await tripApi.start("a/b");
+    expect(api.post).toHaveBeenLastCalledWith("/groups/a%2Fb/trip", undefined);
+  });
+
+  test.each([".", "..", ""])(
+    "rejects the id %j without a request",
+    async (id) => {
+      await expect(tripApi.get(id)).rejects.toMatchObject({ status: 404 });
+      await expect(tripApi.cancel(id)).rejects.toBeInstanceOf(ApiError);
+      expect(api.get).not.toHaveBeenCalled();
+      expect(api.delete).not.toHaveBeenCalled();
+    },
+  );
+
   test("rethrows the API's error message with its status", async () => {
     api.post.mockRejectedValue(
       new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {

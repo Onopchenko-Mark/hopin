@@ -1,4 +1,4 @@
-import { formatCents } from "@/lib/money";
+import { formatCents, formatPricePerLitre } from "@/lib/money";
 import { Participant, Trip } from "@/types/trip";
 import { MemberChip, ShareStatusBadge, formatKm } from "./TripParts";
 
@@ -29,8 +29,11 @@ export default function TripBreakdown({
       <section className="flex flex-col gap-2">
         <Heading className={heading}>Legs</Heading>
         <p className="label">
-          Fuel at ${trip.gasPrice}/L and {trip.fuelEfficiency} L/100km. Each leg
-          is shared by everyone aboard, the driver included.
+          Fuel at {formatPricePerLitre(trip.gasPrice ?? 0)}/L and{" "}
+          {trip.fuelEfficiency} L/100km. Each leg is shared by everyone aboard,
+          the driver included.
+          {overridden &&
+            ` The driver set the total to ${formatCents(trip.totalCents ?? 0)} instead of the computed ${formatCents(trip.computedTotalCents ?? 0)}, so these are the costs before that and every share below is scaled to match.`}
         </p>
         {/* Focusable so the table can be scrolled sideways by keyboard */}
         <div
@@ -38,7 +41,11 @@ export default function TripBreakdown({
           className="overflow-x-auto rounded-lg border border-gray-200 focus-visible:outline-2 focus-visible:outline-orange-500"
         >
           <table className="w-full text-sm text-left">
-            <caption className="sr-only">Legs of the trip</caption>
+            <caption className="sr-only">
+              {overridden
+                ? "Legs of the trip, costs before the driver's total"
+                : "Legs of the trip"}
+            </caption>
             <thead className="bg-gray-100 text-gray-700">
               <tr>
                 <th scope="col" className={cell}>

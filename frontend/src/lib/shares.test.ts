@@ -35,7 +35,7 @@ describe("shareActions", () => {
       ["Confirm paid", "confirmed"],
     ]);
     expect(shareActions(ben("unpaid"), "dana", true)[0].ariaLabel).toBe(
-      "Confirm Ben's share paid",
+      "Confirm paid for Ben",
     );
   });
 
@@ -47,6 +47,25 @@ describe("shareActions", () => {
       ["Undo", "unpaid"],
     ]);
     expect(buttons(ben("confirmed"), "ben", false)).toEqual([]);
+    expect(shareActions(ben("unpaid"), "ben", false)[0].ariaLabel).toBe(
+      "Mark as paid for your share",
+    );
+  });
+
+  test("every aria-label starts with the button's text", () => {
+    const statuses: ShareStatus[] = ["unpaid", "marked_paid", "confirmed"];
+    for (const status of statuses) {
+      for (const p of [ben(status), ben(status, null)]) {
+        for (const [userId, isDriver] of [
+          ["dana", true],
+          ["ben", false],
+        ] as const) {
+          for (const a of shareActions(p, userId, isDriver)) {
+            expect(a.ariaLabel.startsWith(a.label)).toBe(true);
+          }
+        }
+      }
+    }
   });
 
   test("nobody acts on another rider's share or on no share", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatCents, parseDollars } from "./money";
+import { formatCents, formatPricePerLitre, parseDollars } from "./money";
 
 describe("formatCents", () => {
   test("formats cents as Canadian dollars", () => {
@@ -8,6 +8,16 @@ describe("formatCents", () => {
     expect(formatCents(185)).toBe("$1.85");
     expect(formatCents(123456)).toBe("$1,234.56");
     expect(formatCents(-250)).toBe("-$2.50");
+  });
+});
+
+describe("formatPricePerLitre", () => {
+  test("shows a gas price with two or three decimals", () => {
+    expect(formatPricePerLitre(1.5)).toBe("$1.50");
+    expect(formatPricePerLitre(2)).toBe("$2.00");
+    expect(formatPricePerLitre(10)).toBe("$10.00");
+    expect(formatPricePerLitre(1.459)).toBe("$1.459");
+    expect(formatPricePerLitre(0)).toBe("$0.00");
   });
 });
 

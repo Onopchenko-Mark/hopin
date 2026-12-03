@@ -3,6 +3,7 @@ import { tripApi } from "@/lib/apis/tripAPI";
 import type { Participant, Trip, TripListItem } from "@/types/trip";
 import {
   applyShare,
+  loadTrip,
   loadTrips,
   resyncTrips,
   tripFinished,
@@ -77,6 +78,25 @@ const trip = (id: string): Trip => ({
   driverCents: 415,
 });
 
+// A promise resolved or rejected later, to set the order responses arrive in
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+type Page = { trips: TripListItem[]; nextCursor: string | null };
+
+// Opens a trip's detail as the app does
+const open = async (id: string) => {
+  vi.mocked(tripApi.get).mockResolvedValueOnce(trip(id));
+  await loadTrip(id);
+  vi.mocked(tripApi.get).mockClear();
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   useTripStore.setState({
@@ -119,13 +139,17 @@ describe("loadTrips", () => {
   });
 
   test("a finished trip that is open is reloaded with its costs", async () => {
-    useTripStore.setState({ trip: { ...trip("1"), status: "in_progress" } });
+    vi.mocked(tripApi.get).mockResolvedValueOnce({
+      ...trip("1"),
+      status: "in_progress",
+    });
+    await loadTrip("1");
     tripFinished("2");
-    expect(tripApi.get).not.toHaveBeenCalled();
+    expect(tripApi.get).toHaveBeenCalledTimes(1);
 
     vi.mocked(tripApi.get).mockResolvedValue(trip("1"));
     tripFinished("1");
-    expect(tripApi.get).toHaveBeenCalledWith("1");
+    expect(tripApi.get).toHaveBeenLastCalledWith("1");
     await vi.waitFor(() =>
       expect(useTripStore.getState().trip?.status).toBe("finished"),
     );
@@ -140,11 +164,8 @@ describe("resyncTrips", () => {
   });
 
   test("re-reads the list's first page and the open trip", async () => {
-    useTripStore.setState({
-      trips: [item("1")],
-      nextCursor: "1",
-      trip: trip("1"),
-    });
+    await open("1");
+    useTripStore.setState({ trips: [item("1")], nextCursor: "1" });
     vi.mocked(tripApi.list).mockResolvedValue({
       trips: [item("2"), item("1")],
       nextCursor: null,
@@ -170,19 +191,20 @@ describe("resyncTrips", () => {
   });
 
   test("keeps a trip opened before the answer came", async () => {
-    useTripStore.setState({ trip: trip("1") });
+    await open("1");
     let answer: (t: Trip) => void = () => {};
-    vi.mocked(tripApi.get).mockReturnValue(
+    vi.mocked(tripApi.get).mockReturnValueOnce(
       new Promise((resolve) => (answer = resolve)),
     );
     resyncTrips();
-    useTripStore.setState({ trip: trip("2") });
+    await open("2");
     answer(trip("1"));
     await new Promise((resolve) => setTimeout(resolve));
     expect(useTripStore.getState().trip?.id).toBe("2");
   });
 
   test("a failed read changes nothing", async () => {
+    await open("1");
     const loaded = { trips: [item("1")], nextCursor: "1", trip: trip("1") };
     useTripStore.setState(loaded);
     vi.mocked(tripApi.list).mockRejectedValue(new Error("down"));
@@ -190,6 +212,112 @@ describe("resyncTrips", () => {
     resyncTrips();
     await new Promise((resolve) => setTimeout(resolve));
     expect(useTripStore.getState()).toEqual(loaded);
+  });
+});
+
+describe("responses arriving out of order", () => {
+  test("a reload drops a Load more still in flight", async () => {
+    useTripStore.setState({ trips: [item("1")], nextCursor: "1" });
+    const more = deferred<Page>();
+    vi.mocked(tripApi.list)
+      .mockReturnValueOnce(more.promise)
+      .mockResolvedValueOnce({
+        trips: [item("9"), item("1")],
+        nextCursor: "c",
+      });
+    const pending = loadTrips(true);
+    await loadTrips();
+    more.resolve({ trips: [item("2")], nextCursor: null });
+    expect(await pending).toBe(false);
+    const { trips, nextCursor } = useTripStore.getState();
+    expect(trips?.map((t) => t.id)).toEqual(["9", "1"]);
+    expect(nextCursor).toBe("c");
+  });
+
+  test("a Load more answered before a reload started after it is dropped", async () => {
+    useTripStore.setState({ trips: [item("1")], nextCursor: "1" });
+    const more = deferred<Page>();
+    const reload = deferred<Page>();
+    vi.mocked(tripApi.list)
+      .mockReturnValueOnce(more.promise)
+      .mockReturnValueOnce(reload.promise);
+    const pending = loadTrips(true);
+    const reloading = loadTrips();
+    more.resolve({ trips: [item("2")], nextCursor: null });
+    expect(await pending).toBe(false);
+    expect(useTripStore.getState().trips?.map((t) => t.id)).toEqual(["1"]);
+    reload.resolve({ trips: [item("9"), item("1")], nextCursor: "c" });
+    expect(await reloading).toBe(true);
+    const { trips, nextCursor } = useTripStore.getState();
+    expect(trips?.map((t) => t.id)).toEqual(["9", "1"]);
+    expect(nextCursor).toBe("c");
+  });
+
+  test("a Load more keeps a share updated meanwhile", async () => {
+    useTripStore.setState({ trips: [item("1")], nextCursor: "1" });
+    const more = deferred<Page>();
+    vi.mocked(tripApi.list).mockReturnValueOnce(more.promise);
+    const pending = loadTrips(true);
+    applyShare(
+      "1",
+      participant("p-ben", { amountCents: 185, status: "confirmed" }),
+    );
+    more.resolve({ trips: [item("2")], nextCursor: null });
+    expect(await pending).toBe(true);
+    const { trips } = useTripStore.getState();
+    expect(trips?.map((t) => t.id)).toEqual(["1", "2"]);
+    expect(trips?.[0].myShare?.status).toBe("confirmed");
+  });
+
+  test("an older reload does not replace a newer one", async () => {
+    const older = deferred<Page>();
+    vi.mocked(tripApi.list)
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ trips: [item("2")], nextCursor: null });
+    const pending = loadTrips();
+    await loadTrips();
+    older.resolve({ trips: [item("1")], nextCursor: null });
+    expect(await pending).toBe(false);
+    expect(useTripStore.getState().trips?.map((t) => t.id)).toEqual(["2"]);
+  });
+
+  test("a slower response for a trip left behind does not replace the one asked for last", async () => {
+    const a = deferred<Trip>();
+    vi.mocked(tripApi.get)
+      .mockReturnValueOnce(a.promise)
+      .mockResolvedValueOnce(trip("B"));
+    const pending = loadTrip("A");
+    await loadTrip("B");
+    a.resolve(trip("A"));
+    await pending;
+    expect(useTripStore.getState().trip?.id).toBe("B");
+  });
+
+  test("a finished-trip reload for a trip left behind is dropped", async () => {
+    vi.mocked(tripApi.get).mockResolvedValueOnce(trip("A"));
+    await loadTrip("A");
+    const reload = deferred<Trip>();
+    vi.mocked(tripApi.get)
+      .mockReturnValueOnce(reload.promise)
+      .mockResolvedValueOnce(trip("B"));
+    tripFinished("A");
+    await loadTrip("B");
+    reload.resolve(trip("A"));
+    await new Promise((r) => setTimeout(r));
+    expect(useTripStore.getState().trip?.id).toBe("B");
+  });
+
+  test("a trip finishing while another is loading does not take its place", async () => {
+    vi.mocked(tripApi.get).mockResolvedValueOnce(trip("A"));
+    await loadTrip("A");
+    const b = deferred<Trip>();
+    vi.mocked(tripApi.get).mockReturnValueOnce(b.promise);
+    const pending = loadTrip("B");
+    tripFinished("A");
+    expect(vi.mocked(tripApi.get).mock.calls).toEqual([["A"], ["B"]]);
+    b.resolve(trip("B"));
+    await pending;
+    expect(useTripStore.getState().trip?.id).toBe("B");
   });
 });
 

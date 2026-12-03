@@ -39,7 +39,8 @@ const DriverSummary = ({ trip }: { trip: TripListItem }) => {
   );
 };
 
-// The trip whose detail "All trips" leaves, so its row gets focus back
+// The trip whose detail "All trips" leaves, so its row gets focus back and
+// the pages loaded before stay
 let returningFrom: string | null = null;
 export const backToTrips = (id: string) => {
   returningFrom = id;
@@ -96,17 +97,26 @@ export default function TripsPage() {
   // one "Load more" brought (the button is disabled meanwhile, and gone
   // after the last page, so focus is lost)
   const focusTrip = useRef(returningFrom);
+  // Back from a trip with the list still loaded (sockets kept it current):
+  // its pages stay instead of starting over at the first. Decided at render,
+  // as a second effect run in StrictMode finds returningFrom cleared.
+  const keepList = useRef(
+    returningFrom !== null && useTripStore.getState().trips !== undefined,
+  );
 
   useEffect(() => {
     returningFrom = null;
+    if (keepList.current) return;
     loadTrips().catch((e) => setError(errorMessage(e)));
   }, []);
 
   useEffect(() => {
-    if (!focusTrip.current) return;
-    const row = list.current?.querySelector<HTMLElement>(
-      `[data-trip="${focusTrip.current}"]`,
-    );
+    const id = focusTrip.current;
+    if (!id || !list.current) return;
+    // Compared, not put in a selector: the id may come from the URL
+    const row = Array.from(
+      list.current.querySelectorAll<HTMLElement>("[data-trip]"),
+    ).find((el) => el.dataset.trip === id);
     if (!row) return;
     row.focus();
     focusTrip.current = null;
@@ -116,8 +126,10 @@ export default function TripsPage() {
     const shown = trips?.length ?? 0;
     setLoadingMore(true);
     try {
-      await loadTrips(true);
-      focusTrip.current = useTripStore.getState().trips?.[shown]?.id ?? null;
+      // A page dropped because the list started over brings no new row
+      if (await loadTrips(true)) {
+        focusTrip.current = useTripStore.getState().trips?.[shown]?.id ?? null;
+      }
     } catch (e) {
       // A toast keeps the loaded trips and the button, so it can be retried
       toast.error(errorMessage(e));

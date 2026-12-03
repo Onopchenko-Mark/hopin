@@ -31,18 +31,28 @@ export default function TripDetail({ id }: { id: string }) {
   }, []);
 
   useEffect(() => {
-    if (busy || !refocus.current) return;
-    root.current
-      ?.querySelector<HTMLElement>(`[data-share="${refocus.current}"]`)
+    const share = refocus.current;
+    if (busy || !share) return;
+    Array.from(
+      root.current?.querySelectorAll<HTMLElement>("[data-share]") ?? [],
+    )
+      .find((el) => el.dataset.share === share)
       ?.focus();
     refocus.current = null;
   });
 
   useEffect(() => {
+    // A failure for a trip already left must not show on this one
+    let live = true;
     setError(null);
-    loadTrip(id).catch((e) =>
-      setError(e instanceof Error ? e.message : "Could not load this trip."),
-    );
+    loadTrip(id).catch((e) => {
+      if (live) {
+        setError(e instanceof Error ? e.message : "Could not load this trip.");
+      }
+    });
+    return () => {
+      live = false;
+    };
   }, [id]);
 
   const driver = trip?.participants.find((p) => p.isDriver);

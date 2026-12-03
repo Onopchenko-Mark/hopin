@@ -3,6 +3,10 @@ import { ShareStatus } from "@/types/trip";
 
 export const formatKm = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
 
+// The nearest minute, at least 1 for any time at all
+export const formatMinutes = (seconds: number) =>
+  `${seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0} min`;
+
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleString("en-CA", {
     dateStyle: "medium",

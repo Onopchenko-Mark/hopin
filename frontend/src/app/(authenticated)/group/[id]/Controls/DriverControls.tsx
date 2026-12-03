@@ -10,6 +10,7 @@ import useDeviceOrientation from "@/lib/hooks/useDeviceOrientation";
 import { Compass } from "lucide-react";
 import TripBanner from "../Trip/TripBanner";
 import LocationInputsSection from "./LocationInputsSection";
+import { formatKm, formatMinutes } from "@/components/trips/TripParts";
 
 type PageType = "members" | "route";
 export default function DriverControls() {
@@ -145,7 +146,7 @@ const RouteOverview = () => (
   </>
 );
 
-const RouteInfo = () => {
+export const RouteInfo = () => {
   const route = useGroupStore((s) => s.group?.route);
 
   if (!route) return null;
@@ -155,13 +156,13 @@ const RouteInfo = () => {
       <div className="px-4 py-3">
         <dt className="text-sm text-gray-600">Duration</dt>
         <dd className="text-lg font-semibold text-gray-900">
-          {Math.ceil(route.duration / 60)} min
+          {formatMinutes(route.duration)}
         </dd>
       </div>
       <div className="px-4 py-3 border-l border-gray-200">
         <dt className="text-sm text-gray-600">Distance</dt>
         <dd className="text-lg font-semibold text-gray-900">
-          {Math.ceil(route.distance / 1000)} km
+          {formatKm(route.distance)}
         </dd>
       </div>
     </dl>
