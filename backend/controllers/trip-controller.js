@@ -202,17 +202,24 @@ function labelLegs(trip, participants, legs) {
   }));
 }
 
-// The full breakdown of a trip, for its driver and participants
-function formatTrip(trip) {
-  const participants = trip.participants.map(formatParticipant);
-  // The driver first, then riders by their first stop, and last any left
-  // with none (aboard from the start, their stops dropped by a reroute)
+// A trip's participants in trip order: the driver first, then riders by
+// their first stop, and last any left with none (aboard from the start,
+// their stops dropped by a reroute). The database returns them in no
+// particular order.
+function participantsInOrder(trip) {
   const order = (p) => {
     if (p.isDriver) return -1;
     const i = trip.stops.findIndex((s) => s.participantId === p.id);
     return i === -1 ? trip.stops.length : i;
   };
-  participants.sort((a, b) => order(a) - order(b));
+  return trip.participants
+    .map(formatParticipant)
+    .sort((a, b) => order(a) - order(b));
+}
+
+// The full breakdown of a trip, for its driver and participants
+function formatTrip(trip) {
+  const participants = participantsInOrder(trip);
   const legs = trip.legs ?? trip.legMeters.map((meters) => ({ meters }));
   const riderCents = participants.reduce(
     (sum, p) => sum + (p.share?.amountCents ?? 0),
@@ -367,7 +374,7 @@ export const listTrips = async (req, res) => {
       include: tripInclude,
     });
     const page = trips.slice(0, TRIPS_PAGE_SIZE).map((trip) => {
-      const participants = trip.participants.map(formatParticipant);
+      const participants = participantsInOrder(trip);
       const driver = participants.find((p) => p.isDriver);
       const mine = participants.find((p) => p.userId === userId);
       return {
