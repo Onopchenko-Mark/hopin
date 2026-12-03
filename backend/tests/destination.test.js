@@ -290,11 +290,30 @@ describe("broadcast", () => {
     expect(payload.updateType).toBe("destinationUpdate");
     expect(payload.user.id).toBe(a.user.id);
     expect(payload.user.destination).toMatchObject(cnTower);
+    expect(Object.keys(payload.user).sort()).toEqual(["destination", "id"]);
 
     update = next(socket, E.MEMBER_UPDATED);
     expect((await clearDestination(a)).status).toBe(200);
     payload = await update;
     expect(payload.updateType).toBe("destinationUpdate");
     expect(payload.user.destination).toBeNull();
+  });
+
+  test("a later move does not send the destination back", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    await makeGroup(a, b);
+    const socket = await connectSocket(srv, b.token);
+    open.push(socket);
+    expect((await setDestination(a, cnTower)).status).toBe(200);
+
+    const update = next(socket, E.MEMBER_UPDATED);
+    const moved = await as(a.token)
+      .patch(`/api/users/${a.user.id}/position?field=location`)
+      .send({ latitude: 43.66, longitude: -79.39 });
+    expect(moved.status).toBe(200);
+    const payload = await update;
+    expect(payload.updateType).toBe("locationUpdate");
+    expect(Object.keys(payload.user).sort()).toEqual(["id", "location"]);
   });
 });

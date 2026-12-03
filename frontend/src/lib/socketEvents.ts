@@ -23,6 +23,8 @@ export const SocketEvents = {
   SIGNED_OUT: "signed_out",
   // Server to the user's own sockets: send your position again
   RESEND_LOCATION: "resend_location",
+  // Server to the user's own sockets: they created or joined a group
+  GROUP_JOINED: "group_joined",
   // Client to server
   UPDATE_HEADING: "update_heading",
 } as const;

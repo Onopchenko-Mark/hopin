@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { memberSelect, prisma } from "./prisma.js";
-import { closeGroupRoom, io, syncGroupRoom } from "./socket.js";
+import { closeGroupRoom, io, syncGroupRoom, userRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";
 import { logger } from "./logger.js";
@@ -247,17 +247,35 @@ export async function announceRemoval(removal) {
   }
 }
 
-// Sends the user's public fields (no email) to the rest of their group
-export const broadcastUserUpdate = async (userId, updateType = "update") => {
+// The public fields each kind of update changes
+const broadcastFields = {
+  locationUpdate: { location: true },
+  destinationUpdate: { destination: memberSelect.destination },
+  profileUpdate: { name: true, avatar: true },
+  supporterUpdate: { isSupporter: true },
+};
+
+// Sends the fields the update changed (never the email) to the user's group
+// and to the user's own tabs, which are in no group room outside a group.
+// Only those fields: a broadcast read before another update's commit may be
+// sent after it, and must not roll that update's fields back.
+export const broadcastUserUpdate = async (userId, updateType) => {
+  const fields = broadcastFields[updateType];
+  if (!fields) {
+    logger.error({ updateType }, "Unknown user update type");
+    return;
+  }
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { ...memberSelect, groupId: true },
+      select: { id: true, groupId: true, ...fields },
     });
 
-    if (user && user.groupId) {
+    if (user) {
       const { groupId, ...safeUser } = user;
-      io.to(groupId).emit(SocketEvents.MEMBER_UPDATED, {
+      // Each socket gets it once, even when in both rooms
+      const rooms = [userRoom(userId), groupId].filter(Boolean);
+      io.to(rooms).emit(SocketEvents.MEMBER_UPDATED, {
         user: safeUser,
         updateType,
         timestamp: new Date().toISOString(),

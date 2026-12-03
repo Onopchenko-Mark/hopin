@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { io, syncGroupRoom } from "../lib/socket.js";
+import { io, syncGroupRoom, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { prisma } from "../lib/prisma.js";
 import {
@@ -73,6 +73,8 @@ export const createGroup = async (req, res) => {
       await enterGroup(tx, userId, groupId, req.user.demo);
     });
     await syncGroupRoom(userId);
+    // The user's other tabs show the group too
+    io.to(userRoom(userId)).emit(SocketEvents.GROUP_JOINED, { groupId });
     res.status(201).json(await findGroupAfterCommit(groupId));
   } catch (err) {
     sendError(res, err, "Error creating group");
@@ -96,11 +98,15 @@ export const joinGroup = async (req, res) => {
       return group.id;
     });
     const group = await findGroupAfterCommit(groupId);
-    // Tell the existing members, then move the joiner's sockets into the room.
-    // A leave racing the join may have taken the joiner out again already.
+    // Tell the existing members, then move the joiner's sockets into the room
+    // and tell them, so the joiner's other tabs show the group too. A leave
+    // racing the join may have taken the joiner out again already.
     const joined = group.members.find((m) => m.id === userId);
     if (joined) io.to(groupId).emit(SocketEvents.NEW_MEMBER, { user: joined });
     await syncGroupRoom(userId);
+    if (joined) {
+      io.to(userRoom(userId)).emit(SocketEvents.GROUP_JOINED, { groupId });
+    }
     res.status(200).json(group);
   } catch (err) {
     // Wrong codes count toward the rate limit, so codes cannot be guessed

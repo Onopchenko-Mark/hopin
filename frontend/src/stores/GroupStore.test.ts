@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { User } from "@/types/user";
-import type { ActiveTrip } from "@/types/trip";
+import type { Group, User } from "@/types/user";
+import type { ActiveTrip, Participant } from "@/types/trip";
 import toast from "react-hot-toast";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { groupApi } from "@/lib/apis/groupAPI";
 import {
   confirmTripCancel,
   createGroupRoute,
+  addGroupMember,
   endActiveTrip,
+  getUserGroup,
+  noteGroupEvent,
+  resyncGroup,
   setActiveTrip,
   updateGroupMember,
   useGroupStore,
@@ -24,6 +28,8 @@ vi.mock("@/lib/apis/groupAPI", () => ({
     becomeDriver: vi.fn(),
     unbecomeDriver: vi.fn(),
     getUserGroup: vi.fn(),
+    createGroup: vi.fn(),
+    joinGroup: vi.fn(),
   },
 }));
 vi.mock("@/lib/apis/directionsAPI", () => ({ fetchRoute: vi.fn() }));
@@ -79,6 +85,22 @@ describe("updateGroupMember", () => {
     expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
   });
 
+  test("a location-only update keeps the destination", () => {
+    const destination = {
+      id: "place",
+      name: "Library",
+      color: "#000000",
+      location: { latitude: 1, longitude: 1 },
+    };
+    updateGroupMember({ ...member("a"), destination });
+    useGroupStore.setState({ isRouteUpToDate: true });
+    const location = { latitude: 44, longitude: -80 };
+    updateGroupMember({ id: "a", location });
+    const a = useGroupStore.getState().group?.members.find((m) => m.id === "a");
+    expect(a).toMatchObject({ name: "a", location, destination });
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+  });
+
   test("updating a passenger leaves the driver as is", () => {
     updateGroupMember({ ...member("a"), name: "renamed" });
     const { group } = useGroupStore.getState();
@@ -109,6 +131,51 @@ describe("the trip in progress", () => {
     expect(useGroupStore.getState().group?.activeTrip?.id).toBe("T1");
     endActiveTrip("T1");
     expect(useGroupStore.getState().group?.activeTrip).toBeNull();
+  });
+
+  test("a member's new name, photo and color reach their trip copy", () => {
+    const rider = (userId: string | null, name: string): Participant => ({
+      id: `p-${name}`,
+      isDriver: false,
+      removed: false,
+      userId,
+      name,
+      avatar: null,
+      color: "#000000",
+      share: null,
+    });
+    const before = {
+      ...trip("T1"),
+      participants: [rider("d", "d"), rider("a", "a"), rider(null, "Gone")],
+    };
+    setActiveTrip(before);
+    updateGroupMember({
+      id: "a",
+      name: "renamed",
+      avatar: "/a.png",
+      color: "#ff0000",
+    });
+    expect(useGroupStore.getState().group?.activeTrip?.participants).toEqual([
+      before.participants[0],
+      {
+        ...before.participants[1],
+        name: "renamed",
+        avatar: "/a.png",
+        color: "#ff0000",
+      },
+      before.participants[2],
+    ]);
+
+    // Nothing the trip shows changed, or the member is not on it
+    const now = useGroupStore.getState().group?.activeTrip;
+    updateGroupMember({ id: "a", location: { latitude: 1, longitude: 1 } });
+    updateGroupMember({ id: "x", name: "x" });
+    expect(useGroupStore.getState().group?.activeTrip).toBe(now);
+  });
+
+  test("a member update without a trip leaves none", () => {
+    updateGroupMember({ id: "d", name: "renamed" });
+    expect(useGroupStore.getState().group?.activeTrip).toBeUndefined();
   });
 
   test("the end of an older trip leaves the current one", () => {
@@ -332,3 +399,96 @@ describe("leaving and changing the driver", () => {
     expect(groupApi.leaveGroup).not.toHaveBeenCalled();
   });
 });
+
+describe("re-reading the group", () => {
+  const d = member("d");
+  const r = member("r");
+  const group = (...members: User[]): Group => ({
+    id: "G",
+    owner: d,
+    driver: d,
+    members,
+    route: null,
+  });
+  // Each read answers with the next snapshot, after a member event arrived
+  // during it when the snapshot is marked so
+  const reads = (...snapshots: [Group, boolean][]) =>
+    snapshots.forEach(([snapshot, eventDuring]) =>
+      vi.mocked(groupApi.getUserGroup).mockImplementationOnce(async () => {
+        if (eventDuring) {
+          noteGroupEvent();
+          addGroupMember(r);
+        }
+        return snapshot;
+      }),
+    );
+  const members = () =>
+    useGroupStore.getState().group?.members.map((m) => m.id);
+
+  beforeEach(() => {
+    vi.mocked(groupApi.getUserGroup).mockReset();
+    useGroupStore.setState({ group: group(d), isRouteUpToDate: true });
+  });
+
+  test.each([
+    ["resyncGroup", resyncGroup],
+    ["getUserGroup", getUserGroup],
+  ])("%s reads once when no event arrives", async (_, read) => {
+    reads([group(d, r), false]);
+    await read();
+    expect(groupApi.getUserGroup).toHaveBeenCalledOnce();
+    expect(members()).toEqual(["d", "r"]);
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+  });
+
+  test.each([
+    ["resyncGroup", resyncGroup],
+    ["getUserGroup", getUserGroup],
+  ])(
+    "%s reads again when an event arrives during the read",
+    async (_, read) => {
+      // The first snapshot was read before r joined
+      reads([group(d), true], [group(d, r), false]);
+      await read();
+      expect(groupApi.getUserGroup).toHaveBeenCalledTimes(2);
+      expect(members()).toEqual(["d", "r"]);
+      // The joining put the route out of date
+      expect(useGroupStore.getState()).toMatchObject({
+        isRouteUpToDate: false,
+        loadingGroup: false,
+      });
+    },
+  );
+
+  test("reads at most three times", async () => {
+    reads([group(d), true], [group(d), true], [group(d, r), true]);
+    await resyncGroup();
+    expect(groupApi.getUserGroup).toHaveBeenCalledTimes(3);
+    expect(members()).toEqual(["d", "r"]);
+  });
+});
+
+// Perhaps the tab missed that the user is in a group already
+test.each(["createGroup", "joinGroup"] as const)(
+  "a failed %s re-reads the group",
+  async (action) => {
+    const d = member("d");
+    const group = {
+      id: "G",
+      owner: d,
+      driver: null,
+      members: [d],
+      route: null,
+    };
+    useGroupStore.setState({ group: undefined });
+    vi.mocked(groupApi[action]).mockRejectedValue(
+      new Error("You are already in a group. Leave it first."),
+    );
+    vi.mocked(groupApi.getUserGroup).mockResolvedValue(group);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await useGroupStore.getState()[action]("G");
+    await vi.waitFor(() =>
+      expect(useGroupStore.getState().group).toEqual(group),
+    );
+  },
+);

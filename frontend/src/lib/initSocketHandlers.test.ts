@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Socket } from "socket.io-client";
 import toast from "react-hot-toast";
-import { useGroupStore } from "@/stores/GroupStore";
+import { getUserGroup, useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
 import { SocketEvents } from "./socketEvents";
 import { initSocketHandlers } from "./initSocketHandlers";
-import { applyShare } from "@/stores/TripStore";
+import { applyShare, resyncTrips } from "@/stores/TripStore";
 import { userApi } from "@/lib/apis/userAPI";
 import { groupApi } from "@/lib/apis/groupAPI";
 
@@ -31,6 +31,7 @@ vi.mock("@/lib/apis/userAPI", () => ({
 }));
 vi.mock("@/stores/TripStore", () => ({
   applyShare: vi.fn(),
+  resyncTrips: vi.fn(),
   tripFinished: vi.fn(),
 }));
 
@@ -218,5 +219,131 @@ describe("asked to send the position again", () => {
     else useGroupStore.setState({ group: undefined });
     handlers[SocketEvents.RESEND_LOCATION](undefined);
     expect(userApi.updateLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe("a member update", () => {
+  const here = { latitude: 43.66, longitude: -79.39 };
+  const me = { ...dana, email: "dana@example.com", location: here };
+
+  test.each([true, false])(
+    "of this user's profile reaches the account (in a group: %s)",
+    (grouped) => {
+      useUserStore.setState({ user: me });
+      if (grouped) inGroupWith(null);
+      else useGroupStore.setState({ group: undefined });
+      handlers[SocketEvents.MEMBER_UPDATED]({
+        user: {
+          id: "dana",
+          name: "Dana 2",
+          avatar: "/uploads/avatars/x.png",
+          isSupporter: true,
+        },
+      });
+      expect(useUserStore.getState().user).toEqual({
+        ...me,
+        name: "Dana 2",
+        avatar: "/uploads/avatars/x.png",
+        isSupporter: true,
+      });
+    },
+  );
+
+  test("of this user's position leaves the page's own", () => {
+    useUserStore.setState({ user: me });
+    handlers[SocketEvents.MEMBER_UPDATED]({
+      user: { id: "dana", location: null },
+    });
+    expect(useUserStore.getState().user).toBe(me);
+  });
+
+  test("of another member leaves the account alone", () => {
+    useUserStore.setState({ user: me });
+    useGroupStore.setState({
+      group: {
+        id: "G",
+        owner: dana,
+        driver: null,
+        members: [dana, { ...dana, id: "ben", name: "Ben" }],
+        route: null,
+      },
+    });
+    handlers[SocketEvents.MEMBER_UPDATED]({ user: { id: "ben", name: "B" } });
+    expect(useUserStore.getState().user).toBe(me);
+    expect(useGroupStore.getState().group?.members[1].name).toBe("B");
+  });
+});
+
+// A read of the group in flight when a group event arrives is older than it
+test.each([
+  [SocketEvents.NEW_MEMBER, { user: { ...dana, id: "ben" } }, 2],
+  [SocketEvents.DRIVER_HEADING_UPDATED, { userId: "dana", heading: 1 }, 1],
+])(
+  "%s during a resync reads the group %i time(s)",
+  async (event, payload, n) => {
+    inGroupWith(null);
+    const group = useGroupStore.getState().group;
+    vi.mocked(groupApi.getUserGroup).mockImplementation(async () => {
+      if (vi.mocked(groupApi.getUserGroup).mock.calls.length === 1) {
+        handlers[event](payload);
+      }
+      return group;
+    });
+    handlers.connect(undefined);
+    await vi.waitFor(() =>
+      expect(groupApi.getUserGroup).toHaveBeenCalledTimes(n),
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(groupApi.getUserGroup).toHaveBeenCalledTimes(n);
+  },
+);
+
+test("a (re)connect re-reads the group and any loaded trips", async () => {
+  inGroupWith(null);
+  vi.mocked(groupApi.getUserGroup).mockResolvedValue(
+    useGroupStore.getState().group,
+  );
+  handlers.connect(undefined);
+  expect(groupApi.getUserGroup).toHaveBeenCalledOnce();
+  expect(resyncTrips).toHaveBeenCalledOnce();
+});
+
+describe("a group created or joined in another tab", () => {
+  test("is read when this tab has no group", async () => {
+    inGroupWith(null);
+    const group = useGroupStore.getState().group;
+    useGroupStore.setState({ group: undefined });
+    vi.mocked(groupApi.getUserGroup).mockResolvedValue(group);
+    handlers[SocketEvents.GROUP_JOINED]({ groupId: "G" });
+    await vi.waitFor(() =>
+      expect(useGroupStore.getState().group).toEqual(group),
+    );
+  });
+
+  test("is not lost to the page's first read, still in flight", async () => {
+    inGroupWith(null);
+    const group = useGroupStore.getState().group;
+    useGroupStore.setState({ group: undefined });
+    // The first read predates the group and answers last
+    let stale = () => {};
+    vi.mocked(groupApi.getUserGroup)
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (stale = () => resolve(undefined))),
+      )
+      .mockResolvedValue(group);
+    const loading = getUserGroup();
+    handlers[SocketEvents.GROUP_JOINED]({ groupId: "G" });
+    await vi.waitFor(() =>
+      expect(useGroupStore.getState().group).toEqual(group),
+    );
+    stale();
+    await loading;
+    expect(useGroupStore.getState().group).toEqual(group);
+  });
+
+  test("is not read again when this tab has it", () => {
+    inGroupWith(null);
+    handlers[SocketEvents.GROUP_JOINED]({ groupId: "G" });
+    expect(groupApi.getUserGroup).not.toHaveBeenCalled();
   });
 });

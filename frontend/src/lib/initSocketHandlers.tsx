@@ -11,8 +11,10 @@ import {
   updateActiveTrip,
   endActiveTrip,
   lastEndingTrip,
+  MemberUpdate,
+  noteGroupEvent,
 } from "@/stores/GroupStore";
-import { applyShare, tripFinished } from "@/stores/TripStore";
+import { applyShare, resyncTrips, tripFinished } from "@/stores/TripStore";
 import { ActiveTrip, ShareUpdate } from "@/types/trip";
 import { shareNotice } from "@/lib/shares";
 import { openAccount } from "@/lib/accountModal";
@@ -21,6 +23,7 @@ import { userApi } from "@/lib/apis/userAPI";
 import toast from "react-hot-toast";
 import { User } from "@/types/user";
 import { SocketEvents } from "@/lib/socketEvents";
+import { Route } from "@/types/route";
 
 // The driver starts and ends the trip themselves and needs no notice of it.
 // An ending trip is still the group's until its event arrives: the driver's
@@ -57,17 +60,38 @@ const tripToast = (message: string, tripId: string) =>
     { duration: 10_000 },
   );
 
-export const initSocketHandlers = (socket: Socket) => {
-  // The server puts the socket in its group room. Events sent while it was
-  // disconnected are lost, so re-read the group on every (re)connect.
-  socket.on("connect", resyncGroup);
+const ownFields = ["name", "avatar", "isSupporter"];
 
-  socket.on(SocketEvents.NEW_MEMBER, ({ user }: { user: User }) => {
+export const initSocketHandlers = (socket: Socket) => {
+  // Handles an event that changes the group, which a read of the group in
+  // flight then knows it may be older than
+  const onGroup = <T,>(event: string, handler: (payload: T) => void) =>
+    socket.on(event, (payload: T) => {
+      noteGroupEvent();
+      handler(payload);
+    });
+
+  // The server puts the socket in its group room. Events sent while it was
+  // disconnected are lost, so re-read the group and any loaded trips on
+  // every (re)connect.
+  socket.on("connect", () => {
+    resyncGroup();
+    resyncTrips();
+  });
+
+  // This user created or joined a group in another tab. The tab that did it
+  // already has the group from its response. A read in flight, such as the
+  // page's first, may predate it, so it counts as a group event.
+  onGroup(SocketEvents.GROUP_JOINED, ({ groupId }: { groupId: string }) => {
+    if (useGroupStore.getState().group?.id !== groupId) resyncGroup();
+  });
+
+  onGroup(SocketEvents.NEW_MEMBER, ({ user }: { user: User }) => {
     addGroupMember(user);
     toast(`${user.name} joined the group`);
   });
 
-  socket.on(
+  onGroup(
     SocketEvents.MEMBER_LEFT,
     ({ userId, username }: { userId: string; username: string }) => {
       // This user left from another tab; the group page then goes home
@@ -80,7 +104,7 @@ export const initSocketHandlers = (socket: Socket) => {
     },
   );
 
-  socket.on(SocketEvents.GROUP_DELETED, ({ userId }: { userId?: string }) => {
+  onGroup(SocketEvents.GROUP_DELETED, ({ userId }: { userId?: string }) => {
     if (!useGroupStore.getState().group) return;
     useGroupStore.getState().setGroup(undefined);
     // Not to the user whose leaving deleted it, in any of their tabs
@@ -88,11 +112,11 @@ export const initSocketHandlers = (socket: Socket) => {
     toast("Group has been deleted");
   });
 
-  socket.on(SocketEvents.OWNER_CHANGED, ({ owner }: { owner: User }) =>
+  onGroup(SocketEvents.OWNER_CHANGED, ({ owner }: { owner: User }) =>
     setGroupOwner(owner),
   );
 
-  socket.on(
+  onGroup(
     SocketEvents.DRIVER_CHANGED,
     ({ driver }: { driver: User | null }) => {
       useGroupStore.setState((state) => ({
@@ -106,12 +130,22 @@ export const initSocketHandlers = (socket: Socket) => {
     },
   );
 
-  socket.on(SocketEvents.ROUTE_UPDATED, ({ route }) => {
+  onGroup(SocketEvents.ROUTE_UPDATED, ({ route }: { route: Route | null }) => {
     useGroupStore.getState().setGroupRoute(route);
   });
 
-  socket.on(SocketEvents.MEMBER_UPDATED, ({ user }) => {
+  onGroup(SocketEvents.MEMBER_UPDATED, ({ user }: { user: MemberUpdate }) => {
     updateGroupMember(user);
+    // This user's own profile or crown, changed in another tab. Only those:
+    // the page keeps its own position.
+    const profile = Object.fromEntries(
+      Object.entries(user).filter(([key]) => ownFields.includes(key)),
+    );
+    useUserStore.setState((state) =>
+      state.user?.id === user.id && Object.keys(profile).length
+        ? { user: { ...state.user, ...profile } }
+        : state,
+    );
   });
 
   // The user signed out on another device, and the server forgot their
@@ -131,17 +165,17 @@ export const initSocketHandlers = (socket: Socket) => {
     },
   );
 
-  socket.on(SocketEvents.TRIP_STARTED, ({ trip }: { trip: ActiveTrip }) => {
+  onGroup(SocketEvents.TRIP_STARTED, ({ trip }: { trip: ActiveTrip }) => {
     setActiveTrip(trip);
     if (!drives(trip)) toast("The trip has started");
   });
 
   // Stops checked off, or the route changed
-  socket.on(SocketEvents.TRIP_UPDATED, ({ trip }: { trip: ActiveTrip }) =>
+  onGroup(SocketEvents.TRIP_UPDATED, ({ trip }: { trip: ActiveTrip }) =>
     updateActiveTrip(trip),
   );
 
-  socket.on(
+  onGroup(
     SocketEvents.TRIP_CANCELLED,
     ({ tripId, message }: { tripId: string; message: string }) => {
       if (!droveTrip(tripId)) toast(message);
@@ -150,7 +184,7 @@ export const initSocketHandlers = (socket: Socket) => {
   );
 
   // Also reaches riders who have left the group since the trip started
-  socket.on(
+  onGroup(
     SocketEvents.TRIP_FINISHED,
     ({ tripId, message }: { tripId: string; message: string }) => {
       if (!droveTrip(tripId)) tripToast(message, tripId);

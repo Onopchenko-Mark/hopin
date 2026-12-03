@@ -128,6 +128,10 @@ describe("signing out forgets the position", () => {
       user: { id: b.user.id, location: null },
       updateType: "locationUpdate",
     });
+    expect(Object.keys((await updated).user).sort()).toEqual([
+      "id",
+      "location",
+    ]);
     expect((await as(b).post("/api/auth/validate-token")).status).toBe(401);
   });
 

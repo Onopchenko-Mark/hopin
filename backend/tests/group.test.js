@@ -195,6 +195,7 @@ describe("creating and joining", () => {
     const [a, b, c] = await users(3);
     const first = await makeGroup(a, b);
     const other = await makeGroup(c);
+    const tab = record(await connect(b));
 
     for (const owner of [a, b]) {
       const res = await as(owner).post("/api/groups");
@@ -207,6 +208,30 @@ describe("creating and joining", () => {
     expect((await as(b).post(`/api/groups/${first}/join`)).status).toBe(409);
     expect((await userRow(b)).groupId).toBe(first);
     expect(await prisma.group.count()).toBe(2);
+    await settle();
+    expect(tab).toEqual([]);
+  });
+
+  test("the creator's other tabs hear about the new group", async () => {
+    const [a] = await users(1);
+    const tab = record(await connect(a));
+    const res = await as(a).post("/api/groups");
+    expect(res.status).toBe(201);
+    await settle();
+    expect(tab).toEqual([
+      { event: E.GROUP_JOINED, payload: { groupId: res.body.id } },
+    ]);
+  });
+
+  test("the joiner's other tabs hear about the group, the members about the joiner", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a);
+    const ownerGot = record(await connect(a));
+    const otherTab = record(await connect(b));
+    expect((await as(b).post(`/api/groups/${groupId}/join`)).status).toBe(200);
+    await settle();
+    expect(ownerGot.map((e) => e.event)).toEqual([E.NEW_MEMBER]);
+    expect(otherTab).toEqual([{ event: E.GROUP_JOINED, payload: { groupId } }]);
   });
 
   test("the user's group lists members longest-standing first", async () => {

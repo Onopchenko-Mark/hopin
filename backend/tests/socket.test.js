@@ -269,12 +269,66 @@ describe("group rooms", () => {
 
     const updated = next(member, E.MEMBER_UPDATED);
     await move(a, 43.7, -79.4);
-    const { user } = await updated;
-    expect(user).toMatchObject({
+    // Only what changed, so it cannot roll back a newer change to the rest
+    expect((await updated).user).toEqual({
       id: a.user.id,
-      name: "Alice",
       location: { latitude: 43.7, longitude: -79.4 },
     });
+  });
+
+  test("a profile update carries the name and avatar only", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    await makeGroup(a, b);
+    const member = await connect(b.token);
+
+    const updated = next(member, E.MEMBER_UPDATED);
+    const res = await as(a.token)
+      .patch(`/api/users/${a.user.id}`)
+      .field("name", "Alicia");
+    expect(res.status).toBe(200);
+    expect(await updated).toMatchObject({
+      user: { id: a.user.id, name: "Alicia", avatar: null },
+      updateType: "profileUpdate",
+    });
+    expect(Object.keys((await updated).user).sort()).toEqual([
+      "avatar",
+      "id",
+      "name",
+    ]);
+  });
+
+  // Their header shows the new name and photo without a reload
+  test("a profile change reaches the user's other tabs once, in a group or not", async () => {
+    const a = await createUser({ email: "alice@example.com" });
+    const b = await createUser();
+    const outsider = await createUser();
+    const tab = record(await connect(a.token));
+    const leaked = record(await connect(outsider.token));
+    const rename = async (name) => {
+      const res = await as(a.token)
+        .patch(`/api/users/${a.user.id}`)
+        .field("name", name);
+      expect(res.status).toBe(200);
+      await settle();
+    };
+
+    await rename("Alone");
+    expect(tab).toEqual([
+      {
+        event: E.MEMBER_UPDATED,
+        payload: expect.objectContaining({
+          user: { id: a.user.id, name: "Alone", avatar: null },
+        }),
+      },
+    ]);
+
+    await makeGroup(a, b);
+    await settle();
+    tab.splice(0);
+    await rename("Grouped");
+    expect(tab.map((e) => e.payload.user.name)).toEqual(["Grouped"]);
+    expect(leaked).toEqual([]);
   });
 
   test("members never see each other's emails", async () => {

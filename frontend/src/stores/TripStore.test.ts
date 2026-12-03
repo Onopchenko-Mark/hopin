@@ -4,6 +4,7 @@ import type { Participant, Trip, TripListItem } from "@/types/trip";
 import {
   applyShare,
   loadTrips,
+  resyncTrips,
   tripFinished,
   updateShare,
   useTripStore,
@@ -128,6 +129,67 @@ describe("loadTrips", () => {
     await vi.waitFor(() =>
       expect(useTripStore.getState().trip?.status).toBe("finished"),
     );
+  });
+});
+
+describe("resyncTrips", () => {
+  test("reads nothing when nothing is loaded", () => {
+    resyncTrips();
+    expect(tripApi.list).not.toHaveBeenCalled();
+    expect(tripApi.get).not.toHaveBeenCalled();
+  });
+
+  test("re-reads the list's first page and the open trip", async () => {
+    useTripStore.setState({
+      trips: [item("1")],
+      nextCursor: "1",
+      trip: trip("1"),
+    });
+    vi.mocked(tripApi.list).mockResolvedValue({
+      trips: [item("2"), item("1")],
+      nextCursor: null,
+    });
+    const confirmed = {
+      ...trip("1"),
+      participants: [
+        participant("p-dana", null, true),
+        participant("p-ben", { amountCents: 185, status: "confirmed" }),
+      ],
+    };
+    vi.mocked(tripApi.get).mockResolvedValue(confirmed);
+    resyncTrips();
+    expect(tripApi.list).toHaveBeenCalledWith(null);
+    expect(tripApi.get).toHaveBeenCalledWith("1");
+    await vi.waitFor(() =>
+      expect(useTripStore.getState()).toMatchObject({
+        trips: [item("2"), item("1")],
+        nextCursor: null,
+        trip: confirmed,
+      }),
+    );
+  });
+
+  test("keeps a trip opened before the answer came", async () => {
+    useTripStore.setState({ trip: trip("1") });
+    let answer: (t: Trip) => void = () => {};
+    vi.mocked(tripApi.get).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    resyncTrips();
+    useTripStore.setState({ trip: trip("2") });
+    answer(trip("1"));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(useTripStore.getState().trip?.id).toBe("2");
+  });
+
+  test("a failed read changes nothing", async () => {
+    const loaded = { trips: [item("1")], nextCursor: "1", trip: trip("1") };
+    useTripStore.setState(loaded);
+    vi.mocked(tripApi.list).mockRejectedValue(new Error("down"));
+    vi.mocked(tripApi.get).mockRejectedValue(new Error("down"));
+    resyncTrips();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(useTripStore.getState()).toEqual(loaded);
   });
 });
 

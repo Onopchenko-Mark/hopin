@@ -4,7 +4,7 @@ import { groupApi } from "@/lib/apis/groupAPI";
 import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
 import { Route } from "@/types/route";
-import { ActiveTrip } from "@/types/trip";
+import { ActiveTrip, Participant } from "@/types/trip";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
@@ -79,6 +79,8 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
     } catch (error: unknown) {
       console.error("Failed to create group:", error);
       toast.error(errorMessage(error, "Failed to create group."));
+      // Perhaps this tab missed that the user is in a group already
+      void resyncGroup();
     }
   },
 
@@ -94,6 +96,8 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
     } catch (error: unknown) {
       console.error("Failed to join group:", error);
       toast.error(errorMessage(error, "Failed to join group."));
+      // Perhaps this tab missed that the user is in a group already
+      void resyncGroup();
     }
   },
 
@@ -204,12 +208,24 @@ export const addGroupMember = (user: User) => {
   });
 };
 
-export const updateGroupMember = (user: User) => {
+// A member update carries only the fields that changed
+export type MemberUpdate = Pick<User, "id"> & Partial<User>;
+
+export const updateGroupMember = (user: MemberUpdate) => {
   useGroupStore.setState((state) => {
     if (!state.group) return state;
     // The driver is also a member, so both copies are kept current
-    const { members, driver } = state.group;
+    const { members, driver, activeTrip } = state.group;
     const merge = (m: User) => (m.id === user.id ? { ...m, ...user } : m);
+    // So is the trip's copy of a rider or driver on it, which shows their
+    // name, photo and color
+    const shown: Partial<Participant> = {
+      ...("name" in user && { name: user.name }),
+      ...("avatar" in user && { avatar: user.avatar ?? null }),
+      ...("color" in user && { color: user.color ?? null }),
+    };
+    const patch = (p: Participant) =>
+      p.userId === user.id ? { ...p, ...shown } : p;
     const old = members.find((m) => m.id === user.id);
     // A new or cleared destination means the route needs updating
     const newDestination =
@@ -221,6 +237,13 @@ export const updateGroupMember = (user: User) => {
         ...state.group,
         members: members.map(merge),
         driver: driver && merge(driver),
+        ...(Object.keys(shown).length > 0 &&
+          activeTrip?.participants.some((p) => p.userId === user.id) && {
+            activeTrip: {
+              ...activeTrip,
+              participants: activeTrip.participants.map(patch),
+            },
+          }),
       },
       ...(newDestination && { isRouteUpToDate: false }),
     };
@@ -250,12 +273,33 @@ export const setGroupOwner = (owner: User) => {
   );
 };
 
+// Bumped by every socket event that changes the group, so a read of the
+// group that was in flight when one arrived is known to be older than it
+let groupEvents = 0;
+export const noteGroupEvent = () => {
+  groupEvents++;
+};
+
+// Reads the group again while events arrived during the read (up to a cap):
+// the next read starts after them, so it includes their changes
+const MAX_READS = 3;
+const readGroup = async () => {
+  for (let read = 1; ; read++) {
+    const seen = groupEvents;
+    const group = await groupApi.getUserGroup();
+    if (seen === groupEvents || read === MAX_READS) return group;
+  }
+};
+
 export const getUserGroup = async () => {
   const { setGroup } = useGroupStore.getState();
   useGroupStore.setState({ loadingGroup: true });
   try {
-    const group = await groupApi.getUserGroup();
-    setGroup(group);
+    const seen = groupEvents;
+    const group = await readGroup();
+    // An event during the read may have put the route out of date
+    if (seen === groupEvents) setGroup(group);
+    else useGroupStore.setState({ group });
   } catch (error: unknown) {
     console.error("Failed to fetch user group:", error);
     toast.error("Failed to fetch your group. Please try again.");
@@ -268,8 +312,7 @@ export const getUserGroup = async () => {
 // mounted while a reconnected socket catches up
 export const resyncGroup = async () => {
   try {
-    const group = await groupApi.getUserGroup();
-    useGroupStore.setState({ group });
+    useGroupStore.setState({ group: await readGroup() });
   } catch (error: unknown) {
     console.error("Failed to resync group:", error);
   }

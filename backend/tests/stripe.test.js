@@ -426,7 +426,7 @@ describe("webhook", () => {
 
     expect((await deliver(completed(a.user.id))).status).toBe(200);
     const { user } = await updated;
-    expect(user).toMatchObject({ id: a.user.id, isSupporter: true });
+    expect(user).toEqual({ id: a.user.id, isSupporter: true });
 
     const group = await as(b.token).get(`/api/groups/${groupId}`);
     const supporter = (id) =>

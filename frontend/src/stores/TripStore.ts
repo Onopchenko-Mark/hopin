@@ -3,7 +3,7 @@ import { tripApi } from "@/lib/apis/tripAPI";
 import { Participant, ShareStatus, Trip, TripListItem } from "@/types/trip";
 
 // The user's finished trips and the one whose detail is open. Socket events
-// keep both current.
+// keep both current, and a socket (re)connect re-reads them.
 interface TripState {
   // Undefined until the first page is loaded
   trips?: TripListItem[];
@@ -27,12 +27,32 @@ export const loadTrip = async (tripId: string) => {
   useTripStore.setState({ trip: await tripApi.get(tripId) });
 };
 
+// Reloads the open trip in the background, unless another one is opened
+// before the answer comes
+const reloadTrip = (tripId: string) =>
+  tripApi
+    .get(tripId)
+    .then((fresh) => {
+      if (useTripStore.getState().trip?.id === tripId) {
+        useTripStore.setState({ trip: fresh });
+      }
+    })
+    .catch(() => {});
+
 // A trip finished: the list, if loaded, starts over to include it, and the
 // trip, if open, gets its costs
 export const tripFinished = (tripId: string) => {
   const { trips, trip } = useTripStore.getState();
   if (trips) loadTrips().catch(() => {});
-  if (trip?.id === tripId) loadTrip(tripId).catch(() => {});
+  if (trip?.id === tripId) reloadTrip(tripId);
+};
+
+// Events sent while the socket was down are lost, so a (re)connect re-reads
+// what is loaded: the list's first page and the open trip
+export const resyncTrips = () => {
+  const { trips, trip } = useTripStore.getState();
+  if (trips) loadTrips().catch(() => {});
+  if (trip) reloadTrip(trip.id);
 };
 
 // A share changed (here or on another device): updates it wherever it shows
