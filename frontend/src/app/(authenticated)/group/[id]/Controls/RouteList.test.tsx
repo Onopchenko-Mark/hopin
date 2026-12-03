@@ -25,7 +25,9 @@ vi.mock("@/stores/GroupStore", async (importOriginal) => ({
   createGroupRoute: vi.fn(),
   resyncGroup: vi.fn(),
 }));
-vi.mock("@/lib/apis/tripAPI", () => ({ tripApi: { progress: vi.fn() } }));
+vi.mock("@/lib/apis/tripAPI", () => ({
+  tripApi: { progress: vi.fn(), start: vi.fn() },
+}));
 
 const member = (name: string, destination?: string): User => ({
   id: name.toLowerCase(),
@@ -80,6 +82,23 @@ const rows = () =>
     .getAllByRole("button")
     .filter((el) => el.getAttribute("aria-roledescription") === "sortable")
     .map((el) => el.parentElement!.textContent);
+
+// On the group page, whose <main> takes focus when nothing else can
+const renderInPage = () =>
+  render(
+    <main tabIndex={-1}>
+      <RouteList />
+    </main>,
+  );
+const main = () => document.querySelector("main");
+
+// Presses a button from the keyboard
+const press = async (name: string) => {
+  const button = screen.getByRole("button", { name });
+  act(() => button.focus());
+  await act(async () => fireEvent.click(button));
+  return button;
+};
 
 beforeEach(() => {
   useGroupStore.setState({ isRouteUpToDate: true });
@@ -263,7 +282,7 @@ const layOutRows = () =>
         : 0;
       return DOMRect.fromRect({ x: 0, y: i * 50, width: 300, height: 40 });
     });
-const press = (code: string, el: Element | Document = document) =>
+const pressKey = (code: string, el: Element | Document = document) =>
   act(async () => {
     fireEvent.keyDown(el, { code });
     // A picked-up stop listens for keys from the next task on
@@ -271,12 +290,12 @@ const press = (code: string, el: Element | Document = document) =>
   });
 // Moves a pickup one row up with the keyboard
 const moveUp = async (name: string) => {
-  await press(
+  await pressKey(
     "Space",
     screen.getByRole("button", { name: `Move the pickup of ${name}` }),
   );
-  await press("ArrowUp");
-  await press("Space");
+  await pressKey("ArrowUp");
+  await pressKey("Space");
 };
 const moveBobUp = () => moveUp("Bob");
 
@@ -308,21 +327,21 @@ test("a screen reader hears stops by name while one is dragged", async () => {
     document.querySelector('[id^="DndLiveRegion"]')!.textContent;
   const heard: string[] = [];
   const handle = screen.getByRole("button", { name: "Move the pickup of Bob" });
-  await press("Space", handle);
+  await pressKey("Space", handle);
   heard.push(live()!);
   expect(live()).toBe("Picked up the pickup of Bob, stop 2 of 4.");
-  await press("ArrowUp");
+  await pressKey("ArrowUp");
   heard.push(live()!);
   expect(live()).toBe(
     "The pickup of Bob is now stop 1 of 4, before the pickup of Ann.",
   );
-  await press("Space");
+  await pressKey("Space");
   heard.push(live()!);
   expect(live()).toBe("Dropped the pickup of Bob at stop 1 of 4.");
 
-  await press("Space", handle);
-  await press("ArrowDown");
-  await press("Escape");
+  await pressKey("Space", handle);
+  await pressKey("ArrowDown");
+  await pressKey("Escape");
   heard.push(live()!);
   expect(live()).toBe("Cancelled. The pickup of Bob stays at stop 1 of 4.");
   expect(heard.join(" ")).not.toMatch(/:pickup|:dropoff/);
@@ -512,6 +531,31 @@ test("focus moves on to the next action when the focused one goes away", () => {
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Start trip" }),
   );
+});
+
+test("starting a trip moves focus to the page", async () => {
+  setGroup(
+    [dan, ann, bob],
+    routeThrough(
+      ["pickup", ann],
+      ["pickup", bob],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    ),
+  );
+  vi.mocked(tripApi.start).mockResolvedValue({
+    id: "T",
+    startedAt: "",
+    resumeFrom: null,
+    doneStops: 0,
+    revision: 0,
+    stops: [],
+    participants: [],
+  });
+  renderInPage();
+  await press("Start trip");
+  expect(screen.queryByText("Start trip")).toBeNull();
+  expect(document.activeElement).toBe(main());
 });
 
 describe("during a trip", () => {
@@ -748,12 +792,104 @@ describe("during a trip", () => {
     await act(async () => fireEvent.click(screen.getByText("Dropped off")));
     expect(resyncGroup).toHaveBeenCalledOnce();
   });
+
+  test("checking a stop off moves focus to the next one's button", async () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(1);
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(2));
+    const pressed = await press("Dropped off");
+    // On Gus's row now
+    const next = screen.getByRole("button", { name: "Dropped off" });
+    expect(next).not.toBe(pressed);
+    expect(document.activeElement).toBe(next);
+
+    // The last stop leaves Undo
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(3));
+    await press("Dropped off");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Undo" }),
+    );
+  });
+
+  test("Undo moves focus to the Undo on the row before", async () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(2);
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(1));
+    const pressed = await press("Undo");
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).not.toBe(pressed);
+    expect(document.activeElement).toBe(undo);
+  });
+
+  test("Undo of the only stop done moves focus to the check-off", async () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(1);
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(0));
+    await press("Undo");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Picked up" }),
+    );
+  });
+
+  test("a check-off that fails puts focus back on its button", async () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(1);
+    let fail = () => {};
+    vi.mocked(tripApi.progress).mockReturnValue(
+      new Promise((_, reject) => (fail = () => reject(new Error("Offline")))),
+    );
+    const pressed = await press("Dropped off");
+    // Saving disables it, which browsers blur
+    act(() => pressed.blur());
+    await act(async () => fail());
+    expect(document.activeElement).toBe(pressed);
+  });
+
+  test("focus is left alone when it moved on or was elsewhere", async () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(1);
+    let save = () => {};
+    vi.mocked(tripApi.progress).mockReturnValue(
+      new Promise((resolve) => (save = () => resolve(trip(2)))),
+    );
+    // Moved on to the page while the stop was saved
+    await press("Dropped off");
+    act(() => main()!.focus());
+    await act(async () => save());
+    expect(document.activeElement).toBe(main());
+
+    // A click that did not focus the button, as in Safari
+    vi.mocked(tripApi.progress).mockResolvedValue(trip(3));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Dropped off" })),
+    );
+    expect(document.activeElement).toBe(main());
+  });
+
+  test("updating the route moves focus to the page", () => {
+    setGroup([dan, ann], route);
+    renderInPage();
+    startTrip(1);
+    act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+    act(() => screen.getByRole("button", { name: "Update route" }).focus());
+    // The new route arrives
+    act(() => useGroupStore.setState({ isRouteUpToDate: true }));
+    expect(screen.queryByText("Update route")).toBeNull();
+    expect(document.activeElement).toBe(main());
+  });
 });
 
 test("a driver alone with nowhere to go sees how stops arrive", () => {
   setGroup([{ ...dan, destination: null }]);
   render(<RouteList />);
-  expect(screen.getByText("No stops yet")).toBeTruthy();
+  expect(
+    screen.getByRole("heading", { level: 2, name: "No stops yet" }),
+  ).toBeTruthy();
   expect(screen.getByText("G")).toBeTruthy();
   expect(screen.queryByText("Update route")).toBeNull();
   // The list comes back once a rider joins

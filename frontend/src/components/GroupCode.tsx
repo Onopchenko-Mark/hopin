@@ -1,20 +1,34 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
+const STATUS_TEXT = {
+  idle: "",
+  copied: "Group code copied",
+  failed: "Could not copy the group code",
+};
+
 // The group's join code with a button that copies it. The icon turning into
-// a check is the confirmation, so there is no toast.
+// a check is the visual confirmation, so there is no toast; a hidden status
+// line tells screen readers whether the copy worked.
 export default function GroupCode({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<keyof typeof STATUS_TEXT>("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copied = status === "copied";
 
   const copy = async () => {
+    // Empty first, so a second copy is announced again
+    setStatus("idle");
+    clearTimeout(timer.current);
     try {
       await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setStatus("copied");
     } catch {
       // No clipboard access: the code is on screen to type
+      setStatus("failed");
     }
+    timer.current = setTimeout(() => setStatus("idle"), 2000);
   };
 
   return (
@@ -34,6 +48,9 @@ export default function GroupCode({ code }: { code: string }) {
           <Copy aria-hidden className="w-4 h-4" />
         )}
       </button>
+      <span role="status" className="sr-only">
+        {STATUS_TEXT[status]}
+      </span>
     </div>
   );
 }

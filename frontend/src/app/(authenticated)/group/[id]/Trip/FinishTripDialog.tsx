@@ -29,7 +29,7 @@ const Field = ({
   error,
   className,
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
+}: React.ComponentProps<"input"> & {
   label: string;
   error?: string;
 }) => {
@@ -205,6 +205,13 @@ export default function FinishTripDialog({
     };
   }, [bodyKey, groupId]);
 
+  // The form and its focused button go away once the trip is finished: the
+  // result's title takes focus, so it is announced
+  const finishedTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (finished) finishedTitle.current?.focus();
+  }, [finished]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
@@ -233,6 +240,25 @@ export default function FinishTripDialog({
     set({ extras: [...form.extras, { key: nextKey, label: "", amount: "" }] });
     setNextKey((k) => k + 1);
   };
+  // The focused remove button goes with its row: focus moves to the row
+  // after it, else the one before, else "Add extra"
+  const labelRefs = useRef(new Map<number, HTMLInputElement>());
+  const addRef = useRef<HTMLButtonElement>(null);
+  const focusAfterRemove = useRef<number | "add" | null>(null);
+  const removeExtra = (i: number) => {
+    const target = form.extras[i + 1] ?? form.extras[i - 1];
+    focusAfterRemove.current = target ? target.key : "add";
+    set({ extras: form.extras.filter((_, j) => j !== i) });
+  };
+  useEffect(() => {
+    const target = focusAfterRemove.current;
+    if (target === null) return;
+    focusAfterRemove.current = null;
+    (target === "add"
+      ? addRef.current
+      : labelRefs.current.get(target)
+    )?.focus();
+  }, [form.extras]);
   const updateExtra = (
     key: number,
     patch: { label?: string; amount?: string },
@@ -247,27 +273,33 @@ export default function FinishTripDialog({
         : [...removedIds, id],
     });
 
+  // Escape and Back both ask before throwing away the driver's edits
+  const mayClose = () =>
+    !!finished ||
+    !edited.current ||
+    confirmDialog({
+      title: "Discard this trip's costs?",
+      message: "The costs you entered are not saved until you finish the trip.",
+      confirmText: "Discard",
+      cancelText: "Keep editing",
+      danger: true,
+    });
+
   return (
     <Dialog
       labelledBy="finish-trip-title"
       onClose={onClose}
-      mayClose={() =>
-        !!finished ||
-        !edited.current ||
-        confirmDialog({
-          title: "Discard this trip's costs?",
-          message:
-            "The costs you entered are not saved until you finish the trip.",
-          confirmText: "Discard",
-          cancelText: "Keep editing",
-          danger: true,
-        })
-      }
+      mayClose={mayClose}
       className="w-[calc(100%-2rem)] max-w-2xl max-h-[90dvh] overflow-y-auto p-4 md:p-6"
     >
       {finished ? (
         <div className="flex flex-col gap-4">
-          <h2 id="finish-trip-title" className="text-2xl font-semibold">
+          <h2
+            id="finish-trip-title"
+            ref={finishedTitle}
+            tabIndex={-1}
+            className="text-2xl font-semibold outline-none"
+          >
             Trip finished
           </h2>
           <p className="text-gray-700">
@@ -326,6 +358,12 @@ export default function FinishTripDialog({
                 <Field
                   label={`Extra ${i + 1}`}
                   autoFocus
+                  ref={(el) => {
+                    if (el) labelRefs.current.set(x.key, el);
+                    return () => {
+                      labelRefs.current.delete(x.key);
+                    };
+                  }}
                   placeholder="Toll"
                   maxLength={60}
                   className="flex-1"
@@ -352,9 +390,7 @@ export default function FinishTripDialog({
                   type="button"
                   aria-label={`Remove extra ${i + 1}`}
                   className="mt-7 p-2 rounded-lg text-gray-700 hover:bg-gray-100"
-                  onClick={() =>
-                    set({ extras: form.extras.filter((e) => e.key !== x.key) })
-                  }
+                  onClick={() => removeExtra(i)}
                 >
                   <Trash2 className="w-5 h-5" />
                 </button>
@@ -363,6 +399,7 @@ export default function FinishTripDialog({
             {form.extras.length < MAX_EXTRAS && (
               <Button
                 type="button"
+                ref={addRef}
                 text="Add extra"
                 variant="ghost"
                 Icon={Plus}
@@ -412,7 +449,7 @@ export default function FinishTripDialog({
               type="button"
               text="Back"
               variant="outline"
-              onClick={onClose}
+              onClick={async () => (await mayClose()) && onClose()}
             />
             <Button
               type="submit"

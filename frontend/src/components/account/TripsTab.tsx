@@ -138,6 +138,7 @@ export default function TripsPage() {
         <div>
           <EmptyState
             title="No trips yet"
+            Heading="h3"
             action={
               <Button
                 text={groupId ? "Back to your group" : "Start or join a group"}

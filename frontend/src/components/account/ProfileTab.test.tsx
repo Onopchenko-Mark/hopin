@@ -54,6 +54,20 @@ test("an invalid name is reported on submit and not sent", async () => {
   expect(updateProfile).not.toHaveBeenCalled();
 });
 
+test("an invalid name moves focus to the field with its error", async () => {
+  fireEvent.change(nameField(), { target: { value: "Mark <3" } });
+  for (let i = 0; i < 2; i++) {
+    screen.getByRole("button", { name: "Save changes" }).focus();
+    save();
+    await vi.waitFor(() => expect(document.activeElement).toBe(nameField()));
+    expect(nameField().getAttribute("aria-describedby")).toBe("name-error");
+    expect(document.getElementById("name-error")?.textContent).toMatch(
+      /may only contain/,
+    );
+  }
+  expect(updateProfile).not.toHaveBeenCalled();
+});
+
 test("a valid name is sent as the backend stores it", async () => {
   fireEvent.change(nameField(), { target: { value: "  Zo\u00eb   O'Brien " } });
   save();

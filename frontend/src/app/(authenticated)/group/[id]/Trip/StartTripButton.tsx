@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CarFront } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
+import { focusMain } from "@/components/Dialog";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { setActiveTrip, useGroupStore } from "@/stores/GroupStore";
 
@@ -18,6 +19,8 @@ export default function StartTripButton() {
     setStarting(true);
     try {
       setActiveTrip(await tripApi.start(groupId));
+      // The button goes away with the trip
+      focusMain();
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not start the trip.",

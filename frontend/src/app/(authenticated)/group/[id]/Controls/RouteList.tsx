@@ -33,6 +33,7 @@ import UserInfo, { LocationButton } from "../MemberOverview/UserInfo";
 import { Route, RouteStop } from "@/types/route";
 import { Coordinates } from "@/types/location";
 import Button from "@/components/buttons/Button";
+import { focusMain } from "@/components/Dialog";
 import { routeStops, stopAnnouncements, stopLocation } from "@/lib/routeStops";
 import StartTripButton from "../Trip/StartTripButton";
 import EmptyState from "@/components/EmptyState";
@@ -214,8 +215,9 @@ const RouteList = () => {
 
   // Update route gives way to Start trip, each taking the focused button
   // away. A removed button fires no blur, so this stays set and the next
-  // action (or the group) gets focus instead of <body>. Focus left on the
-  // group itself, while the button was disabled saving, moves on as well.
+  // action, or without one (during a trip) the page's <main>, gets focus
+  // instead of <body>. Focus left on the group itself, while the button was
+  // disabled saving, moves on as well.
   const actions = useRef<HTMLDivElement>(null);
   const actionsFocused = useRef(false);
   useEffect(() => {
@@ -224,7 +226,37 @@ const RouteList = () => {
     if (!el || !actionsFocused.current) return;
     const at = document.activeElement;
     if (at !== el && el.contains(at)) return;
-    (el.querySelector<HTMLElement>("button:not(:disabled)") ?? el).focus();
+    const button = el.querySelector<HTMLElement>("button:not(:disabled)");
+    if (button) {
+      button.focus();
+    } else if (el.querySelector("button")) {
+      el.focus();
+    } else {
+      actionsFocused.current = false;
+      focusMain();
+    }
+  });
+
+  // A check-off or Undo pressed from the keyboard moves to another row, or
+  // goes: once the trip is saved, focus goes to the same kind of button,
+  // else the other kind, else <main>. Not if focus has moved on meanwhile.
+  const root = useRef<HTMLDivElement>(null);
+  const refocus = useRef<"checkoff" | "undo" | null>(null);
+  useEffect(() => {
+    const want = refocus.current;
+    if (saving || !want) return;
+    refocus.current = null;
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest("[data-trip-action]")) {
+      return;
+    }
+    const find = (role: string) =>
+      root.current?.querySelector<HTMLElement>(
+        `[data-trip-action="${role}"]:not(:disabled)`,
+      );
+    const target = find(want) ?? find(want === "undo" ? "checkoff" : "undo");
+    if (target) target.focus();
+    else focusMain();
   });
 
   // The list stays changed until saved, so a failure can be retried and no
@@ -263,17 +295,30 @@ const RouteList = () => {
       setSaving(false);
     }
   };
-  const stopButton = (text: string, doneStops: number, stopId?: string) => (
+  const stopButton = (
+    text: string,
+    doneStops: number,
+    role: "checkoff" | "undo",
+    stopId?: string,
+  ) => (
     <Button
       text={text}
       variant="outline"
       className="shrink-0 px-3 py-1 text-sm"
       disabled={saving}
-      onClick={() => setDoneStops(doneStops, stopId)}
+      data-trip-action={role}
+      onClick={(e) => {
+        // A mouse click on a button without focus leaves focus alone
+        refocus.current =
+          e.currentTarget === document.activeElement ? role : null;
+        setDoneStops(doneStops, stopId);
+      }}
     />
   );
   const checkOff =
-    trip && next && stopButton(checkOffText(next), done.length + 1, next.id);
+    trip &&
+    next &&
+    stopButton(checkOffText(next), done.length + 1, "checkoff", next.id);
   const colorOf = (participantId: string | null) =>
     trip?.participants.find((p) => p.id === participantId)?.color;
 
@@ -290,7 +335,10 @@ const RouteList = () => {
   }
 
   return (
-    <div className="w-full min-h-0 overflow-y-auto flex flex-col px-3 pb-3 gap-3 items-center">
+    <div
+      ref={root}
+      className="w-full min-h-0 overflow-y-auto flex flex-col px-3 pb-3 gap-3 items-center"
+    >
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -311,7 +359,7 @@ const RouteList = () => {
                   done
                   action={
                     i === done.length - 1 &&
-                    stopButton("Undo", done.length - 1, stop.id)
+                    stopButton("Undo", done.length - 1, "undo", stop.id)
                   }
                 />
               ))}

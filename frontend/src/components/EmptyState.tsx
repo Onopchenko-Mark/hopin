@@ -25,17 +25,24 @@ const RouteDoodle = () => (
   </svg>
 );
 
+// Heading defaults to h2, for a page under its h1; pass h3 under a dialog's
+// h2
 export default function EmptyState({
   title,
   children,
   action,
-}: React.PropsWithChildren<{ title: string; action?: React.ReactNode }>) {
+  Heading = "h2",
+}: React.PropsWithChildren<{
+  title: string;
+  action?: React.ReactNode;
+  Heading?: "h2" | "h3";
+}>) {
   return (
     <div className="flex flex-col items-center text-center gap-2 px-4 py-8">
       <RouteDoodle />
-      <h2 className="mt-2 font-heading text-lg font-semibold tracking-tight text-gray-900">
+      <Heading className="mt-2 font-heading text-lg font-semibold tracking-tight text-gray-900">
         {title}
-      </h2>
+      </Heading>
       <p className="font-body text-base text-gray-600 max-w-xs">{children}</p>
       {action && <div className="mt-3">{action}</div>}
     </div>

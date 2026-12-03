@@ -75,7 +75,11 @@ function UserAccount() {
     // Checked on submit only, so the field takes any input while typing
     const { name, error } = validateName(formData.name);
     setNameError(error);
-    if (error) return;
+    if (error) {
+      // Once its message shows, so the field is read with the error
+      setTimeout(() => nameField.current?.focus());
+      return;
+    }
 
     setIsSubmitting(true);
     try {
