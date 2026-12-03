@@ -5,10 +5,13 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type mapboxgl from "mapbox-gl";
+import toast from "react-hot-toast";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
+import { userApi } from "@/lib/apis/userAPI";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useMapStore } from "@/stores/MapStore";
 import { useUserStore } from "@/stores/UserStore";
@@ -53,14 +56,33 @@ const map = {
 };
 
 vi.mock("@/lib/apis/directionsAPI", () => ({ fetchRoute: vi.fn() }));
-// Picking a place, as the input does from its suggestions
+vi.mock("@/lib/apis/userAPI", () => ({
+  userApi: { setDestination: vi.fn() },
+}));
+vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
+// Picking a place, as the input does from its suggestions, or editing the
+// text in the field (which starts non-empty, so it can be cleared)
 vi.mock("@/components/inputs/LocationInput", () => ({
-  default: ({ onSelect }: { onSelect: (place: Place) => void }) =>
-    [library, park].map((place) => (
-      <button key={place.id} onClick={() => onSelect(place)}>
-        Pick {place.name}
-      </button>
-    )),
+  default: ({
+    onSelect,
+    onEdit,
+  }: {
+    onSelect: (place: Place) => void;
+    onEdit: () => void;
+  }) => (
+    <>
+      <input
+        aria-label="Enter destination"
+        defaultValue="L"
+        onChange={onEdit}
+      />
+      {[library, park].map((place) => (
+        <button key={place.id} onClick={() => onSelect(place)}>
+          Pick {place.name}
+        </button>
+      ))}
+    </>
+  ),
 }));
 
 const ann: User = { id: "ann", name: "Ann", color: "#123456" };
@@ -154,8 +176,17 @@ describe("the route preview to a picked place", () => {
     return resolve;
   };
 
+  const edit = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Enter destination"), {
+      target: { value },
+    });
+  const confirm = () =>
+    screen.queryByRole("button", { name: "Confirm destination" });
+
   beforeEach(() => {
     vi.mocked(fetchRoute).mockReset();
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(userApi.setDestination).mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
     useUserStore.setState({
       user: { ...ann, location: { latitude: 43.65, longitude: -79.38 } },
@@ -232,5 +263,63 @@ describe("the route preview to a picked place", () => {
     await act(async () => loaded(routeTo(library)));
     expect(pins).toEqual([]);
     expect(drawn.size).toBe(0);
+  });
+
+  test("a pick shows Confirm and the preview", async () => {
+    show();
+    answer(library);
+    await pick(library);
+    expect(confirm()).not.toBeNull();
+    expect(drawn.has("user-route")).toBe(true);
+  });
+
+  test.each(["Lib", ""])(
+    "editing the field to %j after a pick drops it",
+    async (value) => {
+      show();
+      answer(library);
+      await pick(library);
+      edit(value);
+      expect(confirm()).toBeNull();
+      expect(shown()).toEqual([]);
+      expect(drawn.has("user-route")).toBe(false);
+    },
+  );
+
+  test("an edit before the preview arrives keeps it off the map", async () => {
+    show();
+    const loaded = deferred();
+    await pick(library);
+    edit("Lib");
+    await act(async () => loaded(routeTo(library)));
+    expect(pins).toEqual([]);
+    expect(drawn.has("user-route")).toBe(false);
+  });
+
+  test("a preview that fails after an edit raises no error", async () => {
+    show();
+    let reject!: (error: Error) => void;
+    vi.mocked(fetchRoute).mockReturnValueOnce(
+      new Promise((_, r) => (reject = r)),
+    );
+    await pick(library);
+    edit("Lib");
+    await act(async () => reject(new Error("offline")));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test("Confirm saves the place picked after an edit", async () => {
+    show();
+    vi.mocked(userApi.setDestination).mockResolvedValue(ann);
+    answer(library);
+    await pick(library);
+    edit("Pa");
+    answer(park);
+    await pick(park);
+    fireEvent.click(confirm()!);
+    await waitFor(() =>
+      expect(userApi.setDestination).toHaveBeenCalledTimes(1),
+    );
+    expect(userApi.setDestination).toHaveBeenCalledWith(park);
   });
 });

@@ -19,6 +19,8 @@ import { useUserStore } from "@/stores/UserStore";
 type AutocompleteInputProps = {
   placeholder: string;
   onSelect: (result: Place) => void;
+  // Called when the user changes the text, not when a pick or reset sets it
+  onEdit?: () => void;
 };
 
 export type LocationInputRef = {
@@ -27,23 +29,16 @@ export type LocationInputRef = {
 };
 
 const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
-  ({ placeholder, onSelect }, ref) => {
+  ({ placeholder, onSelect, onEdit }, ref) => {
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<PlaceFeature[]>([]);
     const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
     const isSelectionInProgress = useRef(false);
     // Bumped to drop answers to searches that are no longer wanted
     const latestSearch = useRef(0);
-    const resultsRef = useRef<HTMLUListElement>(null);
     const wrapper = useRef<HTMLDivElement>(null);
     const listId = useId();
     const open = results.length > 0;
-
-    const closeResults = () => {
-      latestSearch.current++;
-      setResults([]);
-      setHighlightedIndex(-1);
-    };
 
     // Expose reset function to parent component
     useImperativeHandle(ref, () => ({
@@ -82,6 +77,19 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
       [],
     );
 
+    // Drops a search still waiting out the debounce, and the answer to one
+    // in flight, so neither reopens the list
+    const closeResults = () => {
+      debouncedFetchSuggestions.cancel();
+      latestSearch.current++;
+      setResults([]);
+      setHighlightedIndex(-1);
+    };
+    useEffect(
+      () => debouncedFetchSuggestions.cancel,
+      [debouncedFetchSuggestions],
+    );
+
     useEffect(() => {
       if (isSelectionInProgress.current) {
         isSelectionInProgress.current = false;
@@ -90,8 +98,18 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
       debouncedFetchSuggestions(query);
     }, [query, debouncedFetchSuggestions]);
 
+    // Focus stays in the input, so the browser does not scroll the list to
+    // the active option; keep it in view while the arrow keys move it
+    useEffect(() => {
+      if (highlightedIndex < 0) return;
+      document
+        .getElementById(`${listId}-${highlightedIndex}`)
+        ?.scrollIntoView?.({ block: "nearest" });
+    }, [highlightedIndex, listId]);
+
     const handleSelect = (place: PlaceFeature) => {
-      isSelectionInProgress.current = true;
+      // The query effect clears this, and runs only if the query changes
+      isSelectionInProgress.current = place.place_name !== query;
 
       const selectedResult: Place = {
         id: place.id,
@@ -140,14 +158,16 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
           }
           autoComplete="off"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            onEdit?.();
+          }}
           onKeyDown={handleKeyDown}
           onBlur={closeResults}
         />
 
         {open && (
           <ul
-            ref={resultsRef}
             id={listId}
             role="listbox"
             // Keeps focus in the input, so the list stays open until a

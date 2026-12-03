@@ -101,8 +101,19 @@ const LocationInputsSection = () => {
       if (previewing.current === place) drawRoute(preview, "user");
     } catch (error) {
       console.error("Failed to preview the route:", error);
-      toast.error("Could not preview the route to this place.");
+      if (previewing.current === place) {
+        toast.error("Could not preview the route to this place.");
+      }
     }
+  };
+
+  // An edit after a pick drops it, so Confirm saves only what the field shows
+  const handleEdit = () => {
+    if (!previewing.current) return;
+    previewing.current = null; // Also keeps a preview in flight from drawing
+    setDestination(null);
+    setDestinationChanged(false);
+    clearRoute("user");
   };
 
   return (
@@ -113,6 +124,7 @@ const LocationInputsSection = () => {
           ref={locationInputRef}
           placeholder="Enter destination"
           onSelect={handleSelect}
+          onEdit={handleEdit}
         />
         {destinationChanged && (
           <button

@@ -8,7 +8,8 @@
  *
  * @param callback - The function to debounce
  * @param wait - The number of milliseconds to delay
- * @returns A debounced version of the original function
+ * @returns A debounced version of the original function, whose cancel()
+ * drops a call still waiting to run
  *
  * @example
  * // Create a debounced version of a search function
@@ -26,12 +27,12 @@ const debounce = <A extends unknown[]>(
   wait: number,
 ) => {
   let timeoutId: number | undefined;
-  return (...args: A) => {
+  const debounced = (...args: A) => {
     window.clearTimeout(timeoutId);
-    timeoutId = window.setTimeout(() => {
-      callback(...args);
-    }, wait);
+    timeoutId = window.setTimeout(() => callback(...args), wait);
   };
+  debounced.cancel = () => window.clearTimeout(timeoutId);
+  return debounced;
 };
 
 export default debounce;
