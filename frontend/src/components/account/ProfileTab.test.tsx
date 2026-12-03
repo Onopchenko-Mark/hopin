@@ -69,8 +69,9 @@ test("a changed name makes leaving ask, until it is saved or undone", async () =
 
   fireEvent.change(nameField(), { target: { value: "Marko" } });
   save();
-  await vi.waitFor(() =>
-    expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy(),
-  );
-  expect(mayLeave()).toBe(true);
+  // The guard clears in an effect, which can run after the form closes
+  await vi.waitFor(() => {
+    expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
+    expect(mayLeave()).toBe(true);
+  });
 });

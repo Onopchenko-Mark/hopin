@@ -3,13 +3,22 @@
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import GoogleIcon from "@/components/GoogleIcon";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
 import DemoButton from "@/components/DemoButton";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
+  // A new key remounts the alert, so a repeated message is announced again
+  const [errorKey, setErrorKey] = useState(0);
+  const showError = (message: string) => {
+    setErrorMessage(message);
+    setErrorKey((key) => key + 1);
+  };
+  const [submitting, setSubmitting] = useState(false);
+  // Blocks a second submit fired before the disabled button renders
+  const inFlight = useRef(false);
   const googleEnabled = useGoogleSignIn();
 
   // Set when an expired or revoked session was signed out ("demo" for a
@@ -23,26 +32,34 @@ export default function SignIn() {
       );
     } else if (params.has("expired")) {
       setErrorMessage("Your session has expired. Please sign in again.");
+    } else if (params.get("error") === "GoogleEmail") {
+      setErrorMessage(
+        "Your Google account's email address cannot be used with HopIn. Please sign up with another email.",
+      );
     } else if (params.has("error")) {
       setErrorMessage("Google sign-in did not complete. Please try again.");
     }
   }, []);
 
   const handleCredentialSignIn = async (formData: FormData) => {
+    if (inFlight.current) return;
+    setErrorMessage("");
     const rawEmail = formData.get("email") as string;
     const password = formData.get("password") as string;
 
     const email = sanitizeEmail(rawEmail);
     if (!email) {
-      setErrorMessage("Please enter a valid email address");
+      showError("Please enter a valid email address");
       return;
     }
 
     if (!password) {
-      setErrorMessage("Please enter your password");
+      showError("Please enter your password");
       return;
     }
 
+    inFlight.current = true;
+    setSubmitting(true);
     try {
       const res = await signIn("credentials", {
         email: email,
@@ -50,19 +67,20 @@ export default function SignIn() {
         redirect: false,
       });
 
-      if (res?.error) {
-        setErrorMessage(res.error);
-      } else if (res?.ok) {
+      // The button stays disabled until the page navigates away
+      if (res?.ok && !res.error) {
         window.location.href = "/home";
+        return;
       }
+      showError(res?.error || "Failed to sign in");
     } catch (error: unknown) {
       console.error("SignIn error:", error);
-      if (error instanceof Error) {
-        setErrorMessage(error.message || "Failed to sign in");
-      } else {
-        setErrorMessage("Failed to sign in");
-      }
+      showError(
+        (error instanceof Error && error.message) || "Failed to sign in",
+      );
     }
+    inFlight.current = false;
+    setSubmitting(false);
   };
 
   const handleGoogleSignIn = async () => {
@@ -70,7 +88,7 @@ export default function SignIn() {
       await signIn("google", { callbackUrl: "/home" });
     } catch (error: unknown) {
       console.error("Google sign-in error:", error);
-      setErrorMessage("Failed to sign in with Google");
+      showError("Failed to sign in with Google");
     }
   };
 
@@ -106,16 +124,21 @@ export default function SignIn() {
           required
         />
         {errorMessage && (
-          <p role="alert" className="text-red-600 text-sm text-center">
+          <p
+            key={errorKey}
+            role="alert"
+            className="text-red-600 text-sm text-center"
+          >
             {errorMessage}
           </p>
         )}
 
         <button
-          className="border-1 border-gray-600 rounded-sm p-2 mt-8"
+          className="border-1 border-gray-600 rounded-sm p-2 mt-8 disabled:opacity-60"
           type="submit"
+          disabled={submitting}
         >
-          Sign In
+          {submitting ? "Signing in..." : "Sign In"}
         </button>
       </form>
       {googleEnabled && (

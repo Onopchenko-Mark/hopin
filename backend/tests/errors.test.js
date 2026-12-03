@@ -162,6 +162,11 @@ describe("auth input is validated", () => {
     ],
     ["sign-up with a malformed email", "signup", { ...valid, email: "ann@" }],
     [
+      "sign-up with HTML in the email",
+      "signup",
+      { ...valid, email: "<b>ann@example.com</b>" },
+    ],
+    [
       "sign-up with HTML in the name",
       "signup",
       { ...valid, name: "<b>Ann</b>" },

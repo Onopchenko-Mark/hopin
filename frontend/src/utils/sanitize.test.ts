@@ -27,6 +27,13 @@ test.each([
   [" Mark@Example.COM ", "mark@example.com"],
   ["<b>mark@example.com</b>", ""],
   ["mark@example", ""],
+  ["O'Brien@Acme.com", "o'brien@acme.com"],
+  ["ivan@site.xn--p1ai", "ivan@site.xn--p1ai"],
+  ["a@xn--80ak6aa92e.com", "a@xn--80ak6aa92e.com"],
+  ["ann@", ""],
+  ["a b@c.com", ""],
+  ['"a"@b.com', ""],
+  ["a@b.c1", ""],
 ])("sanitizeEmail(%j) is %j", (input, email) => {
   expect(sanitizeEmail(input)).toBe(email);
 });

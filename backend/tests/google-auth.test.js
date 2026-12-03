@@ -175,6 +175,25 @@ test.each([
   expect(user.name).toBe(stored);
 });
 
+test.each([
+  ["an apostrophe", "O'Brien@Acme.com", "o'brien@acme.com"],
+  ["a punycode TLD", "ivan@site.xn--p1ai", "ivan@site.xn--p1ai"],
+])("a Google email with %s signs in", async (_, email, stored) => {
+  const res = await googleSignIn({ idToken: idToken({ email }) });
+  expect(res.status).toBe(200);
+  const user = await prisma.user.findUnique({ where: { id: res.body.id } });
+  expect(user.email).toBe(stored);
+});
+
+test("a Google email with markup is refused", async () => {
+  const res = await googleSignIn({
+    idToken: idToken({ email: "<b>x@y.com</b>" }),
+  });
+  expect(res.status).toBe(400);
+  expect(res.body.error).toBe("The Google account has no usable email");
+  expect(await prisma.user.count()).toBe(1);
+});
+
 test("a Google email in another case signs in to the same account", async () => {
   const res = await googleSignIn({
     idToken: idToken({ email: "Victim@Example.COM" }),

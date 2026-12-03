@@ -2,7 +2,7 @@
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import GoogleIcon from "@/components/GoogleIcon";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { authApi } from "@/lib/apis/authAPI";
 import {
   validateName,
@@ -17,9 +17,22 @@ const afterSignUp = "/home";
 
 export default function SignUp() {
   const [errorMessage, setErrorMessage] = useState("");
+  // A new key remounts the alert, so a repeated message is announced again
+  const [errorKey, setErrorKey] = useState(0);
+  const showError = (message: string) => {
+    setErrorMessage(message);
+    setErrorKey((key) => key + 1);
+  };
+  const [submitting, setSubmitting] = useState(false);
+  // Set when the account exists but signing in to it failed
+  const [accountCreated, setAccountCreated] = useState(false);
+  // Blocks a second submit fired before the disabled button renders
+  const inFlight = useRef(false);
   const googleEnabled = useGoogleSignIn();
 
   const handleSignUp = async (formData: FormData) => {
+    if (inFlight.current) return;
+    setErrorMessage("");
     const rawName = formData.get("name") as string;
     const rawEmail = formData.get("email") as string;
     const password = formData.get("password") as string;
@@ -29,42 +42,60 @@ export default function SignUp() {
     const validPassword = validatePassword(password);
 
     if (nameError) {
-      setErrorMessage(nameError);
+      showError(nameError);
       return;
     }
 
     if (!email) {
-      setErrorMessage("Please enter a valid email address");
+      showError("Please enter a valid email address");
       return;
     }
 
     if (!validPassword.isValid) {
-      setErrorMessage(validPassword.message);
+      showError(validPassword.message);
       return;
     }
 
+    inFlight.current = true;
+    setSubmitting(true);
     try {
       await authApi.signup({ email, password, name });
+    } catch (err) {
+      // authApi.signup rethrows the server's message, e.g. that the email is
+      // taken or which rule the password breaks
+      showError(
+        err instanceof Error
+          ? err.message
+          : "Failed to sign up. Please try again.",
+      );
+      inFlight.current = false;
+      setSubmitting(false);
+      return;
+    }
+
+    // The button stays disabled until the page navigates away. If signing in
+    // fails, the account exists anyway, so the form is not offered again: a
+    // second sign-up would only say the email is taken.
+    let reason = "";
+    try {
       const res = await signIn("credentials", {
         email,
         password,
         redirect: false,
         callbackUrl: afterSignUp,
       });
-      if (res?.error) {
-        setErrorMessage(res.error);
-      } else if (res?.ok) {
-        window.location.href = afterSignUp; // Manual redirect after successful login
+      if (res?.ok && !res.error) {
+        window.location.href = afterSignUp;
+        return;
       }
+      reason = res?.error ?? "";
     } catch (err) {
-      // authApi.signup rethrows the server's message, e.g. that the email is
-      // taken or which rule the password breaks
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Failed to sign up. Please try again.",
-      );
+      reason = err instanceof Error ? err.message : "";
     }
+    setAccountCreated(true);
+    showError(
+      `Your account was created, but signing you in failed: ${reason || "Please try again."}`,
+    );
   };
   return (
     <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
@@ -109,17 +140,31 @@ export default function SignUp() {
         />
 
         {errorMessage && (
-          <p role="alert" className="text-red-600 text-sm text-center">
+          <p
+            key={errorKey}
+            role="alert"
+            className="text-red-600 text-sm text-center"
+          >
             {errorMessage}
           </p>
         )}
 
-        <button
-          className="border-1 border-gray-600 rounded-sm p-2 mt-8"
-          type="submit"
-        >
-          Sign Up
-        </button>
+        {accountCreated ? (
+          <Link
+            href="/"
+            className="border-1 border-gray-600 rounded-sm p-2 mt-8 text-center font-semibold"
+          >
+            Go to Sign In
+          </Link>
+        ) : (
+          <button
+            className="border-1 border-gray-600 rounded-sm p-2 mt-8 disabled:opacity-60"
+            type="submit"
+            disabled={submitting}
+          >
+            {submitting ? "Signing up..." : "Sign Up"}
+          </button>
+        )}
       </form>
       {googleEnabled && (
         <button

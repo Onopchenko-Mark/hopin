@@ -1,6 +1,7 @@
 import request from "supertest";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
+import { emailSchema } from "../utils/validateInput.js";
 import { TEST_PASSWORD, startServer } from "./helpers.js";
 
 let srv;
@@ -64,4 +65,29 @@ test("names in any script are accepted and whitespace is collapsed", async () =>
   const res = await signup("jose@example.com", name);
   expect(res.status).toBe(201);
   expect(res.body.user.name).toBe("Jos\u00e9 \u00d1u\u00f1ez 3");
+});
+
+test.each([
+  ["O'Brien@Acme.com", "o'brien@acme.com"],
+  ["ivan@site.xn--p1ai", "ivan@site.xn--p1ai"],
+  ["a@xn--80ak6aa92e.com", "a@xn--80ak6aa92e.com"],
+  ["ann@", undefined],
+  ["mark@example", undefined],
+  ["<b>mark@example.com</b>", undefined],
+  ["a b@c.com", undefined],
+  ['"a"@b.com', undefined],
+  ["a@b.c1", undefined],
+  [`${"a".repeat(250)}@b.com`, undefined],
+])("the email %j is read as %j", (input, email) => {
+  expect(emailSchema.safeParse(input).data).toBe(email);
+});
+
+test("an email with an apostrophe signs up and signs in", async () => {
+  expect((await signup("O'Brien@Acme.com", "Pat O'Brien")).status).toBe(201);
+  const res = await signin("o'brien@acme.com");
+  expect(res.status).toBe(200);
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: res.body.id },
+  });
+  expect(user.email).toBe("o'brien@acme.com");
 });

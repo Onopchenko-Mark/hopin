@@ -4,7 +4,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
 import DemoBanner from "./DemoBanner";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const signOut = vi.fn();
 const expiresAt = "2026-12-02T15:30:00.000Z";
@@ -21,7 +24,7 @@ test("a demo visitor sees when the demo is deleted and can end it to sign up", (
     timeStyle: "short",
   });
   expect(screen.getByRole("status").textContent).toContain(
-    `This is a demo account. It and everything in it will be deleted on ${when}.`,
+    `This is a demo account. On ${when} it and everything in it will be deleted.`,
   );
   fireEvent.click(screen.getByRole("button", { name: /sign up/ }));
   expect(signOut).toHaveBeenCalledExactlyOnceWith("/signup");
@@ -40,6 +43,21 @@ test("ending the demo shows that it is under way and cannot be clicked again", (
   signOut.mockClear();
   fireEvent.click(button);
   expect(signOut).not.toHaveBeenCalled();
+});
+
+test("a locale whose time ends in a period shows no double period", () => {
+  vi.spyOn(Date.prototype, "toLocaleString").mockReturnValue(
+    "Dec 3, 2026, 3:15 p.m.",
+  );
+  useUserStore.setState({
+    user: { id: "v", name: "Visitor", color: "red", demoExpiresAt: expiresAt },
+    signOut,
+    signingOut: false,
+  });
+  render(<DemoBanner />);
+  const text = screen.getByRole("status").textContent;
+  expect(text).toContain("Dec 3, 2026, 3:15 p.m.");
+  expect(text).not.toContain("..");
 });
 
 test("an account shows no banner", () => {

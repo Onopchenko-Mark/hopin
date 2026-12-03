@@ -3,6 +3,7 @@ import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { JWT } from "next-auth/jwt";
 import { headers } from "next/headers";
+import { postToBackend } from "@/lib/backendAuth";
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? "";
@@ -44,33 +45,25 @@ const authOptions = {
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
 
-        try {
-          const res = await fetch(`${BACKEND_URI}/api/auth/signin`, {
-            method: "POST",
+        const user = await postToBackend(
+          `${BACKEND_URI}/api/auth/signin`,
+          {
             headers: await backendHeaders(),
             body: JSON.stringify({
               email: credentials.email,
               password: credentials.password,
             }),
-          });
-
-          if (!res.ok) {
-            const body = await res.json().catch(() => null);
-            throw new Error(body?.error || "Failed to sign in");
-          }
-
-          const user = await res.json();
-          return {
-            id: user.id.toString(),
-            email: credentials.email,
-            accessToken: user.accessToken,
-          };
-        } catch (err) {
-          console.error("Credentials login failed:", err);
-
-          const e = err as { message?: string };
-          throw new Error(e.message ?? "Something went wrong during login.");
+          },
+          "Failed to sign in",
+        );
+        if (!user?.id || !user?.accessToken) {
+          throw new Error("Something went wrong during login.");
         }
+        return {
+          id: user.id.toString(),
+          email: credentials.email,
+          accessToken: user.accessToken,
+        };
       },
     }),
 
@@ -80,12 +73,14 @@ const authOptions = {
       name: "Demo",
       credentials: {},
       async authorize() {
-        const res = await fetch(`${BACKEND_URI}/api/auth/demo`, {
-          method: "POST",
-          headers: await backendHeaders(),
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error || "Failed to start the demo");
+        const body = await postToBackend(
+          `${BACKEND_URI}/api/auth/demo`,
+          { headers: await backendHeaders() },
+          "Failed to start the demo",
+        );
+        if (!body?.id || !body?.accessToken) {
+          throw new Error("Failed to start the demo");
+        }
         return { id: body.id, accessToken: body.accessToken };
       },
     }),
@@ -114,6 +109,9 @@ const authOptions = {
             body: JSON.stringify({ idToken: account.id_token }),
           });
 
+          // The token was valid but its email cannot be used; a retry never
+          // helps, so the sign-in card says why
+          if (res.status === 400) return "/?error=GoogleEmail";
           if (!res.ok) throw new Error("Backend Google auth failed");
 
           const user = await res.json();

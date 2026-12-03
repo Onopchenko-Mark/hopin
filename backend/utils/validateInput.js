@@ -8,13 +8,15 @@ export const text = () =>
   });
 
 // Emails are stored lowercase, so the same address in another case is the
-// same account
+// same account. The pattern allows ' (Google Workspace usernames) and
+// punycode TLDs but still leaves no room for markup. Keep it in sync with
+// frontend/src/utils/sanitize.ts.
 export const emailSchema = text()
   .trim()
   .toLowerCase()
   .max(254, "must be at most 254 characters")
   .regex(
-    /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
+    /^[a-z0-9._%+'-]+@[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/,
     "is not a valid email address",
   );
 

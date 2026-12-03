@@ -89,3 +89,14 @@ test.each([
   expect(screen.getByText(message)).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
+
+test("a Google account whose email cannot be used says so", () => {
+  window.history.replaceState(null, "", "/?error=GoogleEmail");
+  renderAt("/", <SignIn />);
+  expect(
+    screen.getByText(
+      "Your Google account's email address cannot be used with HopIn. Please sign up with another email.",
+    ),
+  ).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});

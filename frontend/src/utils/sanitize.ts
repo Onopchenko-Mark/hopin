@@ -17,10 +17,13 @@ export function validateName(input: string) {
 }
 
 // Emails are case-insensitive; the backend stores them lowercase. The same
-// pattern as the backend's, which leaves no room for markup.
+// pattern as the backend's: it allows ' (Google Workspace usernames) and
+// punycode TLDs but still leaves no room for markup.
 export function sanitizeEmail(email: string) {
   const sanitized = (email ?? "").trim().toLowerCase();
-  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(sanitized)
+  return /^[a-z0-9._%+'-]+@[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(
+    sanitized,
+  )
     ? sanitized
     : "";
 }
