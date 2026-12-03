@@ -6,7 +6,8 @@
 # Host ports can be changed with FRONTEND_PORT, BACKEND_PORT, POSTGRES_PORT and
 # REDIS_PORT (defaults 3000, 8080, 5432, 6379). Compose sets the container
 # addresses and the localhost URLs below, so the .env files need no edits when
-# a port changes.
+# a port changes. Every port is published on 127.0.0.1 only, because the
+# local secrets in the .env.example files are public.
 
 services:
   frontend:
@@ -19,7 +20,7 @@ services:
       SERVER_INTERNAL_URI: http://backend:8080
       NEXTAUTH_URL: http://localhost:${FRONTEND_PORT:-3000}
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
       backend:
         condition: service_healthy
@@ -50,7 +51,7 @@ services:
       REDIS_URL: redis://cache:6379
       CLIENT_URI: http://localhost:${FRONTEND_PORT:-3000}
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     volumes:
       # Uploaded avatars survive container rebuilds
       - uploads:/app/uploads

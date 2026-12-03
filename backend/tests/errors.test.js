@@ -160,6 +160,16 @@ describe("auth input is validated", () => {
       "signup",
       { ...valid, password: "password" },
     ],
+    [
+      "sign-up with a password over 72 bytes",
+      "signup",
+      { ...valid, password: "Passw0rd!" + "x".repeat(64) },
+    ],
+    [
+      "sign-up with a password under 72 characters but over 72 bytes",
+      "signup",
+      { ...valid, password: "Aa1!" + "\u00e9".repeat(35) },
+    ],
     ["sign-up with a malformed email", "signup", { ...valid, email: "ann@" }],
     [
       "sign-up with HTML in the email",
@@ -187,6 +197,18 @@ describe("auth input is validated", () => {
     const res = await request(srv.server).post(`/api/auth/${route}`).send(body);
     expectJsonError(res, 400);
     expect(await prisma.user.count()).toBe(0);
+  });
+
+  // bcrypt would ignore everything after the 72nd byte
+  test("a sign-up password over 72 bytes is refused with why", async () => {
+    const res = await request(srv.server)
+      .post("/api/auth/signup")
+      .send({ ...valid, password: "Passw0rd!" + "x".repeat(64) });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error:
+        "password: must be at most 72 bytes (72 plain characters, fewer with accents or emoji)",
+    });
   });
 
   test("the message names the field and the rule", async () => {

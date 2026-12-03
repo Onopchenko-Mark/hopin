@@ -13,7 +13,12 @@ import {
 } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
-import { startServer } from "./helpers.js";
+import {
+  TEST_PASSWORD,
+  connectSocket,
+  createUser,
+  startServer,
+} from "./helpers.js";
 
 // Google's signing key is replaced by a local one, so verifyIdToken runs its
 // real signature, issuer, expiry and audience checks offline.
@@ -125,8 +130,16 @@ describe("forged Google sign-in is rejected", () => {
   });
 });
 
+const me = (token) =>
+  request(srv.server)
+    .get("/api/auth/me")
+    .set("Authorization", `Bearer ${token}`);
+const passwordOf = async (id) =>
+  (await prisma.user.findUnique({ where: { id }, select: { password: true } }))
+    .password;
+
 describe("valid Google sign-in", () => {
-  test("links to the existing account without renaming it", async () => {
+  test("takes over an unverified password account", async () => {
     const res = await googleSignIn({
       idToken: idToken(),
       email: "someone-else@example.com",
@@ -134,18 +147,44 @@ describe("valid Google sign-in", () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(victim.id);
-    expect(await prisma.user.findUnique({ where: { id: victim.id } })).toEqual(
-      victim,
-    );
+    expect(
+      await prisma.user.findUnique({ where: { id: victim.id } }),
+    ).toMatchObject({ name: "Victim", emailVerified: true });
+    expect(await passwordOf(victim.id)).toBeNull();
 
-    const me = await request(srv.server)
-      .get("/api/auth/me")
-      .set("Authorization", `Bearer ${res.body.accessToken}`);
-    expect(me.status).toBe(200);
-    expect(me.body).toMatchObject({
+    const after = await me(res.body.accessToken);
+    expect(after.status).toBe(200);
+    expect(after.body).toMatchObject({
       id: victim.id,
       email: "victim@example.com",
     });
+  });
+
+  // Whoever signed up with the address never proved it was theirs
+  test("revokes the sessions of whoever signed up with the email", async () => {
+    const squatter = await createUser({ email: "squatted@example.com" });
+    const socket = await connectSocket(srv, squatter.token);
+    const closed = new Promise((resolve) => socket.once("disconnect", resolve));
+
+    const res = await googleSignIn({
+      idToken: idToken({ email: "squatted@example.com" }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(squatter.user.id);
+    await closed;
+    expect((await me(squatter.token)).status).toBe(401);
+    expect((await me(res.body.accessToken)).status).toBe(200);
+    const signin = await request(srv.server)
+      .post("/api/auth/signin")
+      .send({ email: "squatted@example.com", password: TEST_PASSWORD });
+    expect(signin.status).toBe(401);
+  });
+
+  test("a verified account is not reset", async () => {
+    const first = await googleSignIn({ idToken: idToken() });
+    const second = await googleSignIn({ idToken: idToken() });
+    expect(second.status).toBe(200);
+    expect((await me(first.body.accessToken)).status).toBe(200);
   });
 
   test("creates a user from the verified email and name", async () => {
@@ -156,7 +195,11 @@ describe("valid Google sign-in", () => {
     const user = await prisma.user.findUnique({
       where: { email: "new@example.com" },
     });
-    expect(user).toMatchObject({ id: res.body.id, name: "New Person" });
+    expect(user).toMatchObject({
+      id: res.body.id,
+      name: "New Person",
+      emailVerified: true,
+    });
     expect(await prisma.user.count()).toBe(2);
   });
 });

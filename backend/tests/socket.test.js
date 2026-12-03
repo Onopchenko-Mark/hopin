@@ -25,6 +25,7 @@ import {
   TEST_PASSWORD,
   connectSocket,
   createUser,
+  failTokenLookups,
   startServer,
 } from "./helpers.js";
 
@@ -33,7 +34,10 @@ const open = [];
 beforeAll(async () => {
   srv = await startServer();
 });
-afterEach(() => open.splice(0).forEach((s) => s.close()));
+afterEach(() => {
+  vi.restoreAllMocks();
+  open.splice(0).forEach((s) => s.close());
+});
 afterAll(() => srv.close());
 
 const connect = async (token) => {
@@ -102,13 +106,20 @@ describe("handshake", () => {
   test("rejects a refresh-type token even if its jti is stored", async () => {
     const { user } = await createUser();
     const jti = randomUUID();
-    await redisClient.set(`jti:${jti}`, "1");
+    await redisClient.set(`jti:${jti}`, user.id);
     const token = jwt.sign(
       { id: user.id, email: user.email, type: "refresh", jti },
       process.env.JWT_SECRET,
       { expiresIn: "7d" },
     );
     await expect(connect(token)).rejects.toThrow("Authentication error");
+  });
+
+  test("an outage is refused as a server error, not an authentication one", async () => {
+    const a = await createUser();
+    failTokenLookups();
+    await expect(connect(a.token)).rejects.toThrow("Server error");
+    await expect(connect("not-a-jwt")).rejects.toThrow("Authentication error");
   });
 
   test("rejects a validly signed token that was never issued", async () => {
@@ -158,18 +169,19 @@ describe("handshake", () => {
     expect(keptGot.map((e) => e.event)).not.toContain(E.SIGNED_OUT);
   });
 
-  test("signing in again closes the sockets of the replaced token", async () => {
+  // Signin does not trust a token it is sent, so the header ends nothing
+  test("signing in again leaves the other sessions connected", async () => {
     const a = await createUser();
     const socket = await connect(a.token);
     const got = record(socket);
-    const closed = next(socket, "disconnect");
     const res = await as(a.token)
       .post("/api/auth/signin")
       .send({ email: a.user.email, password: TEST_PASSWORD });
     expect(res.status).toBe(200);
-    expect(await closed).toBe("io server disconnect");
+    await settle();
+    expect(socket.connected).toBe(true);
     expect(got.map((e) => e.event)).not.toContain(E.SIGNED_OUT);
-    await expect(connect(a.token)).rejects.toThrow("Authentication error");
+    await connect(a.token);
   });
 });
 

@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { prisma } from "./prisma.js";
 import { SocketEvents } from "./socket-events.js";
 import { blacklistToken } from "../middleware/auth.js";
-import { verifyJWT } from "../utils/jwt.js";
+import { InvalidTokenError, verifyJWT } from "../utils/jwt.js";
 import { logger } from "./logger.js";
 
 // Set by setupSocketServer; controllers emit through it.
@@ -109,25 +109,31 @@ export const setupSocketServer = (server) => {
     },
   });
 
-  // Same checks as REST (revocation, token type and jti), plus the account
-  // must still exist.
+  // Same checks as REST (revocation, token type, jti and a live account),
+  // and the account's group is loaded with it
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (typeof token !== "string" || !token) {
       return next(new Error("Authentication token missing"));
     }
     try {
-      if (await blacklistToken.isBlacklisted(token)) throw new Error("revoked");
+      if (await blacklistToken.isBlacklisted(token)) {
+        throw new InvalidTokenError("revoked");
+      }
       const claims = await verifyJWT(token, false);
       const user = await prisma.user.findUnique({
         where: { id: claims.id },
         select: { id: true, groupId: true },
       });
-      if (!user) throw new Error("user not found");
+      if (!user) throw new InvalidTokenError("user not found");
       const { jti, exp } = claims;
       socket.data = { userId: user.id, groupId: user.groupId, jti, exp };
-    } catch {
-      return next(new Error("Authentication error"));
+    } catch (err) {
+      if (err instanceof InvalidTokenError) {
+        return next(new Error("Authentication error"));
+      }
+      logger.error({ err }, "Socket handshake failed");
+      return next(new Error("Server error"));
     }
     // Counted with no await in between, so parallel handshakes cannot pass
     // the cap. A client gone meanwhile never connects, so is not counted.

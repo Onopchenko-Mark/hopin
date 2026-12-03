@@ -41,9 +41,14 @@ export const nameSchema = text()
 export const toNameChars = (value) =>
   String(value ?? "").replace(/[^\p{L}\p{M}\p{N} ,.'-]/gu, " ");
 
+// bcrypt only hashes the first 72 bytes, so refuse what it would ignore
+const MAX_PASSWORD_BYTES = 72;
 export const newPasswordSchema = text()
   .min(8, "must be at least 8 characters long")
-  .max(128, "must be at most 128 characters")
+  .refine(
+    (p) => Buffer.byteLength(p, "utf8") <= MAX_PASSWORD_BYTES,
+    `must be at most ${MAX_PASSWORD_BYTES} bytes (${MAX_PASSWORD_BYTES} plain characters, fewer with accents or emoji)`,
+  )
   .regex(/[a-z]/, "must include a lowercase letter")
   .regex(/[A-Z]/, "must include an uppercase letter")
   .regex(/\d/, "must include a number")

@@ -1,9 +1,11 @@
 import http from "node:http";
 import bcrypt from "bcrypt";
 import { io as ioClient } from "socket.io-client";
+import { vi } from "vitest";
 import { createApp } from "../app.js";
 import { setupSocketServer } from "../lib/socket.js";
 import { prisma } from "../lib/prisma.js";
+import redisClient from "../lib/redis.js";
 import { signJWT } from "../utils/jwt.js";
 
 export const TEST_PASSWORD = "Password123!";
@@ -23,6 +25,17 @@ export async function createUser({ name = "Test User", email } = {}) {
   });
   const token = await signJWT(user.id, user.email);
   return { user, token };
+}
+
+// Makes Redis fail the lookups of issued tokens as in an outage, leaving
+// every other read alone. vi.restoreAllMocks() ends it.
+export function failTokenLookups() {
+  const get = redisClient.get.bind(redisClient);
+  vi.spyOn(redisClient, "get").mockImplementation((key) =>
+    key.startsWith("jti:")
+      ? Promise.reject(new Error("Socket closed unexpectedly"))
+      : get(key),
+  );
 }
 
 // Starts the app with Socket.IO on an ephemeral port. Pass `server` to

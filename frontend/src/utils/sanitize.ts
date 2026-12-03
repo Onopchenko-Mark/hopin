@@ -40,6 +40,15 @@ export function validatePassword(password: string) {
     };
   }
 
+  // The server hashes only the first 72 bytes, so it refuses longer ones
+  if (new TextEncoder().encode(password).length > 72) {
+    return {
+      isValid: false,
+      message:
+        "Password can be at most 72 bytes long (72 plain characters, fewer with accents or emoji)",
+    };
+  }
+
   if (!/(?=.*[a-z])/.test(password)) {
     return {
       isValid: false,
@@ -58,13 +67,6 @@ export function validatePassword(password: string) {
     return {
       isValid: false,
       message: "Password must include at least one number",
-    };
-  }
-
-  if (!/(?=.*[@$!%*?&])/.test(password)) {
-    return {
-      isValid: false,
-      message: "Password must include at least one special character (@$!%*?&)",
     };
   }
 

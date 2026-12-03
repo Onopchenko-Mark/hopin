@@ -27,7 +27,7 @@ cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
 
-Open http://localhost:3000 and sign up with an email and password. Every other setting has a working local default, and each variable is described in the two `.env.example` files. Google sign-in (`GOOGLE_CLIENT_ID`) and Stripe donations (`STRIPE_ENABLED`) are optional and off by default.
+Open http://localhost:3000 and sign up with an email and password. Every other setting has a working local default, and each variable is described in the two `.env.example` files. Google sign-in (`GOOGLE_CLIENT_ID`) and Stripe donations (`STRIPE_ENABLED`) are optional and off by default. Signing in with Google to an account that was created with a password makes Google its only way to sign in and signs out its other sessions, because nothing proved that whoever chose the password owns the email.
 
 - Busy ports: set `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT` or `REDIS_PORT` (defaults 3000, 8080, 5432, 6379), for example `FRONTEND_PORT=13000 BACKEND_PORT=18080 docker compose up --build`. Compose derives the URLs the apps need from these, so the `.env` files stay as they are.
 - Hot reload: `docker compose up --build --watch` syncs edits in `backend/` and `frontend/` into the running containers.

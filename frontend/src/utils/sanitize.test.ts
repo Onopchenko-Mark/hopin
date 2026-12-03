@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { sanitizeEmail, validateName } from "./sanitize";
+import { sanitizeEmail, validateName, validatePassword } from "./sanitize";
 
 test.each([
   ["Mark Onopchenko", "Mark Onopchenko"],
@@ -36,4 +36,16 @@ test.each([
   ["a@b.c1", ""],
 ])("sanitizeEmail(%j) is %j", (input, email) => {
   expect(sanitizeEmail(input)).toBe(email);
+});
+
+test("a password may be at most 72 bytes", () => {
+  const tooLong = {
+    isValid: false,
+    message:
+      "Password can be at most 72 bytes long (72 plain characters, fewer with accents or emoji)",
+  };
+  expect(validatePassword("Aa1!" + "x".repeat(68)).isValid).toBe(true);
+  expect(validatePassword("Aa1!" + "x".repeat(69))).toEqual(tooLong);
+  // 39 characters, but 74 bytes
+  expect(validatePassword("Aa1!" + "\u00e9".repeat(35))).toEqual(tooLong);
 });

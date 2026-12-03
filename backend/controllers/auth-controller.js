@@ -1,9 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { broadcastUserUpdate } from "../lib/groups.js";
-import { invalidateJWT, signJWT } from "../utils/jwt.js";
-import { blacklistToken } from "../middleware/auth.js";
-import { disconnectToken, io, userRoom } from "../lib/socket.js";
+import { invalidateJWT, revokeUserTokens, signJWT } from "../utils/jwt.js";
+import {
+  disconnectToken,
+  disconnectUser,
+  io,
+  userRoom,
+} from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import bcrypt from "bcrypt";
 import {
@@ -36,7 +40,9 @@ const nameFromGoogle = (name, email) => {
 // Google authentication. The NextAuth server forwards the ID token Google
 // issued; the identity comes only from its verified payload, never from the
 // request body. A verified Google email signs in to (links) an existing
-// account with that email, or creates one.
+// account with that email, or creates one. Nothing proved that whoever
+// signed up with a password owns the email, so the first such link removes
+// the password and signs out every session the account had.
 export async function googleAuth(req, res) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) {
@@ -71,10 +77,19 @@ export async function googleAuth(req, res) {
     // Keep the name of an existing account
     const user = await prisma.user.upsert({
       where: { email },
-      create: { id, email, name, color: userColor(id) },
+      create: { id, email, name, color: userColor(id), emailVerified: true },
       update: {},
       select: { id: true, email: true },
     });
+    // Before signing, so the new token is not revoked with the old ones
+    const { count: claimed } = await prisma.user.updateMany({
+      where: { id: user.id, emailVerified: false },
+      data: { password: null, emailVerified: true },
+    });
+    if (claimed > 0) {
+      await revokeUserTokens(user.id);
+      disconnectUser(user.id);
+    }
 
     // Generate a JWT token for the user
     const token = await signJWT(user.id, user.email);
@@ -165,13 +180,6 @@ export async function signin(req, res) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
 
-    // Invalidate old token (rotate jti on login)
-    const oldToken = req.headers["authorization"]?.split(" ")[1];
-    if (oldToken) {
-      await invalidateJWT(oldToken);
-      await disconnectToken(oldToken);
-    }
-
     const token = await signJWT(user.id, user.email);
 
     await resetFailAttempts(req);
@@ -250,9 +258,10 @@ export async function getCurrentUser(req, res) {
 // User signout. The last position is forgotten as well, and the group told
 // so their maps drop the marker. That happens after the token is revoked, so
 // a position update sent with it can no longer arrive afterwards. A demo
-// visitor cannot sign in again, so their demo is deleted right away. Other
-// tabs on the same token are told it was a sign-out, not an expiry, and the
-// user's other signed-in devices are asked to send their position again.
+// visitor cannot sign in again, so their demo is deleted right away instead.
+// Other tabs on the same token are told it was a sign-out, not an expiry,
+// and the user's other signed-in devices are asked to send their position
+// again.
 export async function signout(req, res) {
   try {
     // Get the JWT token from the request
@@ -260,18 +269,19 @@ export async function signout(req, res) {
 
     if (token) {
       await invalidateJWT(token);
-      // Add token to blacklist using the shared function
-      await blacklistToken.add(token);
       await disconnectToken(token, SocketEvents.SIGNED_OUT);
     }
 
-    await prisma.user.updateMany({
-      where: { id: req.user.id },
-      data: { location: Prisma.DbNull },
-    });
-    await broadcastUserUpdate(req.user.id, "locationUpdate");
-    if (req.user.demo) await endDemo(req.user.id);
-    else io.to(userRoom(req.user.id)).emit(SocketEvents.RESEND_LOCATION);
+    if (req.user.demo) {
+      await endDemo(req.user.id);
+    } else {
+      await prisma.user.updateMany({
+        where: { id: req.user.id },
+        data: { location: Prisma.DbNull },
+      });
+      await broadcastUserUpdate(req.user.id, "locationUpdate");
+      io.to(userRoom(req.user.id)).emit(SocketEvents.RESEND_LOCATION);
+    }
 
     // Set cache control headers to prevent caching of authenticated pages
     res.set({

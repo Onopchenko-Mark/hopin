@@ -131,6 +131,14 @@ describe("http", () => {
       },
     ],
     [
+      "for a deleted account",
+      async () => {
+        const { user, token } = await createUser();
+        await prisma.user.delete({ where: { id: user.id } });
+        return token;
+      },
+    ],
+    [
       "signed out",
       async () => {
         const { token } = await createUser();

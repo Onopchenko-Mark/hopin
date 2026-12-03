@@ -1,29 +1,11 @@
 import jwt from "jsonwebtoken";
 import redisClient from "../lib/redis.js";
-import { verifyJWT } from "../utils/jwt.js";
+import { InvalidTokenError, verifyJWT } from "../utils/jwt.js";
 import { HttpError } from "../utils/httpError.js";
 import { logger } from "../lib/logger.js";
 
-// Redis-based token blacklist for production scalability
+// Tokens ended by signing out, listed by invalidateJWT
 export const blacklistToken = {
-  add: async (token) => {
-    try {
-      // Extract expiry from token to set TTL
-      const decoded = jwt.decode(token);
-      const exp = decoded?.exp;
-      const jti = decoded?.jti;
-
-      if (!jti) return;
-
-      const ttl = exp ? exp - Math.floor(Date.now() / 1000) : 24 * 60 * 60;
-      if (ttl > 0) {
-        await redisClient.set(`blacklist:jti:${jti}`, "1", { EX: ttl });
-      }
-    } catch (error) {
-      logger.error({ err: error }, "Error blacklisting token");
-    }
-  },
-
   isBlacklisted: async (token) => {
     try {
       const decoded = jwt.decode(token);
@@ -63,9 +45,10 @@ export async function authenticateToken(req, res, next) {
     const user = await verifyJWT(token, false); // Verify as access token
     req.user = user;
     next();
-  } catch {
+  } catch (err) {
     // 401, not 403: the client signs out on it, while a 403 is about what
-    // a valid user may not do
+    // a valid user may not do. An outage says nothing about the token.
+    if (!(err instanceof InvalidTokenError)) return next(err);
     return next(new HttpError(401, "Invalid or expired token"));
   }
 }

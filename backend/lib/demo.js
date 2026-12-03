@@ -243,8 +243,17 @@ async function deleteDemoUsers(ids) {
 }
 
 // Ends a visitor's demo right away (signing out, deleting the account).
-// False if the visitor does not exist.
+// False if the visitor does not exist. The demo is marked as ended first, so
+// if the deletion is cut short its token is refused and the next sweep
+// deletes what is left.
 export async function endDemo(visitorId) {
+  await prisma.user.updateMany({
+    where: {
+      OR: [{ id: visitorId }, { demoVisitorId: visitorId }],
+      demoExpiresAt: { not: null },
+    },
+    data: { demoExpiresAt: new Date() },
+  });
   const riders = await prisma.user.findMany({
     where: { demoVisitorId: visitorId },
     select: { id: true },

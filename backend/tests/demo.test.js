@@ -1,6 +1,14 @@
 import request from "supertest";
 import jwt from "jsonwebtoken";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
@@ -24,7 +32,10 @@ const sockets = [];
 beforeAll(async () => {
   srv = await startServer();
 });
-afterEach(() => sockets.splice(0).forEach((s) => s.close()));
+afterEach(() => {
+  vi.restoreAllMocks();
+  sockets.splice(0).forEach((s) => s.close());
+});
 afterAll(() => srv.close());
 
 const as = (token) =>
@@ -330,6 +341,15 @@ describe("an ended demo", () => {
     );
   });
 
+  test("an outage while checking a live demo is a 500, not its end", async () => {
+    const { token } = await demo();
+    vi.spyOn(prisma.user, "count").mockRejectedValueOnce(
+      Object.assign(new Error("pool timeout"), { code: "P2024" }),
+    );
+    expect((await as(token).post("/api/auth/validate-token")).status).toBe(500);
+    expect((await as(token).post("/api/auth/validate-token")).status).toBe(200);
+  });
+
   test("is deleted by the sweep with every row and Redis key", async () => {
     // A real account with a group, destination and trip, which must stay
     const real = await createUser();
@@ -591,6 +611,49 @@ describe("a demo visitor", () => {
     });
     expect(await prisma.user.findFirst()).toMatchObject({ id: real.user.id });
     expect((await as(d.token).get("/api/auth/me")).status).toBe(401);
+  });
+
+  // The token is revoked by then, so nobody can ask again
+  test.each([
+    ["signing out", (d) => as(d.token).post("/api/auth/signout")],
+    ["deleting the account", (d) => as(d.token).delete(`/api/users/${d.id}`)],
+  ])("a failed end by %s leaves the demo to the next sweep", async (_, end) => {
+    const before = await countRows();
+    const d = await demo();
+    vi.spyOn(prisma.trip, "deleteMany").mockRejectedValueOnce(
+      new Error("deadlock"),
+    );
+    expect((await end(d)).status).toBe(500);
+    const now = new Date();
+    expect(
+      await prisma.user.count({
+        where: {
+          OR: [{ id: d.id }, { demoVisitorId: d.id }],
+          demoExpiresAt: { gt: now },
+        },
+      }),
+    ).toBe(0);
+    expect((await end(d)).status).toBe(401);
+    expect(await sweepDemos()).toBe(4);
+    expect(await countRows()).toEqual(before);
+  });
+
+  test("a sign-out cut short after the visitor is deleted", async () => {
+    const before = await countRows();
+    const d = await demo();
+    const real = prisma.$transaction.bind(prisma);
+    vi.spyOn(prisma, "$transaction")
+      .mockImplementationOnce(real)
+      .mockRejectedValueOnce(new Error("deadlock"));
+    expect((await as(d.token).post("/api/auth/signout")).status).toBe(500);
+    expect(await prisma.user.count({ where: { id: d.id } })).toBe(0);
+    expect(
+      await prisma.user.count({
+        where: { demoVisitorId: d.id, demoExpiresAt: { gt: new Date() } },
+      }),
+    ).toBe(0);
+    expect(await sweepDemos()).toBe(3);
+    expect(await countRows()).toEqual(before);
   });
 
   test("cannot upload a picture or send a position, but can rename", async () => {

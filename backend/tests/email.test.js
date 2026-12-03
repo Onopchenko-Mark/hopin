@@ -23,6 +23,8 @@ test("emails are stored lowercase and sign in in any case", async () => {
   expect((await signup("  Ann.Lee@Example.COM ")).status).toBe(201);
   const user = await prisma.user.findFirstOrThrow();
   expect(user.email).toBe("ann.lee@example.com");
+  // Nothing proved the address is theirs
+  expect(user.emailVerified).toBe(false);
 
   for (const email of ["ann.lee@example.com", "ANN.LEE@EXAMPLE.COM"]) {
     const res = await signin(email);
