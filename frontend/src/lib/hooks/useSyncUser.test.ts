@@ -14,8 +14,11 @@ import { useSyncUser } from "./useSyncUser";
 import useLocation from "./useLocation";
 
 const here = { latitude: 43.66, longitude: -79.39 };
+vi.mock("react-hot-toast", () => ({
+  default: { error: vi.fn(), dismiss: vi.fn() },
+}));
 vi.mock("./useLocation", () => ({
-  default: vi.fn(() => here),
+  default: vi.fn(() => ({ location: here, error: null })),
   forgetStoredLocation: vi.fn(),
 }));
 const signedIn = { data: { accessToken: "t" }, status: "authenticated" };
@@ -36,7 +39,6 @@ vi.mock("@/lib/apis/authAPI", () => ({
 vi.mock("@/lib/apis/userAPI", () => ({
   userApi: { updateLocation: vi.fn() },
 }));
-vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
 vi.mock("@/stores/GroupStore", async (original) => ({
   ...(await original()),
   getUserGroup: vi.fn(),
@@ -140,4 +142,18 @@ test.each([
   await waitFor(() => expect(userApi.updateLocation).toHaveBeenCalled());
   await act(async () => {});
   expect(toast.error).toHaveBeenCalledTimes(n);
+});
+
+test("a blocked location is told once, and only in a group", async () => {
+  vi.mocked(useLocation).mockReturnValue({ location: null, error: "denied" });
+  renderHook(() => useSyncUser());
+  await waitFor(() => expect(useUserStore.getState().user?.id).toBe("me"));
+  expect(toast.error).not.toHaveBeenCalled();
+
+  act(() => useGroupStore.setState({ group }));
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/^Location is blocked/),
+    expect.objectContaining({ id: "location-off" }),
+  );
+  expect(userApi.updateLocation).not.toHaveBeenCalled();
 });

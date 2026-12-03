@@ -9,7 +9,14 @@ import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
 
-const UserInfo = ({ user }: { user: User | null }) => {
+// noLocation says what a missing location means where the member is shown
+const UserInfo = ({
+  user,
+  noLocation = "Location not shared",
+}: {
+  user: User | null;
+  noLocation?: string;
+}) => {
   const curUser = useUserStore((s) => s.user);
 
   if (!user) return null;
@@ -33,9 +40,14 @@ const UserInfo = ({ user }: { user: User | null }) => {
         ) : (
           <UserCircle2 className="w-8 h-8 text-gray-500" />
         )}
-        <div className="flex items-center gap-1.5 text-base text-gray-800">
-          {displayName}
-          {user.isSupporter && <SupporterCrown />}
+        <div className="flex flex-col items-start min-w-0">
+          <div className="flex items-center gap-1.5 text-base text-gray-800">
+            {displayName}
+            {user.isSupporter && <SupporterCrown />}
+          </div>
+          {!user.location && (
+            <div className="label text-gray-500">{noLocation}</div>
+          )}
         </div>
       </div>
       <LocationButton location={user.location} name={displayName} />

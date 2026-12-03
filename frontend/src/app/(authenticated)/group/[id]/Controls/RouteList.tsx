@@ -33,13 +33,14 @@ import UserInfo, { LocationButton } from "../MemberOverview/UserInfo";
 import { Route, RouteStop } from "@/types/route";
 import { Coordinates } from "@/types/location";
 import Button from "@/components/buttons/Button";
-import { routeStops, stopLocation } from "@/lib/routeStops";
+import { routeStops, stopAnnouncements, stopLocation } from "@/lib/routeStops";
 import StartTripButton from "../Trip/StartTripButton";
 import EmptyState from "@/components/EmptyState";
 import GroupCode from "@/components/GroupCode";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { checkOffText, tripStopLabel } from "@/lib/tripStops";
 import { ApiError } from "@/utils/apiUtils";
+import { routable } from "@/lib/apis/directionsAPI";
 
 // What makes the driver's route out of date: the stops and where drop-offs are
 const stopsKey = (stops: RouteStop[]) =>
@@ -93,6 +94,9 @@ const RouteList = () => {
   const route = useGroupStore((s) => s.group?.route);
   const trip = useGroupStore((s) => s.group?.activeTrip);
   const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  // Counts the driver's changes, to tell one made while a route is saved
+  const edits = useRef(0);
 
   const done = trip?.stops.slice(0, trip.doneStops) ?? [];
   const doneIds = done.map((s) => s.id);
@@ -121,13 +125,19 @@ const RouteList = () => {
     return at ? { ...s, user: { ...s.user, location: at } } : s;
   });
 
+  // Whether the stops left make a route: the points Update route sends
+  const canRoute = routable([
+    ...(driver ? [driver] : []),
+    ...toRoute.map(stopLocation),
+  ]);
   // Only show regenerate button after initialization and when there are
-  // actual changes, or the stored route misses some (it is not compared
-  // when the page loads)
+  // actual changes, or the stored route misses some or is missing (it is
+  // not compared when the page loads)
   const canRegenerate =
     isInitialized &&
     (hasChanged ||
       !isRouteUpToDate ||
+      (!route && canRoute) ||
       (!!route && !routeMatches(route, toRoute, !!driver?.location, doneIds)));
 
   // Keeps the driver's order for stops that are still there and appends new
@@ -160,6 +170,7 @@ const RouteList = () => {
         stopsKey(currentItems) !== stopsKey(synchronizedItems)
       ) {
         setHasChanged(true);
+        edits.current++;
       }
 
       // Mark as initialized after first render
@@ -171,6 +182,7 @@ const RouteList = () => {
     });
   }, [members, driver?.id, isInitialized]);
 
+  const moved = useRef(false);
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -191,6 +203,7 @@ const RouteList = () => {
         if (oldIndex !== -1 && newIndex !== -1) {
           const reorderedItems = arrayMove(currentItems, oldIndex, newIndex);
           setHasChanged(true); // Mark as changed when order changes
+          edits.current++;
           return reorderedItems;
         }
 
@@ -201,22 +214,32 @@ const RouteList = () => {
 
   // Update route gives way to Start trip, each taking the focused button
   // away. A removed button fires no blur, so this stays set and the next
-  // action (or the group) gets focus instead of <body>.
+  // action (or the group) gets focus instead of <body>. Focus left on the
+  // group itself, while the button was disabled saving, moves on as well.
   const actions = useRef<HTMLDivElement>(null);
   const actionsFocused = useRef(false);
   useEffect(() => {
     const el = actions.current;
     if (!el) actionsFocused.current = false;
     if (!el || !actionsFocused.current) return;
-    if (el.contains(document.activeElement)) return;
+    const at = document.activeElement;
+    if (at !== el && el.contains(at)) return;
     (el.querySelector<HTMLElement>("button:not(:disabled)") ?? el).focus();
   });
 
+  // The list stays changed until saved, so a failure can be retried and no
+  // trip starts from the old order meanwhile
   const handleRegenerate = async () => {
-    if (canRegenerate) {
-      setHasChanged(false);
-      await createGroupRoute([driver!, ...toRoute.map(stopLocation)]);
-    }
+    if (!canRegenerate || regenerating) return;
+    const at = edits.current;
+    setRegenerating(true);
+    const saved = await createGroupRoute([
+      driver!,
+      ...toRoute.map(stopLocation),
+    ]);
+    setRegenerating(false);
+    // A change made while saving still needs its own update
+    if (saved && edits.current === at) setHasChanged(false);
   };
 
   // Checks off the next stop, or with one fewer undoes the last. A trip
@@ -272,6 +295,7 @@ const RouteList = () => {
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
+        accessibility={{ announcements: stopAnnouncements(remaining, moved) }}
       >
         <SortableContext
           items={remaining}
@@ -299,7 +323,8 @@ const RouteList = () => {
                 action={checkOff}
               />
             )}
-            {remaining.map((item) => (
+            {/* A pending pickup kept where the route has it is on it */}
+            {toRoute.map((item) => (
               <SortableRouteItem
                 key={item.id}
                 item={item}
@@ -323,13 +348,21 @@ const RouteList = () => {
       >
         {canRegenerate ? (
           <Button
-            text="Update route"
+            text={regenerating ? "Updating route..." : "Update route"}
             Icon={RefreshIcon}
             className="px-5 py-2 text-base"
+            disabled={regenerating}
             onClick={handleRegenerate}
           />
         ) : (
-          !trip && route && <StartTripButton />
+          !trip &&
+          (route ? (
+            <StartTripButton />
+          ) : (
+            <p className="text-sm text-gray-600 text-center">
+              The route is made once riders share where they are.
+            </p>
+          ))
         )}
       </div>
     </div>
@@ -384,13 +417,17 @@ const SortableRouteItem = ({
     isDragging,
   } = useSortable({ id: item.id });
 
+  // A pickup without a location is not on the route: shown, but muted
+  const offRoute = item.kind === "pickup" && !item.user.location;
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
     // The member's color marks the stop, as on the map
     borderLeftColor: item.user.color,
     // The same color at 8%; color-mix takes hsl() as well as hex colors
-    backgroundColor: `color-mix(in srgb, ${item.user.color} 8%, transparent)`,
+    backgroundColor: offRoute
+      ? undefined
+      : `color-mix(in srgb, ${item.user.color} 8%, transparent)`,
   };
 
   return (
@@ -398,10 +435,11 @@ const SortableRouteItem = ({
       ref={setNodeRef}
       style={style}
       className={`bg-surface w-full flex items-center gap-2 py-2 pl-1 pr-2 rounded-lg border-l-4 ${
-        isDragging ? "opacity-60 shadow-md" : ""
-      }`}
+        offRoute ? "border-dashed" : ""
+      } ${isDragging ? "opacity-60 shadow-md" : ""}`}
     >
-      {/* Space picks the stop up, the arrow keys move it, Space drops it */}
+      {/* Space picks the stop up, the arrow keys move it, Space drops it.
+          A finger on it drags rather than scrolls the list. */}
       <button
         type="button"
         {...attributes}
@@ -411,7 +449,7 @@ const SortableRouteItem = ({
             ? `Move the pickup of ${item.user.name}`
             : `Move the drop-off of ${item.user.name}`
         }
-        className="cursor-grab rounded-lg p-1 bg-surface hover:bg-gray-100 transition-colors"
+        className="cursor-grab touch-none select-none rounded-lg p-1 bg-surface hover:bg-gray-100 transition-colors"
       >
         <DragIcon className="w-4 h-4 text-gray-600" />
       </button>
@@ -426,7 +464,7 @@ const SortableRouteItem = ({
 // Component to render the content of a route item
 const RouteItemContent = ({ item }: { item: RouteStop }) =>
   item.kind === "pickup" ? (
-    <UserInfo user={item.user} />
+    <UserInfo user={item.user} noLocation="No location yet, not on the route" />
   ) : (
     <DropoffInfo item={item} />
   );

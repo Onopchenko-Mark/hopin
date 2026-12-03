@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useSession } from "next-auth/react";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
-import useLocation from "./useLocation";
+import useLocation, { LocationError } from "./useLocation";
 import { getUserGroup, useGroupStore } from "@/stores/GroupStore";
 import { reloadEndedSession, setCachedSession } from "@/lib/apis/api";
 import { ApiError } from "@/utils/apiUtils";
@@ -19,7 +19,9 @@ export const useSyncUser = () => {
   // A demo visitor stays where the demo put them: the browser is never asked
   // for their position, and the page takes the group's copy of it
   const isDemo = useUserStore((s) => !!s.user?.demoExpiresAt);
-  const deviceLocation = useLocation(!!userId && !isDemo);
+  const { location: deviceLocation, error: locationError } = useLocation(
+    !!userId && !isDemo,
+  );
   const demoLocation = useGroupStore(
     (s) => s.group?.members.find((m) => m.id === userId)?.location,
   );
@@ -49,6 +51,19 @@ export const useSyncUser = () => {
     refreshUser();
   }, [token, status, setLoading, refreshUser]);
 
+  // Only a group sees the user's position, so only then is its absence
+  // worth saying, once until it is fixed
+  useEffect(() => {
+    if (inGroup && !isDemo && locationError) {
+      toast.error(locationErrors[locationError], {
+        id: "location-off",
+        duration: 8000,
+      });
+    } else {
+      toast.dismiss("location-off");
+    }
+  }, [locationError, inGroup, isDemo]);
+
   // Only a group sees the user's position, so the server gets it only while
   // they are in one, and again on joining one: leaving forgot it
   useEffect(() => {
@@ -64,4 +79,13 @@ export const useSyncUser = () => {
       }
     });
   }, [userId, location, inGroup, isDemo, updateLocation]);
+};
+
+const locationErrors: Record<LocationError, string> = {
+  denied:
+    "Location is blocked, so your group can't see where you are. Allow location for this site in your browser settings, then reload the page.",
+  unavailable:
+    "Your location can't be found right now, so your group can't see where you are.",
+  unsupported:
+    "This browser can't share your location, so your group can't see where you are.",
 };

@@ -9,6 +9,7 @@ import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import useDeviceOrientation from "@/lib/hooks/useDeviceOrientation";
 import { Compass } from "lucide-react";
 import TripBanner from "../Trip/TripBanner";
+import LocationInputsSection from "./LocationInputsSection";
 
 type PageType = "members" | "route";
 export default function DriverControls() {
@@ -25,17 +26,23 @@ export default function DriverControls() {
     );
   }
 
+  const tab = (name: PageType) => ({
+    hidden: page !== name,
+    className: page === name ? "min-h-0 w-full flex flex-col" : "hidden",
+  });
   // One card: on phones the sheet is the card already
   const panel = (
     <div className="flex flex-col w-full min-h-0 bg-surface md:rounded-xl md:shadow-md short:shrink-0">
       {/* Header Showing the Page Titles */}
       <DriverControlsHeader page={page} setPage={setPage} />
-      {/* Conditional render based on selected page */}
-      {page === "members" ? (
-        <MemberOverview showHeader={false} />
-      ) : (
+      {/* Both stay mounted, so an unsaved order of the stops survives a
+          look at the members */}
+      <div {...tab("route")}>
         <RouteOverview />
-      )}
+      </div>
+      <div {...tab("members")}>
+        <MemberOverview showHeader={false} />
+      </div>
     </div>
   );
 
@@ -53,6 +60,7 @@ export default function DriverControls() {
   return isMobile ? (
     <>
       <ControlsLayout>
+        <LocationInputsSection />
         {compassButton}
         <TripBanner />
       </ControlsLayout>
@@ -60,6 +68,7 @@ export default function DriverControls() {
     </>
   ) : (
     <ControlsLayout>
+      <LocationInputsSection />
       {compassButton}
       <TripBanner />
       {panel}
@@ -129,14 +138,12 @@ const PageButton = ({
   );
 };
 
-const RouteOverview = () => {
-  return (
-    <div className="min-h-0 w-full flex flex-col">
-      <RouteList />
-      <RouteInfo />
-    </div>
-  );
-};
+const RouteOverview = () => (
+  <>
+    <RouteList />
+    <RouteInfo />
+  </>
+);
 
 const RouteInfo = () => {
   const route = useGroupStore((s) => s.group?.route);

@@ -169,3 +169,15 @@ test("the member list hides its scrollbar only on phones", () => {
   expect(classes).toContain("max-md:scrollbar-hidden");
   expect(classes).not.toContain("scrollbar-hidden");
 });
+
+test("a member without a location says so instead of a map button", () => {
+  const located = { ...bob, location: { latitude: 1, longitude: 1 } };
+  show(ann, [ann, located]);
+  expect(
+    screen.getByRole("button", { name: "Show Bob on the map" }),
+  ).toBeTruthy();
+  expect(screen.getAllByText("Location not shared")).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: "Show you on the map" }),
+  ).toBeNull();
+});

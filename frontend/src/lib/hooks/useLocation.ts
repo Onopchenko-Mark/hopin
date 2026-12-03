@@ -25,27 +25,33 @@ export const forgetStoredLocation = () => {
 // Only positions the browser reports while the page is open count: none is
 // kept for later, as one from an earlier visit would be sent as current.
 // Until enabled the browser is not asked, so it shows no permission prompt.
+// error says why there is no position, until one arrives.
+export type LocationError = "denied" | "unavailable" | "unsupported";
 export default function useLocation(enabled = true) {
   const [location, setLocation] = useState<Coordinates | null>(null);
+  const [error, setError] = useState<LocationError | null>(null);
 
   useEffect(forgetStoredLocation, []);
 
   useEffect(() => {
     if (!enabled) return;
     if (!navigator.geolocation) {
-      console.error("Geolocation is not supported by this browser.");
+      setError("unsupported");
       return;
     }
 
     const watchId = navigator.geolocation.watchPosition(
       ({ coords: { latitude, longitude } }) => {
         const coords = { latitude, longitude };
+        setError(null);
         setLocation((prev) =>
           prev && metersBetween(prev, coords) < MIN_MOVE_METERS ? prev : coords,
         );
       },
       (err) => {
         console.warn("watchPosition error:", err);
+        // No timeout is set, so the only other code is 2: unavailable
+        setError(err.code === 1 ? "denied" : "unavailable");
       },
       {
         enableHighAccuracy: true,
@@ -55,5 +61,5 @@ export default function useLocation(enabled = true) {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [enabled]);
 
-  return location;
+  return { location, error };
 }

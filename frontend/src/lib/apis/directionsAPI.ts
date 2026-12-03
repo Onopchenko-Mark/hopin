@@ -1,8 +1,12 @@
 import { Locatable } from "@/types/location";
 import { Checkpoint, Route } from "@/types/route";
 
-const hasLocation = (p: Locatable): p is Checkpoint =>
+export const hasLocation = (p: Locatable): p is Checkpoint =>
   p.location?.latitude != null && p.location?.longitude != null;
+
+// Directions needs at least two coordinates
+export const routable = (points: Locatable[]) =>
+  points.filter(hasLocation).length >= 2;
 
 // Routes from start through the stops that have a location, in order. Every
 // such stop is a checkpoint, also when the start (the driver) has no location
@@ -18,8 +22,11 @@ export const fetchRoute = async ([
     .filter(hasLocation)
     .map(({ id, name, color, location }) => ({ id, name, color, location }));
 
-  const routeStr = [start, ...checkpoints]
-    .filter(hasLocation)
+  const coords = [start, ...checkpoints].filter(hasLocation);
+  if (!routable(coords)) {
+    throw new Error("A route needs at least two places with a location");
+  }
+  const routeStr = coords
     .map(({ location }) => `${location.longitude},${location.latitude}`)
     .join(";");
 

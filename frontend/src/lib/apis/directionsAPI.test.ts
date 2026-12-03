@@ -66,4 +66,12 @@ describe("fetchRoute", () => {
     expect(coords()).toEqual(["-79.1,43.6", "-79.3,43.6"]);
     expect(route.checkpoints.map((c) => c.id)).toEqual(["b"]);
   });
+
+  test("refuses fewer than two places with a location", async () => {
+    mockDirections();
+    await expect(fetchRoute([at("d", -79.1), at("a")])).rejects.toThrow();
+    await expect(fetchRoute([at("d"), at("a", -79.2)])).rejects.toThrow();
+    await expect(fetchRoute([at("d"), at("a")])).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

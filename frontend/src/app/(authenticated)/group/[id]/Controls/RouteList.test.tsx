@@ -17,6 +17,7 @@ import { tripApi } from "@/lib/apis/tripAPI";
 import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
 import type { Route } from "@/types/route";
+import { hasLocation } from "@/lib/apis/directionsAPI";
 import RouteList from "./RouteList";
 
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
@@ -83,6 +84,22 @@ const rows = () =>
 beforeEach(() => {
   useGroupStore.setState({ isRouteUpToDate: true });
   setGroup([dan, ann, bob]);
+  // Saves a route through the located stops, as the server's echo does
+  vi.mocked(createGroupRoute).mockImplementation(async ([, ...stops]) => {
+    const checkpoints = stops.filter(hasLocation);
+    useGroupStore.setState((s) => ({
+      group: {
+        ...s.group!,
+        route: {
+          ...routeThrough(),
+          legs: checkpoints.map(() => 1000),
+          checkpoints,
+        },
+      },
+      isRouteUpToDate: true,
+    }));
+    return true;
+  });
 });
 afterEach(() => {
   cleanup();
@@ -91,6 +108,15 @@ afterEach(() => {
 });
 
 test("lists pickups, then drop-offs with the driver's own last", () => {
+  setGroup(
+    [dan, ann, bob],
+    routeThrough(
+      ["pickup", ann],
+      ["pickup", bob],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    ),
+  );
   render(<RouteList />);
   expect(rows()).toEqual([
     "Ann",
@@ -99,6 +125,15 @@ test("lists pickups, then drop-offs with the driver's own last", () => {
     "AirportDrop off Dan",
   ]);
   expect(screen.queryByText("Update route")).toBeNull();
+});
+
+test("stop handles drag rather than scroll on a touch screen", () => {
+  render(<RouteList />);
+  const handles = screen
+    .getAllByRole("button")
+    .filter((el) => el.getAttribute("aria-roledescription") === "sortable");
+  expect(handles).toHaveLength(4);
+  for (const el of handles) expect(el.classList).toContain("touch-none");
 });
 
 test("a new member's stops are added and the route can be regenerated", async () => {
@@ -129,6 +164,79 @@ test("a new member's stops are added and the route can be regenerated", async ()
   expect(screen.queryByText("Update route")).toBeNull();
 });
 
+test("a missing route can be made once two places have a location", async () => {
+  render(<RouteList />);
+  expect(screen.queryByText("Start trip")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByText("Update route")));
+  expect(createGroupRoute).toHaveBeenCalledWith([
+    dan,
+    { ...ann, id: "ann:pickup" },
+    { ...bob, id: "bob:pickup" },
+    { ...ann.destination, id: "ann:dropoff", color: ann.color },
+    { ...dan.destination, id: "dan:dropoff", color: dan.color },
+  ]);
+  expect(screen.getByText("Start trip")).toBeTruthy();
+});
+
+test("without two located places the panel says why there is no route", () => {
+  const nowhere = { location: null, destination: null };
+  const lost = { ...dan, ...nowhere };
+  const set = (rider: User) =>
+    act(() =>
+      useGroupStore.setState({
+        group: {
+          id: "G",
+          owner: lost,
+          driver: lost,
+          members: [lost, rider],
+          route: null,
+        },
+      }),
+    );
+  set({ ...bob, ...nowhere });
+  render(<RouteList />);
+  expect(rows()).toEqual(["BobNo location yet, not on the route"]);
+  expect(screen.getByText(/once riders share where they are/)).toBeTruthy();
+  expect(screen.queryByText("Update route")).toBeNull();
+  expect(screen.queryByText("No stops yet")).toBeNull();
+
+  // Bob shares where he is, and a destination: two places to route
+  set({ ...bob, destination: ann.destination });
+  expect(screen.getByText("Update route")).toBeTruthy();
+  expect(screen.queryByText(/once riders share/)).toBeNull();
+});
+
+test("a member without a location is listed but marked as not on the route", () => {
+  const away = { ...bob, location: null };
+  const route = routeThrough(
+    ["pickup", ann],
+    ["dropoff", ann],
+    ["dropoff", dan],
+  );
+  setGroup([dan, ann, away], route);
+  render(<RouteList />);
+  // Not a checkpoint, so last
+  expect(rows()).toEqual([
+    "Ann",
+    "LibraryDrop off Ann",
+    "AirportDrop off Dan",
+    "BobNo location yet, not on the route",
+  ]);
+  const row = (name: string) =>
+    screen.getByRole("button", { name: `Move the pickup of ${name}` })
+      .parentElement!;
+  expect(row("Bob").className).toContain("border-dashed");
+  expect(row("Bob").style.backgroundColor).toBe("");
+  expect(row("Ann").className).not.toContain("border-dashed");
+  expect(screen.getByText("Start trip")).toBeTruthy();
+  expect(screen.queryByText("Update route")).toBeNull();
+
+  setGroup([dan, ann, bob], route);
+  expect(screen.queryByText(/not on the route/)).toBeNull();
+  expect(row("Bob").className).not.toContain("border-dashed");
+  expect(screen.getByText("Update route")).toBeTruthy();
+});
+
 test("a member who leaves takes their stops along", () => {
   render(<RouteList />);
   setGroup([dan, bob]);
@@ -142,33 +250,40 @@ test("an outdated route can be regenerated without changes", () => {
   expect(screen.getByText("Update route")).toBeTruthy();
 });
 
-test("the driver's order survives a member update", async () => {
-  // dnd-kit measures rows to move between them; jsdom lays nothing out, so
-  // stack each row 50px below the previous one
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: Element) {
+// dnd-kit measures rows to move between them; jsdom lays nothing out, so
+// stack each row 50px below the previous one
+const layOutRows = () =>
+  vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
       const handle = this.closest("[aria-roledescription=sortable]");
       const row = handle?.parentElement ?? this;
       const i = row.parentElement
         ? [...row.parentElement.children].indexOf(row)
         : 0;
       return DOMRect.fromRect({ x: 0, y: i * 50, width: 300, height: 40 });
-    },
+    });
+const press = (code: string, el: Element | Document = document) =>
+  act(async () => {
+    fireEvent.keyDown(el, { code });
+    // A picked-up stop listens for keys from the next task on
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+// Moves a pickup one row up with the keyboard
+const moveUp = async (name: string) => {
+  await press(
+    "Space",
+    screen.getByRole("button", { name: `Move the pickup of ${name}` }),
   );
+  await press("ArrowUp");
+  await press("Space");
+};
+const moveBobUp = () => moveUp("Bob");
+
+test("the driver's order survives a member update", async () => {
+  layOutRows();
   render(<RouteList />);
-  // Move Bob's pickup above Ann's with the keyboard
-  const handle = screen.getByRole("button", {
-    name: "Move the pickup of Bob",
-  });
-  await act(async () => {
-    fireEvent.keyDown(handle, { code: "Space" });
-  });
-  await act(async () => {
-    fireEvent.keyDown(document, { code: "ArrowUp" });
-  });
-  await act(async () => {
-    fireEvent.keyDown(document, { code: "Space" });
-  });
+  await moveBobUp();
   expect(rows()).toEqual([
     "Bob",
     "Ann",
@@ -184,6 +299,111 @@ test("the driver's order survives a member update", async () => {
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
+});
+
+test("a screen reader hears stops by name while one is dragged", async () => {
+  layOutRows();
+  render(<RouteList />);
+  const live = () =>
+    document.querySelector('[id^="DndLiveRegion"]')!.textContent;
+  const heard: string[] = [];
+  const handle = screen.getByRole("button", { name: "Move the pickup of Bob" });
+  await press("Space", handle);
+  heard.push(live()!);
+  expect(live()).toBe("Picked up the pickup of Bob, stop 2 of 4.");
+  await press("ArrowUp");
+  heard.push(live()!);
+  expect(live()).toBe(
+    "The pickup of Bob is now stop 1 of 4, before the pickup of Ann.",
+  );
+  await press("Space");
+  heard.push(live()!);
+  expect(live()).toBe("Dropped the pickup of Bob at stop 1 of 4.");
+
+  await press("Space", handle);
+  await press("ArrowDown");
+  await press("Escape");
+  heard.push(live()!);
+  expect(live()).toBe("Cancelled. The pickup of Bob stays at stop 1 of 4.");
+  expect(heard.join(" ")).not.toMatch(/:pickup|:dropoff/);
+});
+
+describe("a reorder saved", () => {
+  const stored = () =>
+    routeThrough(
+      ["pickup", ann],
+      ["pickup", bob],
+      ["dropoff", ann],
+      ["dropoff", dan],
+    );
+  const update = () =>
+    act(async () => fireEvent.click(screen.getByText(/Update/)));
+  beforeEach(async () => {
+    setGroup([dan, ann, bob], stored());
+    layOutRows();
+    render(<RouteList />);
+    await moveBobUp();
+  });
+
+  test("a failed update keeps the reorder and does not offer Start trip", async () => {
+    vi.mocked(createGroupRoute).mockResolvedValue(false);
+    await update();
+    expect(screen.getByText("Update route")).toBeTruthy();
+    expect(screen.queryByText("Start trip")).toBeNull();
+    expect(rows()).toEqual([
+      "Bob",
+      "Ann",
+      "LibraryDrop off Ann",
+      "AirportDrop off Dan",
+    ]);
+    await update();
+    expect(createGroupRoute).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(createGroupRoute).mock.calls[1][0][1].id).toBe(
+      "bob:pickup",
+    );
+  });
+
+  test("update is disabled while saving", async () => {
+    let resolve: (saved: boolean) => void = () => {};
+    vi.mocked(createGroupRoute).mockReturnValue(
+      new Promise((r) => (resolve = r)),
+    );
+    await update();
+    const button = screen.getByRole("button", { name: "Updating route..." });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("Start trip")).toBeNull();
+    await act(async () => fireEvent.click(button));
+    expect(createGroupRoute).toHaveBeenCalledTimes(1);
+    await act(async () => resolve(true));
+    expect(screen.getByText("Start trip")).toBeTruthy();
+  });
+
+  test("focus moves on to Start trip once the disabled update is saved", async () => {
+    let resolve: (saved: boolean) => void = () => {};
+    vi.mocked(createGroupRoute).mockReturnValue(
+      new Promise((r) => (resolve = r)),
+    );
+    const button = screen.getByRole("button", { name: "Update route" });
+    act(() => button.focus());
+    await update();
+    // A browser may move focus off the disabled button, to the group
+    act(() => button.parentElement!.focus());
+    await act(async () => resolve(true));
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Start trip" }),
+    );
+  });
+
+  test("a reorder made while saving still needs its own update", async () => {
+    let resolve: (saved: boolean) => void = () => {};
+    vi.mocked(createGroupRoute).mockReturnValue(
+      new Promise((r) => (resolve = r)),
+    );
+    await update();
+    await moveUp("Ann");
+    await act(async () => resolve(true));
+    expect(screen.getByText("Update route")).toBeTruthy();
+  });
 });
 
 test("a stored route that matches the stops can start a trip", () => {
@@ -364,6 +584,24 @@ describe("during a trip", () => {
       { ...dan.destination, id: "dan:dropoff", color: dan.color },
       { ...ann.destination, id: "ann:dropoff", color: ann.color },
     ]);
+  });
+
+  test("a failed reroute can be tried again", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(1);
+    act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+    vi.mocked(createGroupRoute).mockResolvedValue(false);
+    await act(async () => fireEvent.click(screen.getByText("Update route")));
+    expect(screen.getByText("Update route")).toBeTruthy();
+  });
+
+  test("a member without a location gets no check-off", () => {
+    setGroup([dan, ann, { ...bob, location: null }], route);
+    render(<RouteList />);
+    startTrip(1);
+    expect(screen.getByText("No location yet, not on the route")).toBeTruthy();
+    expect(screen.getAllByText("Dropped off")).toHaveLength(1);
   });
 
   test("the driver checks off the next stop and undoes the last", async () => {

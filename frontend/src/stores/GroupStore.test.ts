@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Group, User } from "@/types/user";
 import type { ActiveTrip, Participant } from "@/types/trip";
 import toast from "react-hot-toast";
 import { fetchRoute } from "@/lib/apis/directionsAPI";
 import { groupApi } from "@/lib/apis/groupAPI";
+import { clearRoute } from "./MapStore";
 import {
   confirmTripCancel,
   createGroupRoute,
@@ -33,7 +34,22 @@ vi.mock("@/lib/apis/groupAPI", () => ({
     joinGroup: vi.fn(),
   },
 }));
-vi.mock("@/lib/apis/directionsAPI", () => ({ fetchRoute: vi.fn() }));
+vi.mock("@/lib/apis/directionsAPI", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchRoute: vi.fn(),
+}));
+
+// The server saves the route and replies with the group
+beforeEach(() => {
+  vi.mocked(groupApi.updateGroupRoute).mockImplementation(async (_, route) => ({
+    ...useGroupStore.getState().group!,
+    route,
+  }));
+});
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.restoreAllMocks();
+});
 
 const member = (id: string): User => ({
   id,
@@ -316,16 +332,137 @@ describe("setGroupRoute", () => {
 });
 
 describe("createGroupRoute", () => {
-  test("a failed clear of the route says so instead of throwing", async () => {
-    const driver = member("d");
+  const driver = member("d");
+  const unlocated = (id: string) => ({ ...member(id), location: null });
+  beforeEach(() => {
     useGroupStore.setState({
       group: { id: "G", owner: driver, driver, members: [driver], route: null },
+      isRouteUpToDate: false,
     });
-    groupApi.updateGroupRoute = vi.fn().mockRejectedValue(new Error("down"));
+  });
+
+  test("a failed clear of the route says so instead of throwing", async () => {
+    vi.mocked(groupApi.updateGroupRoute).mockRejectedValue(new Error("down"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(createGroupRoute([driver])).resolves.toBeUndefined();
+    await expect(createGroupRoute([driver])).resolves.toBe(false);
     // The server's reason is shown
     expect(toast.error).toHaveBeenCalledWith("down");
+    // Update route stays for another try
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
+  });
+
+  test.each([
+    ["the directions", fetchRoute],
+    ["saving the route", groupApi.updateGroupRoute],
+  ])("a failure of %s leaves the route out of date", async (_, failing) => {
+    useGroupStore.setState({ isRouteUpToDate: true });
+    vi.mocked(fetchRoute).mockResolvedValue({
+      geometry: "",
+      distance: 1,
+      duration: 1,
+      checkpoints: [],
+    });
+    vi.mocked(failing).mockRejectedValue(new Error("No route found"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      createGroupRoute([driver, { ...member("a"), id: "a:pickup" }]),
+    ).resolves.toBe(false);
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith("No route found");
+  });
+
+  test.each([
+    ["only the driver has a location", [driver, unlocated("a:pickup")]],
+    [
+      "only one stop has a location",
+      [unlocated("d"), { ...member("a"), id: "a:pickup" }],
+    ],
+    ["nobody has a location", [unlocated("d"), unlocated("a:pickup")]],
+  ])("clears the route when %s", async (_, checkpoints) => {
+    useGroupStore.setState((s) => ({
+      group: {
+        ...s.group!,
+        route: { geometry: "", distance: 1, duration: 1, checkpoints: [] },
+      },
+    }));
+    await expect(createGroupRoute(checkpoints)).resolves.toBe(true);
+    expect(fetchRoute).not.toHaveBeenCalled();
+    expect(groupApi.updateGroupRoute).toHaveBeenCalledWith("G", null);
+    expect(clearRoute).toHaveBeenCalledWith("group");
+    // Also without the socket echo
+    expect(useGroupStore.getState().group?.route).toBeNull();
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test("routes through two located places, skipping the rest", async () => {
+    const route = { geometry: "", distance: 1, duration: 1, checkpoints: [] };
+    vi.mocked(fetchRoute).mockResolvedValue(route);
+    const stops = [unlocated("d"), unlocated("a:pickup"), member("b:pickup")];
+    await expect(
+      createGroupRoute([...stops, member("c:pickup")]),
+    ).resolves.toBe(true);
+    expect(fetchRoute).toHaveBeenCalled();
+    expect(groupApi.updateGroupRoute).toHaveBeenCalledWith("G", route);
+  });
+
+  test("during a trip, keeps the stops left until the driver is located", async () => {
+    setActiveTrip({
+      id: "T1",
+      startedAt: "",
+      stops: [],
+      doneStops: 0,
+      resumeFrom: null,
+      participants: [],
+      revision: 0,
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await createGroupRoute([unlocated("d"), member("a:dropoff")]);
+    expect(groupApi.updateGroupRoute).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/Share your location first/),
+    );
+  });
+
+  test("applies the saved route and trip without the socket echo", async () => {
+    const route = { geometry: "", distance: 1, duration: 1, checkpoints: [] };
+    const saved = { ...route, distance: 2 };
+    const trip: ActiveTrip = {
+      id: "T1",
+      startedAt: "",
+      stops: [],
+      doneStops: 0,
+      resumeFrom: null,
+      participants: [],
+      revision: 0,
+    };
+    setActiveTrip(trip);
+    const rerouted = { ...trip, doneStops: 1, revision: 1 };
+    vi.mocked(fetchRoute).mockResolvedValue(route);
+    vi.mocked(groupApi.updateGroupRoute).mockResolvedValue({
+      ...useGroupStore.getState().group!,
+      route: saved,
+      activeTrip: rerouted,
+    });
+    await createGroupRoute([driver, { ...member("a"), id: "a:pickup" }]);
+    const state = useGroupStore.getState();
+    expect(state.group?.route).toEqual(saved);
+    expect(state.group?.activeTrip).toEqual(rerouted);
+    expect(state.isRouteUpToDate).toBe(true);
+  });
+
+  test("a failed route update leaves the route as it was", async () => {
+    vi.mocked(fetchRoute).mockResolvedValue({
+      geometry: "",
+      distance: 1,
+      duration: 1,
+      checkpoints: [],
+    });
+    vi.mocked(groupApi.updateGroupRoute).mockRejectedValue(new Error("down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await createGroupRoute([driver, { ...member("a"), id: "a:pickup" }]);
+    expect(useGroupStore.getState().group?.route).toBeNull();
+    expect(useGroupStore.getState().isRouteUpToDate).toBe(false);
   });
 });
 
@@ -349,7 +486,12 @@ describe("leaving and changing the driver", () => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
     // The new driver's route is not part of these tests
-    vi.mocked(groupApi.updateGroupRoute).mockResolvedValue(undefined as never);
+    vi.mocked(groupApi.updateGroupRoute).mockImplementation(
+      async (_, route) => ({
+        ...group,
+        route,
+      }),
+    );
     vi.mocked(fetchRoute).mockResolvedValue({} as never);
     useGroupStore.setState({ group, pendingAction: null });
   });
@@ -528,3 +670,19 @@ test.each(["createGroup", "joinGroup"] as const)(
     );
   },
 );
+
+test("a resync takes the route as up to date", async () => {
+  const driver = member("d");
+  const group = {
+    id: "G",
+    owner: driver,
+    driver,
+    members: [driver],
+    route: null,
+  };
+  useGroupStore.setState({ isRouteUpToDate: false });
+  vi.mocked(groupApi.getUserGroup).mockResolvedValue(group);
+  await resyncGroup();
+  expect(useGroupStore.getState().group).toEqual(group);
+  expect(useGroupStore.getState().isRouteUpToDate).toBe(true);
+});

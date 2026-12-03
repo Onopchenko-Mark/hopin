@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { Locatable } from "@/types/location";
 import { Route } from "@/types/route";
 import { ActiveTrip, Participant } from "@/types/trip";
-import { fetchRoute } from "@/lib/apis/directionsAPI";
+import { fetchRoute, hasLocation, routable } from "@/lib/apis/directionsAPI";
 import { routeStops, stopLocation } from "@/lib/routeStops";
 import { clearRoute } from "./MapStore";
 import { confirmDialog, Question } from "@/lib/confirm";
@@ -312,49 +312,73 @@ export const getUserGroup = async () => {
 // mounted while a reconnected socket catches up
 export const resyncGroup = async () => {
   try {
-    useGroupStore.setState({ group: await readGroup() });
+    const seen = groupEvents;
+    const group = await readGroup();
+    // Events missed meanwhile are in it; the route panel compares the rest.
+    // An event during the read may have put the route out of date.
+    useGroupStore.setState({
+      group,
+      ...(seen === groupEvents && { isRouteUpToDate: true }),
+    });
   } catch (error: unknown) {
     console.error("Failed to resync group:", error);
   }
 };
 
-export const createGroupRoute = async (checkpoints: Locatable[]) => {
+// Whether the route was saved; a failure is shown here
+export const createGroupRoute = async (
+  checkpoints: Locatable[],
+): Promise<boolean> => {
   const { group } = useGroupStore.getState();
 
   if (!group) {
     toast.error("Group not found.");
-    return;
+    return false;
   }
 
   try {
-    // A driver with nobody to pick up and nowhere to go has no route yet,
-    // which the route panel shows; it is not an error
-    if (checkpoints.length < 2) {
-      await groupApi.updateGroupRoute(group.id, null);
-      clearRoute("group");
-      useGroupStore.setState({ isRouteUpToDate: true });
-      return;
+    const [start] = checkpoints;
+    // During a trip the route starts where the driver is. Without that the
+    // stops left wait for it, rather than being dropped below.
+    if (
+      group.activeTrip &&
+      checkpoints.some(hasLocation) &&
+      !hasLocation(start)
+    ) {
+      throw new Error(
+        "During a trip the route must start where you are. Share your location first.",
+      );
     }
-
-    const route = await fetchRoute(checkpoints);
+    // A driver with nobody located to pick up and nowhere to go has no
+    // route yet, which the route panel shows; it is not an error
+    const route = routable(checkpoints) ? await fetchRoute(checkpoints) : null;
     // During a trip the route starts where the driver is, and the drive
     // there from the last stop done (or the trip's start) joins its first
     // leg. Read now, after a stop may have been checked off meanwhile.
     const from = useGroupStore.getState().group?.activeTrip?.resumeFrom;
-    const [start] = checkpoints;
-    if (from && start.location) {
+    if (route && from && start.location) {
       const driven = await fetchRoute([{ ...start, location: from }, start]);
       route.drivenMeters = driven.distance;
     }
     // Updates the entire group's route, i.e. syncs with all members. The
-    // trip's new order shows at once, not only once its event arrives.
-    const updated = await groupApi.updateGroupRoute(group.id, route);
-    if (updated?.activeTrip) updateActiveTrip(updated.activeTrip);
+    // reply is applied here too: the socket echo is lost while disconnected,
+    // and the trip's new order shows at once, not only once its event
+    // arrives. A failed request throws, so there is a reply.
+    const updated = (await groupApi.updateGroupRoute(group.id, route))!;
+    if (!route) clearRoute("group");
+    useGroupStore.getState().setGroupRoute(updated.route);
+    // Saved, even when that is no route
+    useGroupStore.setState({ isRouteUpToDate: true });
+    if (updated.activeTrip) updateActiveTrip(updated.activeTrip);
+    return true;
   } catch (error: unknown) {
     console.error("Failed to create group route:", error);
+    // Update route stays for another try
+    useGroupStore.setState({ isRouteUpToDate: false });
     toast.error(
       errorMessage(error, "Failed to create group route. Please try again."),
     );
+    return false;
   }
 };
 
