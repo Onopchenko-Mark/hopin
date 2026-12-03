@@ -18,7 +18,7 @@ const PassengerControls = () => {
           <MemberOverview />
         </MobileSheet>
       ) : (
-        <div className="min-h-0 w-full flex">
+        <div className="min-h-0 w-full flex short:shrink-0">
           <MemberOverview />
         </div>
       )}

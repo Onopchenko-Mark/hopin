@@ -23,6 +23,9 @@
   }
 }
 
+/* Short screens that still get the wide layout, like phones held sideways */
+@custom-variant short (@media (min-width: 48rem) and (max-height: 639px));
+
 /* Not inline, so the utilities read these variables and dark mode can
    swap them (see the dark palette below) */
 @theme {

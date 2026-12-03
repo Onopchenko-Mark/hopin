@@ -9,7 +9,8 @@ export const formatDate = (iso: string) =>
     timeStyle: "short",
   });
 
-// A participant in their member color; a deleted account has none
+// A participant in their member color; a deleted account has none. A long
+// name is cut short, with the full one on hover.
 export const MemberChip = ({
   name,
   color,
@@ -20,8 +21,9 @@ export const MemberChip = ({
   className?: string;
 }) => (
   <span
+    title={name}
     className={twMerge(
-      "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-sm text-gray-800 whitespace-nowrap",
+      "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-sm text-gray-800 whitespace-nowrap",
       className,
     )}
     style={{
@@ -36,7 +38,7 @@ export const MemberChip = ({
       className="w-2.5 h-2.5 rounded-full shrink-0"
       style={{ backgroundColor: color ?? "var(--color-gray-400)" }}
     />
-    {name}
+    <span className="truncate">{name}</span>
   </span>
 );
 

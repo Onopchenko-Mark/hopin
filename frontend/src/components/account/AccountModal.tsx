@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import clsx from "clsx";
+import { twMerge } from "tailwind-merge";
 import {
   HeartHandshake,
   LogOut,
@@ -56,8 +57,6 @@ function AccountDialog({
   tab: AccountTab;
   tripId: string | null;
 }) {
-  const signOut = useUserStore((s) => s.signOut);
-  const signingOut = useUserStore((s) => s.signingOut);
   const pane = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   const { label } = TABS.find((t) => t.id === tab)!;
@@ -71,6 +70,24 @@ function AccountDialog({
   useEffect(() => {
     nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
   }, []);
+
+  // On phones the tabs are a row that scrolls sideways with no scrollbar,
+  // so an edge with more tabs beyond it fades out
+  const [more, setMore] = useState({ start: false, end: false });
+  const measure = useCallback(() => {
+    const el = nav.current!;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) => (m.start === start && m.end === end ? m : { start, end }));
+  }, []);
+  useEffect(() => {
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav.current!);
+    return () => observer.disconnect();
+  }, [measure]);
+  const fade = `linear-gradient(to right, ${more.start ? "transparent, #000 2rem" : "#000"}, ${more.end ? "#000 calc(100% - 2rem), transparent" : "#000"})`;
 
   return (
     <Dialog
@@ -87,12 +104,25 @@ function AccountDialog({
       )}
     >
       <div className="flex h-full flex-col md:flex-row">
-        <aside className="shrink-0 flex flex-col gap-2 border-b border-gray-200 bg-gray-100 pt-4 dark:bg-gray-50 md:w-60 md:gap-6 md:border-b-0 md:border-r md:p-4 md:pt-6">
-          <Identity />
+        {/* On short wide screens the menu scrolls on its own */}
+        <aside className="shrink-0 flex flex-col gap-2 border-b border-gray-200 bg-gray-100 pt-4 dark:bg-gray-50 md:min-h-0 md:w-60 md:gap-6 md:overflow-y-auto md:border-b-0 md:border-r md:p-4 md:pt-6">
+          {/* On phones Sign out sits here, not at the end of the tab row */}
+          <div className="flex items-center justify-between gap-2 pr-3 md:pr-0">
+            <Identity />
+            <SignOutButton className="md:hidden" />
+          </div>
           <nav
             ref={nav}
             aria-label="Account"
-            className="flex flex-1 gap-1 overflow-x-auto px-3 pb-3 pt-1 scrollbar-hidden md:flex-col md:overflow-visible md:p-0"
+            onScroll={measure}
+            data-more-start={more.start || undefined}
+            data-more-end={more.end || undefined}
+            style={
+              more.start || more.end
+                ? { maskImage: fade, WebkitMaskImage: fade }
+                : undefined
+            }
+            className="flex flex-1 scroll-px-8 gap-1 overflow-x-auto px-3 pb-3 pt-1 scrollbar-hidden md:flex-col md:overflow-visible md:p-0"
           >
             {TABS.map(({ id, label, Icon }) => (
               <button
@@ -117,16 +147,7 @@ function AccountDialog({
                 {label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={async () => (await mayLeave()) && signOut()}
-              disabled={signingOut}
-              aria-busy={signingOut}
-              className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base text-gray-600 hover:bg-surface/60 hover:text-red-700 disabled:cursor-wait disabled:opacity-60 md:mt-auto"
-            >
-              <LogOut aria-hidden className="h-5 w-5 text-gray-500" />
-              {signingOut ? "Signing out..." : "Sign out"}
-            </button>
+            <SignOutButton className="hidden md:flex md:mt-auto" />
           </nav>
         </aside>
 
@@ -169,6 +190,26 @@ function AccountDialog({
   );
 }
 
+function SignOutButton({ className }: { className?: string }) {
+  const signOut = useUserStore((s) => s.signOut);
+  const signingOut = useUserStore((s) => s.signingOut);
+  return (
+    <button
+      type="button"
+      onClick={async () => (await mayLeave()) && signOut()}
+      disabled={signingOut}
+      aria-busy={signingOut}
+      className={twMerge(
+        "flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base text-gray-600 hover:bg-surface/60 hover:text-red-700 disabled:cursor-wait disabled:opacity-60",
+        className,
+      )}
+    >
+      <LogOut aria-hidden className="h-5 w-5 text-gray-500" />
+      {signingOut ? "Signing out..." : "Sign out"}
+    </button>
+  );
+}
+
 // Who is signed in. The ring around the picture is the color the user's
 // marker has on the map.
 function Identity() {
@@ -176,7 +217,7 @@ function Identity() {
   const avatar = avatarSrc(user?.avatar);
   if (!user) return null;
   return (
-    <div className="flex items-center gap-3 px-4 md:px-2">
+    <div className="flex min-w-0 items-center gap-3 px-4 md:px-2">
       <div
         className="shrink-0 rounded-full p-0.5"
         style={{ boxShadow: `0 0 0 3px ${user.color}` }}

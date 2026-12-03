@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { useUserStore } from "@/stores/UserStore";
 
 // Says that a demo visitor's account is temporary and how to get a real one
@@ -8,6 +9,26 @@ export default function DemoBanner() {
   const signOut = useUserStore((s) => s.signOut);
   // Deleting the demo takes a moment
   const ending = useUserStore((s) => s.signingOut);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // The banner pushes the header down, so AppToaster reads its height to
+  // keep toasts below the header
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const update = () =>
+      root.style.setProperty("--demo-banner-height", `${el.offsetHeight}px`);
+    update();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--demo-banner-height");
+    };
+  }, [expiresAt]);
+
   if (!expiresAt) return null;
 
   const when = new Date(expiresAt).toLocaleString(undefined, {
@@ -16,6 +37,7 @@ export default function DemoBanner() {
   });
   return (
     <div
+      ref={ref}
       role="status"
       className="relative z-40 w-full bg-orange-100 text-orange-950 text-sm text-center px-4 py-2"
     >

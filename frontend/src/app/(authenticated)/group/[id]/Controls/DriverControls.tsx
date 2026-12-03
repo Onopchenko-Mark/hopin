@@ -27,7 +27,7 @@ export default function DriverControls() {
 
   // One card: on phones the sheet is the card already
   const panel = (
-    <div className="flex flex-col w-full min-h-0 bg-surface md:rounded-xl md:shadow-md">
+    <div className="flex flex-col w-full min-h-0 bg-surface md:rounded-xl md:shadow-md short:shrink-0">
       {/* Header Showing the Page Titles */}
       <DriverControlsHeader page={page} setPage={setPage} />
       {/* Conditional render based on selected page */}

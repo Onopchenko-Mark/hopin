@@ -5,7 +5,7 @@ import {
   useDragControls,
   useMotionValue,
 } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 // How much of a closed sheet shows: the handle and the panel's header
 const PEEK = 72;
@@ -25,14 +25,20 @@ export default function MobileSheet({
   const openRef = useRef(open);
   const dragged = useRef(false);
 
-  // The closed position follows the sheet's height as its content changes
-  useEffect(() => {
+  // The sheet is closed before its first paint, and the closed position
+  // then follows its height as its content changes
+  useLayoutEffect(() => {
     const sheet = sheetRef.current!;
-    const observer = new ResizeObserver(() => {
+    const close = () => {
       const closed = Math.max(0, sheet.offsetHeight - PEEK);
       setClosedY(closed);
-      if (!openRef.current) y.set(closed);
-    });
+      if (openRef.current) return;
+      y.set(closed);
+      // framer writes y on its next frame; write the same value now
+      sheet.style.transform = `translateY(${closed}px)`;
+    };
+    close();
+    const observer = new ResizeObserver(close);
     observer.observe(sheet);
     return () => observer.disconnect();
   }, [y]);
@@ -40,16 +46,18 @@ export default function MobileSheet({
   const snap = (next: boolean) => {
     openRef.current = next;
     setOpen(next);
-    animate(y, next ? 0 : closedY, {
-      type: "spring",
-      stiffness: 300,
-      damping: 30,
-    });
+    const target = next ? 0 : closedY;
+    // Asked at each move, so a change to the system setting applies at once
+    // (framer's useReducedMotion keeps the value it had on mount). jump,
+    // unlike set, also stops a spring or drag inertia still running.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) y.jump(target);
+    else animate(y, target, { type: "spring", stiffness: 300, damping: 30 });
   };
 
   return (
     <motion.div
       ref={sheetRef}
+      // Below the place suggestions (z-30) of an input above it
       className="fixed bottom-0 inset-x-0 z-20 max-h-[75dvh] flex flex-col bg-surface rounded-t-2xl shadow-lg"
       style={{ y }}
       drag="y"

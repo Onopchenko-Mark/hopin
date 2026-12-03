@@ -100,7 +100,7 @@ export default function Dialog({
       )}
     >
       {children}
-      <AppToaster />
+      <AppToaster belowBanner={false} />
     </dialog>
   );
 }

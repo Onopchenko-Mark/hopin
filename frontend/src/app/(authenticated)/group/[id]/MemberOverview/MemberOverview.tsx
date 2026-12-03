@@ -40,7 +40,7 @@ const MemberOverview = ({ showHeader = true }: MemberOverviewProps) => {
         </h2>
       )}
 
-      <div className="min-h-0 w-full flex flex-col gap-3 p-3 items-center overflow-y-auto scrollbar-hidden">
+      <div className="min-h-0 w-full flex flex-col gap-3 p-3 items-center overflow-y-auto max-md:scrollbar-hidden">
         <DriverSection driver={driver} />
         <PassengerSection members={filteredMembers} />
       </div>

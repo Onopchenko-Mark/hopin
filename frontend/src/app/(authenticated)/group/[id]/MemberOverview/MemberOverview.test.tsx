@@ -160,3 +160,12 @@ test("focus moved elsewhere meanwhile stays there", async () => {
   expect(document.activeElement).toBe(other);
   other.remove();
 });
+
+// Wide screens show the scrollbar, so more members below are not hidden
+test("the member list hides its scrollbar only on phones", () => {
+  show(ann, [ann, bob]);
+  const list = screen.getByText("Bob").closest(".overflow-y-auto")!;
+  const classes = list.className.split(" ");
+  expect(classes).toContain("max-md:scrollbar-hidden");
+  expect(classes).not.toContain("scrollbar-hidden");
+});

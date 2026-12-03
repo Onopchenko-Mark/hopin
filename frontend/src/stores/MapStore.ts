@@ -3,6 +3,7 @@ import { Coordinates } from "@/types/location";
 import type mapboxgl from "mapbox-gl";
 import { Route } from "@/types/route";
 import { routeLine } from "@/utils/mapUtils";
+import { MOBILE_QUERY } from "@/lib/hooks/useIsMobile";
 
 type RouteTypes = "group" | "user";
 type RouteParams = {
@@ -150,15 +151,14 @@ export const fitRoute = (route: Route) => {
   const lngs = coords.map(([lng]) => lng);
   const lats = coords.map(([, lat]) => lat);
   const width = map.getContainer().clientWidth;
-  const padding =
-    width < 768
-      ? { top: 80, bottom: 120, left: 56, right: 56 }
-      : {
-          top: 48,
-          bottom: 48,
-          left: 112 + Math.max(320, 0.3 * width),
-          right: 96,
-        };
+  const padding = matchMedia(MOBILE_QUERY).matches
+    ? { top: 80, bottom: 120, left: 56, right: 56 }
+    : {
+        top: 48,
+        bottom: 48,
+        left: 112 + Math.max(320, 0.3 * width),
+        right: 96,
+      };
   map.fitBounds(
     [
       [Math.min(...lngs), Math.min(...lats)],

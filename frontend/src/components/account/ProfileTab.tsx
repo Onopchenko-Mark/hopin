@@ -364,13 +364,16 @@ function UserAccount() {
               </div>
             ) : (
               /* View Mode */
-              <div className="flex flex-col items-center md:items-start">
-                <h3 className="flex items-center gap-2 text-xl font-semibold tracking-tight mb-4">
-                  {user.name || "User"}
+              <div className="flex w-full flex-col items-center md:items-start">
+                {/* Long names and emails wrap rather than widen the pane */}
+                <h3 className="flex max-w-full items-center gap-2 text-xl font-semibold tracking-tight mb-4">
+                  <span className="min-w-0 wrap-anywhere">
+                    {user.name || "User"}
+                  </span>
                   {user.isSupporter && <SupporterCrown className="w-6 h-6" />}
                 </h3>
-                <div className="space-y-2 mb-6 text-center md:text-left">
-                  <p className="text-gray-600">
+                <div className="max-w-full space-y-2 mb-6 text-center md:text-left">
+                  <p className="text-gray-600 wrap-anywhere">
                     <span className="font-medium">Email:</span>{" "}
                     {isDemo
                       ? "None (demo account)"

@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
 import { mayLeave } from "@/lib/accountModal";
@@ -74,4 +80,19 @@ test("a changed name makes leaving ask, until it is saved or undone", async () =
     expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
     expect(mayLeave()).toBe(true);
   });
+});
+
+test("a long name and email wrap inside the pane", () => {
+  fireEvent.click(screen.getByText("Cancel"));
+  const email = "christopher.alexander.montgomery@studentmail.utoronto.ca";
+  act(() =>
+    useUserStore.setState({
+      user: { id: "u1", name: "x".repeat(60), email } as User,
+    }),
+  );
+  const classes = (el: HTMLElement | null) => el!.className.split(" ");
+  expect(classes(screen.getByText(email))).toContain("wrap-anywhere");
+  const name = classes(screen.getByText("x".repeat(60)));
+  expect(name).toContain("wrap-anywhere");
+  expect(name).toContain("min-w-0");
 });

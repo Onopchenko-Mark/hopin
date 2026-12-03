@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import polyline from "@mapbox/polyline";
 import type mapboxgl from "mapbox-gl";
+import { MOBILE_QUERY } from "@/lib/hooks/useIsMobile";
 import { fitRoute, useMapStore } from "./MapStore";
 
 const route = {
@@ -28,7 +29,11 @@ test.each([
     fitBounds,
   } as unknown as mapboxgl.Map;
   useMapStore.setState({ map });
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === MOBILE_QUERY && width < 768,
+  }));
   fitRoute(route);
+  vi.unstubAllGlobals();
   expect(fitBounds).toHaveBeenCalledExactlyOnceWith(
     [
       [-79.4598, 43.6503],

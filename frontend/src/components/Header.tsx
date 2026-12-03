@@ -20,7 +20,7 @@ export default function Header() {
       <button
         type="button"
         aria-haspopup="dialog"
-        className="flex items-center gap-2 rounded-full p-1 pr-2 text-gray-800 hover:bg-gray-100 md:pr-3"
+        className="flex min-w-0 items-center gap-2 rounded-full p-1 pr-2 text-gray-800 hover:bg-gray-100 md:pr-3"
         onClick={() => openAccount()}
       >
         {avatar ? (
@@ -35,7 +35,10 @@ export default function Header() {
         ) : (
           <UserCircle2 className="w-8 h-8 text-gray-500" strokeWidth={1} />
         )}
-        <span className="whitespace-nowrap font-body text-base hidden md:block">
+        <span
+          title={user?.name}
+          className="truncate font-body text-base hidden md:block max-w-[14rem] lg:max-w-xs"
+        >
           {user?.name}
         </span>
         {user?.isSupporter && <SupporterCrown className="w-5 h-5 -ml-1" />}

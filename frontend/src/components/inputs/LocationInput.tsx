@@ -153,7 +153,9 @@ const LocationInput = forwardRef<LocationInputRef, AutocompleteInputProps>(
             // Keeps focus in the input, so the list stays open until a
             // click lands, however long the press, or its scrollbar is used
             onMouseDown={(e) => e.preventDefault()}
-            className="absolute z-20 bg-surface border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
+            // Above the phone's member sheet (z-20), which shares this
+            // stacking context
+            className="absolute z-30 bg-surface border border-gray-300 rounded-md shadow-lg w-full mt-1 max-h-48 overflow-y-auto"
           >
             {results.map((place, index) => (
               <li

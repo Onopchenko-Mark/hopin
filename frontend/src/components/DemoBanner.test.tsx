@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
 import DemoBanner from "./DemoBanner";
@@ -66,4 +72,38 @@ test("an account shows no banner", () => {
   });
   const { container } = render(<DemoBanner />);
   expect(container.innerHTML).toBe("");
+  expect(bannerHeight()).toBe("");
+});
+
+const bannerHeight = () =>
+  document.documentElement.style.getPropertyValue("--demo-banner-height");
+
+test("the banner publishes its height for the toaster, until it goes away", () => {
+  let height = 76;
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const offsetHeight = vi
+    .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+    .mockImplementation(() => height);
+  useUserStore.setState({
+    user: { id: "v", name: "Visitor", color: "red", demoExpiresAt: expiresAt },
+  });
+  const { unmount } = render(<DemoBanner />);
+  expect(bannerHeight()).toBe("76px");
+  height = 36;
+  act(resized);
+  expect(bannerHeight()).toBe("36px");
+  unmount();
+  expect(bannerHeight()).toBe("");
+  offsetHeight.mockRestore();
+  vi.unstubAllGlobals();
 });
