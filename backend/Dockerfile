@@ -3,7 +3,7 @@
 # starts.
 
 # Production dependencies and the generated Prisma client
-FROM node:24-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -11,7 +11,7 @@ COPY prisma ./prisma
 COPY prisma.config.js ./
 RUN npx prisma generate
 
-FROM node:24-alpine
+FROM node:25-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
