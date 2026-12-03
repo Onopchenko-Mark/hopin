@@ -20,6 +20,15 @@ const accountOf = (req) => {
   );
 };
 
+// rate-limiter-flexible recognizes node-redis by a class name that node-redis
+// 5 and later no longer use, so the client type is given explicitly
+const redisLimiter = (options) =>
+  new RateLimiterRedis({
+    storeClient: redisClient,
+    useRedisPackage: true,
+    ...options,
+  });
+
 // Limits failed requests (a wrong password, an unknown group code, ...) in two
 // fixed windows: per client IP (see clientKey) across all accounts
 // (maxAttemptsIP failures per durationIP seconds) and per account from that
@@ -44,14 +53,12 @@ export function createRateLimiter(
     message = "Too many failed attempts. Try again later.",
   } = {},
 ) {
-  const byIP = new RateLimiterRedis({
-    storeClient: redisClient,
+  const byIP = redisLimiter({
     keyPrefix: `${actionKeyPrefix}-ip`,
     points: maxAttemptsIP,
     duration: durationIP,
   });
-  const byUserIP = new RateLimiterRedis({
-    storeClient: redisClient,
+  const byUserIP = redisLimiter({
     keyPrefix: `${actionKeyPrefix}-user-ip`,
     points: maxAttemptsUserIP,
     duration: durationUserIP,
@@ -136,8 +143,7 @@ export function createRequestLimiter(
   ]
     .filter(([points]) => points)
     .map(([points, scope, keyOf]) => [
-      new RateLimiterRedis({
-        storeClient: redisClient,
+      redisLimiter({
         keyPrefix: `${keyPrefix}-${scope}`,
         points,
         duration,

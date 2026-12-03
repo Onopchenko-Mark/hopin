@@ -1,7 +1,6 @@
-import { Prisma } from "@prisma/client";
 import { io, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
-import { prisma } from "../lib/prisma.js";
+import { Prisma, prisma } from "../lib/prisma.js";
 import { assertMember, lockAsDriver } from "../lib/groups.js";
 import { splitFare } from "../lib/fare.js";
 import {

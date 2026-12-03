@@ -26,7 +26,7 @@ const backendHeaders = async () => {
 const authOptions = {
   // The backend token decides when a sign-in ends: after an hour for an
   // account, when the demo ends for a demo visitor, who has no password to
-  // sign in again with. The middleware ends the session then.
+  // sign in again with. The proxy ends the session then.
   session: {
     strategy: "jwt" as const,
     maxAge: 24 * 60 * 60,

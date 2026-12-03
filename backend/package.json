@@ -23,30 +23,30 @@
   "author": "",
   "description": "",
   "dependencies": {
-    "@prisma/client": "6.12.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "google-auth-library": "^11.3.4",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "pino": "^10.4.0",
-    "prisma": "6.12.0",
-    "rate-limiter-flexible": "^7.4.0",
-    "redis": "^4.7.1",
+    "prisma": "7.10.1",
+    "rate-limiter-flexible": "^11.6.2",
+    "redis": "^6.4.0",
     "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
-    "stripe": "^18.5.0",
-    "uuid": "^11.1.1",
+    "stripe": "^23.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "^5.1.2",
-    "eslint": "^9.39.5",
-    "globals": "^16.5.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "nodemon": "^3.1.14",
     "prettier": "3.10.2",
     "socket.io-client": "^4.8.4",
@@ -59,6 +59,9 @@
     },
     "nodemon": {
       "minimatch": "^11.0.10"
+    },
+    "@prisma/config": {
+      "effect": "^3.22.6"
     }
   }
 }

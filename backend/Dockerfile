@@ -8,12 +8,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY prisma ./prisma
+COPY prisma.config.js ./
 RUN npx prisma generate
 
 FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/generated ./generated
 COPY . .
 # The code stays root-owned and read-only; only uploaded avatars are written
 RUN chown node:node uploads uploads/avatars

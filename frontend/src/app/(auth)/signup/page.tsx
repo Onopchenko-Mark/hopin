@@ -85,6 +85,8 @@ export default function SignUp() {
         callbackUrl: afterSignUp,
       });
       if (res?.ok && !res.error) {
+        // A full page load, so the app starts over with the new session
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = afterSignUp;
         return;
       }

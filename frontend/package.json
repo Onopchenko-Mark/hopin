@@ -23,10 +23,10 @@
     "@mapbox/polyline": "^1.2.1",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
-    "framer-motion": "^12.43.0",
-    "lucide-react": "^0.523.0",
+    "framer-motion": "^14.14.0",
+    "lucide-react": "^1.87.0",
     "mapbox-gl": "^3.36.1",
-    "next": "15.5.29",
+    "next": "16.5.0",
     "next-auth": "^4.24.15",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -36,7 +36,6 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
@@ -44,13 +43,13 @@
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "babel-plugin-react-compiler": "^19.1.0-rc.3",
+    "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "^9.39.5",
-    "eslint-config-next": "15.5.29",
+    "eslint-config-next": "16.5.0",
     "jsdom": "^31.0.1",
     "prettier": "3.10.2",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.3",
+    "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   },
   "overrides": {

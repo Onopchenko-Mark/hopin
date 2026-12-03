@@ -42,7 +42,7 @@ export const endSession = (callbackUrl: string) => {
 };
 
 // The session ended under a loaded page (another tab signed out) or could
-// not be fetched. A reload lets the middleware decide: no cookie goes to "/",
+// not be fetched. A reload lets the proxy decide: no cookie goes to "/",
 // a live one comes back to the same page.
 export const reloadEndedSession = () => {
   if (claimSignOut()) window.location.reload();

@@ -313,7 +313,7 @@ describe("creating and joining", () => {
   test("parallel code guesses get no more attempts than sequential ones", async () => {
     const [owner, a] = await users(2);
     const groupId = await makeGroup(owner);
-    // The right code among them is refused or one of the ten looked up
+    // The right code among them is refused or looked up
     const results = await Promise.all(
       [
         ...Array.from({ length: 14 }, (_, i) => `NOPE-${i}`),
@@ -321,8 +321,11 @@ describe("creating and joining", () => {
       ].map((code) => as(a).post(`/api/groups/${code}/join`)),
     );
     const count = (status) => results.filter((r) => r.status === status).length;
-    expect(count(404) + count(200)).toBe(10);
-    expect(count(429)).toBe(5);
+    // A join that succeeds gives its point back once it has answered, so a
+    // guess still waiting may take it; wrong codes stop at ten either way
+    expect(count(404)).toBeLessThanOrEqual(10);
+    expect(count(404) + count(200)).toBeGreaterThanOrEqual(10);
+    expect(count(404) + count(200) + count(429)).toBe(15);
   });
 
   test("joining and leaving again and again is not rate limited", async () => {

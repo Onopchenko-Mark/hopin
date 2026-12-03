@@ -69,6 +69,8 @@ export default function SignIn() {
 
       // The button stays disabled until the page navigates away
       if (res?.ok && !res.error) {
+        // A full page load, so the app starts over with the new session
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = "/home";
         return;
       }

@@ -69,7 +69,7 @@ export const contentSecurityPolicy = (nonce: string) =>
 
 // Every page gets a fresh nonce. Next.js reads it from the request's
 // policy header and puts it on the scripts it renders.
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const csp = contentSecurityPolicy(nonce);
   const headers = new Headers(req.headers);
@@ -122,8 +122,8 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
 
     return next();
   } catch (error) {
-    console.error("Middleware error:", error);
-    // If middleware fails, let the request through to avoid breaking the app
+    console.error("Proxy error:", error);
+    // If the proxy fails, let the request through to avoid breaking the app
     return next();
   }
 };

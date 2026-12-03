@@ -1,6 +1,5 @@
 import { randomInt } from "node:crypto";
-import { Prisma } from "@prisma/client";
-import { memberSelect, prisma } from "./prisma.js";
+import { Prisma, memberSelect, prisma } from "./prisma.js";
 import { closeGroupRoom, io, syncGroupRoom, userRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";

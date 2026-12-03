@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../generated/prisma/client.ts";
 import { createClient } from "redis";
 import { testEnv } from "./env.js";
 
@@ -31,13 +32,12 @@ export default async function setup() {
       `Cannot reach Redis at ${testEnv.REDIS_URL} (${err.code || err.message})`,
     );
   });
-  await redis.quit();
+  await redis.close();
 
-  const reset = spawnSync(
-    "npx",
-    ["prisma", "migrate", "reset", "--force", "--skip-seed", "--skip-generate"],
-    { env: { ...process.env, ...testEnv }, encoding: "utf8" },
-  );
+  const reset = spawnSync("npx", ["prisma", "migrate", "reset", "--force"], {
+    env: { ...process.env, ...testEnv },
+    encoding: "utf8",
+  });
   if (reset.status !== 0) {
     throw new Error(`prisma migrate reset failed:\n${reset.stderr}`);
   }
@@ -45,7 +45,9 @@ export default async function setup() {
   // Commits in the test database do not wait for the disk. Each test empties
   // every table, and on a slow CI runner those waits added up to a timeout.
   // The data is thrown away anyway, and other databases are not affected.
-  const prisma = new PrismaClient({ datasourceUrl: testEnv.DATABASE_URL });
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: testEnv.DATABASE_URL }),
+  });
   try {
     await prisma.$executeRawUnsafe(
       `ALTER DATABASE "${dbName}" SET synchronous_commit = off`,

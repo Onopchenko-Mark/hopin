@@ -1,7 +1,7 @@
 // Where an ended session goes. A demo token (payload demo: true) has no
 // password to sign in again with, so the sign-in page says the demo ended.
 // The payload is only decoded, not verified: it picks a message, nothing
-// more. No imports, so the middleware can use it.
+// more. No imports, so the proxy can use it.
 export const isDemoToken = (accessToken?: string) => {
   try {
     const part = accessToken!

@@ -25,7 +25,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // Render every page per request: the scripts need the nonce of the
-  // request's Content-Security-Policy (see middleware.ts)
+  // request's Content-Security-Policy (see proxy.ts)
   await connection();
   // A chosen theme is rendered in; "system" is left to the CSS media query
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);

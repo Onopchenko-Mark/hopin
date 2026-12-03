@@ -44,9 +44,6 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
-      # Read by the Prisma CLI; the schema drift check also uses this
-      # otherwise empty database as its shadow database
-      DATABASE_URL: postgresql://hopin:hopin@localhost:5432/hopin
       TEST_DATABASE_URL: postgresql://hopin:hopin@localhost:5432/hopin_test
       TEST_REDIS_URL: redis://localhost:6379/1
     steps:
@@ -60,15 +57,19 @@ jobs:
       - run: npm audit --audit-level=high --omit=dev
       - run: npm ci
       # npm 11 skips dependency install scripts; these packages need theirs
-      - run: npm rebuild bcrypt @prisma/engines prisma @prisma/client
+      - run: npm rebuild bcrypt @prisma/engines prisma
       - run: npx prisma validate
+      - run: npx prisma generate
       - name: Check that the migrations produce schema.prisma
         run: >-
           npx prisma migrate diff
           --from-migrations prisma/migrations
-          --to-schema-datamodel prisma/schema.prisma
-          --shadow-database-url "$DATABASE_URL"
+          --to-schema prisma/schema.prisma
           --exit-code
+        # The otherwise empty database the service creates; the CLI refuses a
+        # shadow database that is also its main one, so none is set
+        env:
+          SHADOW_DATABASE_URL: postgresql://hopin:hopin@localhost:5432/hopin
       - run: npm run lint
       - run: npm run format:check
       - run: npm run test:coverage

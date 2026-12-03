@@ -1,5 +1,8 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../generated/prisma/client.ts";
 import { logger } from "./logger.js";
+
+export { Prisma } from "../generated/prisma/client.ts";
 
 const globalForPrisma = global;
 
@@ -7,6 +10,12 @@ const createClient = () => {
   // Every query is logged at LOG_LEVEL=debug
   const debug = logger.isLevelEnabled("debug");
   const client = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.DATABASE_URL,
+      // Like Prisma 6, give up on a connection after 10 seconds instead of
+      // waiting forever
+      connectionTimeoutMillis: 10_000,
+    }),
     log: debug ? [{ emit: "event", level: "query" }] : [],
     // Never load the password hash unless a query asks for it explicitly
     omit: { user: { password: true } },

@@ -317,8 +317,8 @@ describe("webhook", () => {
     if (signature) req.set("Stripe-Signature", signature);
     return req.send(payload);
   };
-  const sign = (payload, secret = WEBHOOK_SECRET) =>
-    stripe.webhooks.generateTestHeaderString({ payload, secret });
+  const sign = (payload, secret = WEBHOOK_SECRET, timestamp) =>
+    stripe.webhooks.generateTestHeaderString({ payload, secret, timestamp });
 
   let eventCount = 0;
   const event = (type, object) =>
@@ -352,6 +352,11 @@ describe("webhook", () => {
     ["no signature", () => undefined],
     ["a signature made with another secret", (p) => sign(p, "whsec_other")],
     ["a signature of another body", () => sign("{}")],
+    // Stripe's replay window is five minutes
+    [
+      "a signature older than five minutes",
+      (p) => sign(p, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 301),
+    ],
   ])("an event with %s is a 400 and records nothing", async (_, makeSig) => {
     const a = await createUser();
     const payload = completed(a.user.id);

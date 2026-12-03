@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
 import { io, syncGroupRoom, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
-import { prisma } from "../lib/prisma.js";
+import { Prisma, prisma } from "../lib/prisma.js";
 import {
   MAX_GROUP_SIZE,
   MAX_ROUTE_COORDINATES,

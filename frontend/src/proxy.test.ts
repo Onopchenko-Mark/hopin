@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import { config, middleware } from "./middleware";
+import { config, proxy } from "./proxy";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn() }));
 
@@ -35,7 +35,7 @@ afterEach(() => {
   // A crash lets the request through too, which would pass every "served"
   // expectation for the wrong reason
   expect(console.error).not.toHaveBeenCalledWith(
-    "Middleware error:",
+    "Proxy error:",
     expect.anything(),
   );
   vi.unstubAllGlobals();
@@ -45,13 +45,13 @@ afterEach(() => {
 const signedIn = () =>
   vi.mocked(getToken).mockResolvedValue({ id: "u1", accessToken: "t" });
 
-// Where the middleware sends a request for the path: the redirect target,
+// Where the proxy sends a request for the path: the redirect target,
 // or null when the page is served
 const visit = async (path: string, cookie?: string) => {
   const req = new NextRequest(`http://localhost:3000${path}`, {
     headers: cookie ? { cookie } : {},
   });
-  const res = await middleware(req);
+  const res = await proxy(req);
   const location = res.headers.get("location");
   return { to: location && location.replace("http://localhost:3000", ""), res };
 };
@@ -161,7 +161,7 @@ describe("scope", () => {
     ["/_next/static/chunks/main.js", false],
     ["/_next/image?url=%2Fcar.svg&w=32&q=75", false],
     ["/api/auth/session", false],
-  ])("%s runs the middleware: %s", (path, runs) => {
+  ])("%s runs the proxy: %s", (path, runs) => {
     const url = `http://localhost:3000${path}`;
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(runs);
   });

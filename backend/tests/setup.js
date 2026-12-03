@@ -15,6 +15,6 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await redisClient.quit();
+  await redisClient.close();
   await prisma.$disconnect();
 });

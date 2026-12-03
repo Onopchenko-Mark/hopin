@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   // A self-contained server for the production image (see Dockerfile)
   output: "standalone",
   poweredByHeader: false,
-  // The Content-Security-Policy is set per page by the middleware, since it
-  // carries a nonce. These apply to every response.
+  // The Content-Security-Policy is set per page by the proxy, since it carries
+  // a nonce. These apply to every response.
   async headers() {
     return [
       {
@@ -37,12 +37,14 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  experimental: {
-    reactCompiler: true,
-  },
+  reactCompiler: true,
+  // next dev would otherwise write an AGENTS.md into the project on every
+  // start, leaving an untracked file behind
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   env: {
     // Next only inlines NEXT_PUBLIC_ vars that are set at build time; an unset
-    // one would be read at runtime by the middleware and server rendering but
+    // one would be read at runtime by the proxy and server rendering but
     // not by the browser bundle, so always inline the flag
     NEXT_PUBLIC_STRIPE_ENABLED:
       process.env.NEXT_PUBLIC_STRIPE_ENABLED ?? "false",

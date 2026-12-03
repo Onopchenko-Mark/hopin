@@ -1,5 +1,5 @@
-import { Prisma } from "@prisma/client";
-import { prisma } from "../lib/prisma.js";
+import { randomUUID } from "node:crypto";
+import { Prisma, prisma } from "../lib/prisma.js";
 import { broadcastUserUpdate } from "../lib/groups.js";
 import { invalidateJWT, revokeUserTokens, signJWT } from "../utils/jwt.js";
 import {
@@ -22,7 +22,6 @@ import {
   nameSchema,
   toNameChars,
 } from "../utils/validateInput.js";
-import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
 import { logger } from "../lib/logger.js";
 import { userColor } from "../lib/accounts.js";
@@ -72,7 +71,7 @@ export async function googleAuth(req, res) {
     }
     const name = nameFromGoogle(payload.name, email);
 
-    const id = uuidv4(); // Generate a unique ID for the user
+    const id = randomUUID();
 
     // Keep the name of an existing account
     const user = await prisma.user.upsert({
@@ -123,7 +122,7 @@ export async function signup(req, res) {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const id = uuidv4();
+    const id = randomUUID();
     await prisma.user.create({
       data: {
         id,
