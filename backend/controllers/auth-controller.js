@@ -3,7 +3,8 @@ import { prisma } from "../lib/prisma.js";
 import { broadcastUserUpdate } from "../lib/groups.js";
 import { invalidateJWT, signJWT } from "../utils/jwt.js";
 import { blacklistToken } from "../middleware/auth.js";
-import { disconnectToken } from "../lib/socket.js";
+import { disconnectToken, io, userRoom } from "../lib/socket.js";
+import { SocketEvents } from "../lib/socket-events.js";
 import bcrypt from "bcrypt";
 import {
   consumeFailedAttempts,
@@ -237,7 +238,9 @@ export async function getCurrentUser(req, res) {
 // User signout. The last position is forgotten as well, and the group told
 // so their maps drop the marker. That happens after the token is revoked, so
 // a position update sent with it can no longer arrive afterwards. A demo
-// visitor cannot sign in again, so their demo is deleted right away.
+// visitor cannot sign in again, so their demo is deleted right away. Other
+// tabs on the same token are told it was a sign-out, not an expiry, and the
+// user's other signed-in devices are asked to send their position again.
 export async function signout(req, res) {
   try {
     // Get the JWT token from the request
@@ -247,7 +250,7 @@ export async function signout(req, res) {
       await invalidateJWT(token);
       // Add token to blacklist using the shared function
       await blacklistToken.add(token);
-      await disconnectToken(token);
+      await disconnectToken(token, SocketEvents.SIGNED_OUT);
     }
 
     await prisma.user.updateMany({
@@ -256,6 +259,7 @@ export async function signout(req, res) {
     });
     await broadcastUserUpdate(req.user.id, "locationUpdate");
     if (req.user.demo) await endDemo(req.user.id);
+    else io.to(userRoom(req.user.id)).emit(SocketEvents.RESEND_LOCATION);
 
     // Set cache control headers to prevent caching of authenticated pages
     res.set({

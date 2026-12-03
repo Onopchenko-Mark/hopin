@@ -28,13 +28,17 @@ export async function setGroupRoom(userId, groupId) {
 // Empties a deleted group's room
 export const closeGroupRoom = (groupId) => io.in(groupId).socketsLeave(groupId);
 
-// Closes the sockets that were opened with a token that is now revoked
-export async function disconnectToken(token) {
+// Closes the sockets that were opened with a token that is now revoked,
+// first sending them event (if given) to say why. Packets on a connection
+// arrive in order, so the event comes before the disconnect.
+export async function disconnectToken(token, event) {
   const { id, jti } = jwt.decode(token) ?? {};
   if (!jti) return;
   const sockets = await io.in(userRoom(id)).fetchSockets();
   for (const socket of sockets) {
-    if (socket.data.jti === jti) socket.disconnect(true);
+    if (socket.data.jti !== jti) continue;
+    if (event) socket.emit(event);
+    socket.disconnect(true);
   }
 }
 

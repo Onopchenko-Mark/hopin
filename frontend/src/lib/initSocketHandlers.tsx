@@ -16,6 +16,7 @@ import { ActiveTrip, ShareUpdate } from "@/types/trip";
 import { shareNotice } from "@/lib/shares";
 import { openAccount } from "@/lib/accountModal";
 import { useUserStore } from "@/stores/UserStore";
+import { userApi } from "@/lib/apis/userAPI";
 import toast from "react-hot-toast";
 import { User } from "@/types/user";
 import { SocketEvents } from "@/lib/socketEvents";
@@ -107,6 +108,16 @@ export const initSocketHandlers = (socket: Socket) => {
 
   socket.on(SocketEvents.MEMBER_UPDATED, ({ user }) => {
     updateGroupMember(user);
+  });
+
+  // The user signed out on another device, and the server forgot their
+  // position. A page that still shares it sends it again; the next move
+  // retries a failure.
+  socket.on(SocketEvents.RESEND_LOCATION, () => {
+    const { user } = useUserStore.getState();
+    if (!user?.location || user.demoExpiresAt) return;
+    if (!useGroupStore.getState().group) return;
+    userApi.updateLocation(user.location).catch(() => {});
   });
 
   socket.on(

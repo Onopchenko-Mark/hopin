@@ -6,15 +6,25 @@ import { config, middleware } from "./middleware";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn() }));
 
-// What the backend answers to validate-token, the only call made
-let tokenStatus: number | "down";
+// What the backend answers to validate-token, the only call made. "hang"
+// never answers: the request fails only when its signal aborts, as with a
+// real fetch.
+let tokenStatus: number | "down" | "hang";
 beforeEach(() => {
   tokenStatus = 200;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init: RequestInit) => {
       expect(url).toMatch(/\/api\/auth\/validate-token$/);
+      expect(init.signal).toBeInstanceOf(AbortSignal);
       if (tokenStatus === "down") throw new TypeError("fetch failed");
+      if (tokenStatus === "hang") {
+        return new Promise<Response>((_, reject) =>
+          init.signal!.addEventListener("abort", () =>
+            reject(init.signal!.reason),
+          ),
+        );
+      }
       return new Response(null, { status: tokenStatus });
     }),
   );
@@ -55,6 +65,8 @@ describe("signed out", () => {
     ["/", null],
     ["/signup", null],
     ["/privacy", null],
+    // A dotted id is still a protected page
+    ["/group/ABCD.EFGH", "/"],
     // Only the path and what is below it, not every path with that prefix
     ["/groups", null],
     ["/homepage", null],
@@ -94,6 +106,13 @@ describe("signed in", () => {
     expect(home.res.cookies.getAll()).toHaveLength(2);
   });
 
+  test("an ended demo is told so, not asked to sign in again", async () => {
+    const demo = `h.${Buffer.from('{"demo":true}').toString("base64url")}.s`;
+    vi.mocked(getToken).mockResolvedValue({ id: "v", accessToken: demo });
+    tokenStatus = 401;
+    expect(await target("/group/ABCD-EFGH")).toBe("/?expired=demo");
+  });
+
   test.each([[429], [500], ["down" as const]])(
     "a backend answering %s does not sign the user out",
     async (status) => {
@@ -101,6 +120,26 @@ describe("signed in", () => {
       expect(await target("/group/ABCD-EFGH")).toBeNull();
     },
   );
+
+  // Otherwise every page would wait minutes for a hung backend
+  test.each([
+    ["/group/ABCD-EFGH", null],
+    ["/privacy", null],
+    ["/", "/home"],
+  ])("a backend that does not answer: %s goes to %s", async (path, to) => {
+    tokenStatus = "hang";
+    const timer = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timer.signal);
+    const visited = visit(path);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    timer.abort(new DOMException("timed out", "TimeoutError"));
+    const { to: went, res } = await visited;
+    expect(timeout).toHaveBeenCalledWith(2000);
+    expect(went).toBe(to);
+    expect(res.cookies.getAll()).toEqual([]);
+  });
 });
 
 describe("scope", () => {
@@ -108,9 +147,17 @@ describe("scope", () => {
     ["/", true],
     ["/home", true],
     ["/group/ABCD-EFGH", true],
+    // A dot in a page path does not make it a file
+    ["/group/ABCD.EFGH", true],
+    ["/home/a.b", true],
+    ["/group/x.png", true],
+    ["/apiary", true],
     // Files and images never cost a backend call
     ["/car.svg", false],
     ["/favicon.ico", false],
+    ["/icon.svg", false],
+    ["/apple-icon.png", false],
+    ["/api", false],
     ["/_next/static/chunks/main.js", false],
     ["/_next/image?url=%2Fcar.svg&w=32&q=75", false],
     ["/api/auth/session", false],

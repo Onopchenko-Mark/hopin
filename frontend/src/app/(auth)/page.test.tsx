@@ -75,3 +75,17 @@ test("a Google sign-in that did not complete says so", () => {
   ).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
+
+// A demo has no password, so it is not asked to sign in again
+test.each([
+  ["1", "Your session has expired. Please sign in again."],
+  [
+    "demo",
+    "Your demo has ended. Start a new one or sign up to keep using HopIn.",
+  ],
+])("an ended session (expired=%s) says why", (expired, message) => {
+  window.history.replaceState(null, "", `/?expired=${expired}`);
+  renderAt("/", <SignIn />);
+  expect(screen.getByText(message)).toBeTruthy();
+  window.history.replaceState(null, "", "/");
+});

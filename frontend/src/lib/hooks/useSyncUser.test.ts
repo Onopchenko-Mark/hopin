@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { authApi } from "@/lib/apis/authAPI";
 import { userApi } from "@/lib/apis/userAPI";
+import { reloadEndedSession } from "@/lib/apis/api";
+import { signOut } from "next-auth/react";
+import { ApiError } from "@/utils/apiUtils";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
 import type { Group } from "@/types/user";
@@ -14,12 +17,20 @@ vi.mock("./useLocation", () => ({
   default: vi.fn(() => here),
   forgetStoredLocation: vi.fn(),
 }));
+const signedIn = { data: { accessToken: "t" }, status: "authenticated" };
+const auth = vi.hoisted(() => ({
+  session: {} as { data: unknown; status: string },
+}));
 vi.mock("next-auth/react", () => ({
-  useSession: () => ({ data: { accessToken: "t" }, status: "authenticated" }),
+  useSession: () => auth.session,
   signOut: vi.fn(),
 }));
+vi.mock("@/lib/apis/api", async (original) => ({
+  ...(await original()),
+  reloadEndedSession: vi.fn(),
+}));
 vi.mock("@/lib/apis/authAPI", () => ({
-  authApi: { getCurrentUser: vi.fn() },
+  authApi: { getCurrentUser: vi.fn(), signOut: vi.fn() },
 }));
 vi.mock("@/lib/apis/userAPI", () => ({
   userApi: { updateLocation: vi.fn() },
@@ -31,8 +42,11 @@ vi.mock("@/stores/GroupStore", async (original) => ({
 
 const group = { id: "G", members: [] } as unknown as Group;
 
+afterEach(cleanup);
+
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.session = signedIn;
   useUserStore.setState({ user: null });
   useGroupStore.setState({ group: undefined });
   vi.mocked(authApi.getCurrentUser).mockResolvedValue({ id: "me", name: "Me" });
@@ -74,4 +88,38 @@ test("a demo visitor's position is the demo's: the browser is not asked and noth
     true,
   );
   expect(userApi.updateLocation).not.toHaveBeenCalled();
+});
+
+// Signed out in another tab: the page must not stay up with every request
+// failing
+test("a session that ends under a loaded user reloads the page", async () => {
+  const { rerender } = renderHook(() => useSyncUser());
+  await waitFor(() => expect(useUserStore.getState().user?.id).toBe("me"));
+  auth.session = { data: null, status: "unauthenticated" };
+  rerender();
+  expect(reloadEndedSession).toHaveBeenCalledOnce();
+  // Clearing it would flash the signed-out screen
+  expect(useUserStore.getState().user).not.toBeNull();
+  expect(authApi.getCurrentUser).toHaveBeenCalledOnce();
+});
+
+test("no session on the first load only ends the loading", () => {
+  auth.session = { data: null, status: "unauthenticated" };
+  useUserStore.setState({ loadingUser: true });
+  renderHook(() => useSyncUser());
+  expect(useUserStore.getState().loadingUser).toBe(false);
+  expect(reloadEndedSession).not.toHaveBeenCalled();
+});
+
+// A backend restarting during a deploy must not end a valid session
+test("an unreachable server keeps the session", async () => {
+  vi.mocked(authApi.getCurrentUser).mockRejectedValue(
+    new ApiError("Network error"),
+  );
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  renderHook(() => useSyncUser());
+  await waitFor(() =>
+    expect(useUserStore.getState().userLoadFailed).toBe(true),
+  );
+  expect(signOut).not.toHaveBeenCalled();
 });

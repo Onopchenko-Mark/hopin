@@ -18,6 +18,11 @@ export const SocketEvents = Object.freeze({
   TRIP_FINISHED: "trip_finished",
   // Server to the rider and the driver of a share
   SHARE_UPDATED: "share_updated",
+  // Server to the sockets of a token the user signed out, just before they
+  // are closed: the session ended on purpose, not by expiry
+  SIGNED_OUT: "signed_out",
+  // Server to the user's own sockets: send your position again
+  RESEND_LOCATION: "resend_location",
   // Client to server
   UPDATE_HEADING: "update_heading",
 });

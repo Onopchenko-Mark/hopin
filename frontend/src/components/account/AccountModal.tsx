@@ -57,6 +57,7 @@ function AccountDialog({
   tripId: string | null;
 }) {
   const signOut = useUserStore((s) => s.signOut);
+  const signingOut = useUserStore((s) => s.signingOut);
   const pane = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   const { label } = TABS.find((t) => t.id === tab)!;
@@ -119,10 +120,12 @@ function AccountDialog({
             <button
               type="button"
               onClick={async () => (await mayLeave()) && signOut()}
-              className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base text-gray-600 hover:bg-surface/60 hover:text-red-700 md:mt-auto"
+              disabled={signingOut}
+              aria-busy={signingOut}
+              className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base text-gray-600 hover:bg-surface/60 hover:text-red-700 disabled:cursor-wait disabled:opacity-60 md:mt-auto"
             >
               <LogOut aria-hidden className="h-5 w-5 text-gray-500" />
-              Sign out
+              {signingOut ? "Signing out..." : "Sign out"}
             </button>
           </nav>
         </aside>

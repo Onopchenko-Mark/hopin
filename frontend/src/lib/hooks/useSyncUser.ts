@@ -6,7 +6,7 @@ import toast from "react-hot-toast";
 import { useUserStore } from "@/stores/UserStore";
 import useLocation from "./useLocation";
 import { getUserGroup, useGroupStore } from "@/stores/GroupStore";
-import { setCachedSession } from "@/lib/apis/api";
+import { reloadEndedSession, setCachedSession } from "@/lib/apis/api";
 import { ApiError } from "@/utils/apiUtils";
 
 export const useSyncUser = () => {
@@ -36,11 +36,14 @@ export const useSyncUser = () => {
   }, [userId]);
 
   // Reload the user when the token changes. NextAuth hands out a new session
-  // object on every tab focus, so depending on it would reload the page.
+  // object on every tab focus, so depending on it would reload the page. A
+  // session gone under a loaded user (signed out in another tab) leaves the
+  // page; the user is read, not a dependency, so loading it adds no refresh.
   useEffect(() => {
     if (status === "loading") return; // Wait for session to load
     if (status === "unauthenticated") {
-      setLoading(false);
+      if (useUserStore.getState().user) reloadEndedSession();
+      else setLoading(false);
       return;
     }
     refreshUser();

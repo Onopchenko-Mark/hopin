@@ -12,11 +12,16 @@ export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
   const googleEnabled = useGoogleSignIn();
 
-  // Set when an expired or revoked session was signed out, or when a Google
+  // Set when an expired or revoked session was signed out ("demo" for a
+  // demo, which has no password to sign in again with), or when a Google
   // sign-in did not complete
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("expired")) {
+    if (params.get("expired") === "demo") {
+      setErrorMessage(
+        "Your demo has ended. Start a new one or sign up to keep using HopIn.",
+      );
+    } else if (params.has("expired")) {
       setErrorMessage("Your session has expired. Please sign in again.");
     } else if (params.has("error")) {
       setErrorMessage("Google sign-in did not complete. Please try again.");

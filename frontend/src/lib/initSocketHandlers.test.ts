@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Socket } from "socket.io-client";
 import toast from "react-hot-toast";
 import { useGroupStore } from "@/stores/GroupStore";
@@ -8,12 +8,16 @@ import type { User } from "@/types/user";
 import { SocketEvents } from "./socketEvents";
 import { initSocketHandlers } from "./initSocketHandlers";
 import { applyShare } from "@/stores/TripStore";
+import { userApi } from "@/lib/apis/userAPI";
 
 vi.mock("react-hot-toast", () => ({ default: vi.fn() }));
 vi.mock("@/stores/UserStore", async () => {
   const { create } = await import("zustand");
   return { useUserStore: create(() => ({}) as { user?: User }) };
 });
+vi.mock("@/lib/apis/userAPI", () => ({
+  userApi: { updateLocation: vi.fn(() => Promise.resolve()) },
+}));
 vi.mock("@/stores/TripStore", () => ({
   applyShare: vi.fn(),
   tripFinished: vi.fn(),
@@ -119,4 +123,32 @@ test("share changes apply live and notify the other side only", () => {
   expect(toast).toHaveBeenCalledOnce();
   handlers[SocketEvents.SHARE_UPDATED](update("confirmed"));
   expect(toast).toHaveBeenCalledTimes(2);
+});
+
+// Signing out on another device made the server forget the position
+describe("asked to send the position again", () => {
+  const here = { latitude: 43.66, longitude: -79.39 };
+
+  test("a page in a group sends its own", () => {
+    useUserStore.setState({ user: { ...dana, location: here } });
+    inGroupWith(null);
+    handlers[SocketEvents.RESEND_LOCATION](undefined);
+    expect(userApi.updateLocation).toHaveBeenCalledExactlyOnceWith(here);
+  });
+
+  test.each([
+    ["outside a group", { location: here }, false],
+    [
+      "for a demo",
+      { location: here, demoExpiresAt: "2026-12-03T00:00:00Z" },
+      true,
+    ],
+    ["with no position", { location: null }, true],
+  ])("nothing is sent %s", (_, extra, grouped) => {
+    useUserStore.setState({ user: { ...dana, ...extra } });
+    if (grouped) inGroupWith(null);
+    else useGroupStore.setState({ group: undefined });
+    handlers[SocketEvents.RESEND_LOCATION](undefined);
+    expect(userApi.updateLocation).not.toHaveBeenCalled();
+  });
 });

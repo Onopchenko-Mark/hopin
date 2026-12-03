@@ -61,7 +61,9 @@ export const authApi = {
   /**
    * Revokes the backend token. The caller then ends the NextAuth session;
    * doing that here too would start a second sign-out that the first one's
-   * redirect aborts.
+   * redirect aborts. A 401 (the token already expired or was revoked) is
+   * ignored like any failure: the caller has claimed the sign-out, so it
+   * does not end the session a second time.
    */
   signOut: async (): Promise<{ message: string }> => {
     try {

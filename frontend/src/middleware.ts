@@ -1,15 +1,20 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { expiredUrl } from "@/lib/expiredUrl";
 
 const BACKEND_URI = process.env.SERVER_INTERNAL_URI || "http://backend:8080";
+// A backend that has not answered by then counts as down
+const TOKEN_CHECK_TIMEOUT_MS = 2000;
 
-// "invalid" only when the backend rejects the token itself (401). An outage
-// or a rate limit says nothing about the token, so those let the user through.
+// "invalid" only when the backend rejects the token itself (401). An outage,
+// a backend that does not answer in time, or a rate limit says nothing about
+// the token, so those let the user through.
 const checkToken = async (accessToken: string) => {
   try {
     const response = await fetch(`${BACKEND_URI}/api/auth/validate-token`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS),
     });
     return response.status === 401 ? "invalid" : "unknown";
   } catch (error) {
@@ -103,7 +108,9 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
       return clearSession(
         req,
         requiresAuth
-          ? NextResponse.redirect(new URL("/?expired=1", req.url))
+          ? NextResponse.redirect(
+              new URL(expiredUrl(token.accessToken as string), req.url),
+            )
           : next(),
       );
     }
@@ -121,8 +128,12 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
   }
 };
 
-// Pages only: static files and images (any path with a dot) need no session
-// check and no policy
+// Pages only. Skips Next.js assets, the API (NextAuth) and root-level static
+// files (public/ and app/ metadata such as /favicon.ico), which need no
+// session check and no policy. A dot deeper down, as in /group/ABCD.EFGH, is
+// still a page; a file in a public/ subfolder would only cost a token check.
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
+  matcher: [
+    "/((?!api(?:/|$)|_next/static/|_next/image|[^/]+\\.(?:ico|png|svg|jpg|jpeg|gif|webp|txt|xml|webmanifest)$).*)",
+  ],
 };

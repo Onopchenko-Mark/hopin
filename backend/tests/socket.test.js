@@ -110,11 +110,14 @@ describe("handshake", () => {
   test("deleting the account closes its sockets and rejects its token", async () => {
     const a = await createUser();
     const socket = await connect(a.token);
+    const got = record(socket);
     const closed = next(socket, "disconnect");
     expect((await as(a.token).delete(`/api/users/${a.user.id}`)).status).toBe(
       204,
     );
     expect(await closed).toBe("io server disconnect");
+    // Not a sign-out: the client says the session ended
+    expect(got.map((e) => e.event)).not.toContain(E.SIGNED_OUT);
     await expect(connect(a.token)).rejects.toThrow("Authentication error");
     // The server is still up
     const b = await createUser();
@@ -126,22 +129,32 @@ describe("handshake", () => {
     const otherSession = await signJWT(a.user.id, a.user.email);
     const signedOut = await connect(a.token);
     const kept = await connect(otherSession);
-    const closed = next(signedOut, "disconnect");
+    const keptGot = record(kept);
+    // The other tabs on that token learn it was a sign-out before they close
+    let told = false;
+    signedOut.on(E.SIGNED_OUT, () => (told = true));
+    const closed = next(signedOut, "disconnect").then((reason) => {
+      expect(told).toBe(true);
+      return reason;
+    });
     expect((await as(a.token).post("/api/auth/signout")).status).toBe(200);
     expect(await closed).toBe("io server disconnect");
     await settle();
     expect(kept.connected).toBe(true);
+    expect(keptGot.map((e) => e.event)).not.toContain(E.SIGNED_OUT);
   });
 
   test("signing in again closes the sockets of the replaced token", async () => {
     const a = await createUser();
     const socket = await connect(a.token);
+    const got = record(socket);
     const closed = next(socket, "disconnect");
     const res = await as(a.token)
       .post("/api/auth/signin")
       .send({ email: a.user.email, password: TEST_PASSWORD });
     expect(res.status).toBe(200);
     expect(await closed).toBe("io server disconnect");
+    expect(got.map((e) => e.event)).not.toContain(E.SIGNED_OUT);
     await expect(connect(a.token)).rejects.toThrow("Authentication error");
   });
 });

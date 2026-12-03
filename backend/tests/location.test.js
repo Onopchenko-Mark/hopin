@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
+import { signJWT } from "../utils/jwt.js";
 import { connectSocket, createUser, startServer } from "./helpers.js";
 
 // A user's last position is kept only while it can still be current: leaving
@@ -128,6 +129,32 @@ describe("signing out forgets the position", () => {
       updateType: "locationUpdate",
     });
     expect((await as(b).post("/api/auth/validate-token")).status).toBe(401);
+  });
+
+  // Signing out on a laptop must not hide the phone that is still sharing
+  test("another session of the user is asked to send its position again", async () => {
+    const [a, b] = await users(2);
+    await makeGroup(a, b);
+    await share(b);
+    const phone = {
+      user: b.user,
+      token: await signJWT(b.user.id, b.user.email),
+    };
+    const laptopSocket = await connect(b);
+    const phoneSocket = await connect(phone);
+    const laptopGot = [];
+    laptopSocket.onAny((event) => laptopGot.push(event));
+    const asked = next(phoneSocket, E.RESEND_LOCATION);
+
+    expect((await as(b).post("/api/auth/signout")).status).toBe(200);
+    await asked;
+    expect(laptopGot).not.toContain(E.RESEND_LOCATION);
+    expect(await locationOf(b)).toBeNull();
+
+    const updated = next(await connect(a), E.MEMBER_UPDATED);
+    await share(phone);
+    expect((await updated).user.location).not.toBeNull();
+    expect(await locationOf(b)).not.toBeNull();
   });
 });
 

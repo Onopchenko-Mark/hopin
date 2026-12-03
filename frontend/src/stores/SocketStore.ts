@@ -3,6 +3,8 @@ import { Socket, io } from "socket.io-client";
 import { getSession } from "next-auth/react";
 import { initSocketHandlers } from "@/lib/initSocketHandlers";
 import { authApi } from "@/lib/apis/authAPI";
+import { endSession } from "@/lib/apis/api";
+import { SocketEvents } from "@/lib/socketEvents";
 
 type SocketState = {
   socket: Socket | null;
@@ -31,11 +33,20 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       autoConnect: false,
     });
 
+    // The user signed out in another tab: this one follows, without saying
+    // the session expired
+    let signedOut = false;
+    socket.on(SocketEvents.SIGNED_OUT, () => {
+      signedOut = true;
+      endSession("/");
+    });
+
     socket.on("disconnect", (reason) => {
       // The server closes the socket when its token ends: expired, or revoked
       // because the account was deleted on another device. If so, this
-      // request's 401 signs the user out.
-      if (reason === "io server disconnect") {
+      // request's 401 signs the user out. A sign-out elsewhere arrives as
+      // SIGNED_OUT first.
+      if (reason === "io server disconnect" && !signedOut) {
         authApi.getCurrentUser().catch(() => {});
       }
     });

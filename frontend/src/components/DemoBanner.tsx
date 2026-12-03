@@ -6,6 +6,8 @@ import { useUserStore } from "@/stores/UserStore";
 export default function DemoBanner() {
   const expiresAt = useUserStore((s) => s.user?.demoExpiresAt);
   const signOut = useUserStore((s) => s.signOut);
+  // Deleting the demo takes a moment
+  const ending = useUserStore((s) => s.signingOut);
   if (!expiresAt) return null;
 
   const when = new Date(expiresAt).toLocaleString(undefined, {
@@ -20,10 +22,12 @@ export default function DemoBanner() {
       This is a demo account. It and everything in it will be deleted on {when}.{" "}
       <button
         type="button"
-        className="font-semibold underline underline-offset-2 hover:text-orange-700"
+        className="font-semibold underline underline-offset-2 hover:text-orange-700 disabled:cursor-wait disabled:no-underline disabled:opacity-60"
+        disabled={ending}
+        aria-busy={ending}
         onClick={() => signOut("/signup")}
       >
-        End the demo and sign up
+        {ending ? "Ending the demo..." : "End the demo and sign up"}
       </button>
     </div>
   );

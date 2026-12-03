@@ -13,6 +13,7 @@ test("a demo visitor sees when the demo is deleted and can end it to sign up", (
   useUserStore.setState({
     user: { id: "v", name: "Visitor", color: "red", demoExpiresAt: expiresAt },
     signOut,
+    signingOut: false,
   });
   render(<DemoBanner />);
   const when = new Date(expiresAt).toLocaleString(undefined, {
@@ -24,6 +25,21 @@ test("a demo visitor sees when the demo is deleted and can end it to sign up", (
   );
   fireEvent.click(screen.getByRole("button", { name: /sign up/ }));
   expect(signOut).toHaveBeenCalledExactlyOnceWith("/signup");
+});
+
+test("ending the demo shows that it is under way and cannot be clicked again", () => {
+  useUserStore.setState({
+    user: { id: "v", name: "Visitor", color: "red", demoExpiresAt: expiresAt },
+    signOut,
+    signingOut: true,
+  });
+  render(<DemoBanner />);
+  const button = screen.getByRole("button", { name: "Ending the demo..." });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  signOut.mockClear();
+  fireEvent.click(button);
+  expect(signOut).not.toHaveBeenCalled();
 });
 
 test("an account shows no banner", () => {
