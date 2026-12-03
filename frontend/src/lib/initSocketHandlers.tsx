@@ -183,11 +183,23 @@ export const initSocketHandlers = (socket: Socket) => {
     },
   );
 
-  // Also reaches riders who have left the group since the trip started
+  // Participants, including riders who have left the group since the trip
+  // started, get a link to the trip; the rest of the group a plain notice
   onGroup(
     SocketEvents.TRIP_FINISHED,
-    ({ tripId, message }: { tripId: string; message: string }) => {
-      if (!droveTrip(tripId)) tripToast(message, tripId);
+    ({
+      tripId,
+      message,
+      onTrip,
+    }: {
+      tripId: string;
+      message: string;
+      onTrip: boolean;
+    }) => {
+      if (!droveTrip(tripId)) {
+        if (onTrip) tripToast(message, tripId);
+        else toast(message);
+      }
       endActiveTrip(tripId);
       tripFinished(tripId);
     },

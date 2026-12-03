@@ -55,8 +55,17 @@ export const resyncTrips = () => {
   if (trip) reloadTrip(trip.id);
 };
 
+// SHARE_UPDATED events applied per participant, so that a slower answer to
+// this device's own change cannot undo a newer one
+const shareEvents = new Map<string, number>();
+
 // A share changed (here or on another device): updates it wherever it shows
 export const applyShare = (tripId: string, participant: Participant) => {
+  shareEvents.set(participant.id, (shareEvents.get(participant.id) ?? 0) + 1);
+  writeShare(tripId, participant);
+};
+
+const writeShare = (tripId: string, participant: Participant) => {
   const { share } = participant;
   if (!share) return;
   const { trips, trip } = useTripStore.getState();
@@ -87,9 +96,17 @@ export const applyShare = (tripId: string, participant: Participant) => {
   });
 };
 
+// The change's own event, which the server sends before it answers, already
+// applied it unless the socket is down. Any event meanwhile means the answer
+// may be older than what shows.
 export const updateShare = async (
   tripId: string,
   participantId: string,
   status: ShareStatus,
-) =>
-  applyShare(tripId, await tripApi.updateShare(tripId, participantId, status));
+) => {
+  const seen = shareEvents.get(participantId) ?? 0;
+  const participant = await tripApi.updateShare(tripId, participantId, status);
+  if ((shareEvents.get(participantId) ?? 0) === seen) {
+    writeShare(tripId, participant);
+  }
+};

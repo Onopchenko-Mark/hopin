@@ -341,7 +341,10 @@ export const updateGroupRoute = async (req, res) => {
       if (trip) {
         await tx.trip.update({
           where: { id: trip.id },
-          data: rerouteTrip(trip, route, memberIds),
+          data: {
+            ...rerouteTrip(trip, route, memberIds),
+            revision: { increment: 1 },
+          },
         });
       } else if (
         // Planned before somebody left: it would keep where they were and

@@ -7,9 +7,9 @@ import { splitFare } from "../lib/fare.js";
 import {
   activeTripSelect,
   announceCancelledTrip,
+  announceFinishedTrip,
   cancelActiveTrip,
   emitActiveTrip,
-  emitToTrip,
   formatActiveTrip,
   formatParticipant,
   participantSelect,
@@ -77,11 +77,14 @@ export const startTrip = async (req, res) => {
 };
 
 // The driver checks the stops off in route order and may undo the last:
-// doneStops is the new count, one more or one fewer. The current count again
-// changes nothing, so a repeated tap is harmless.
+// doneStops is the new count, one more or one fewer than from, the count
+// they saw, and stopId the id of the stop checked off or undone (null for a
+// trip started before stops had ids). It applies only to the trip they saw;
+// once applied, the same request again changes nothing, so a repeated tap is
+// harmless.
 export const updateTripProgress = async (req, res) => {
   const { id: groupId } = req.params;
-  const { doneStops } = req.body;
+  const { from, doneStops, stopId } = req.body;
   try {
     const trip = await prisma.$transaction(async (tx) => {
       await lockAsDriver(
@@ -92,21 +95,23 @@ export const updateTripProgress = async (req, res) => {
       );
       const trip = await tx.trip.findFirst({
         where: { groupId, status: "in_progress" },
-        select: { id: true, stops: true, doneStops: true },
+        select: activeTripSelect,
       });
       if (!trip) throw new HttpError(409, "No trip is in progress");
-      if (
-        Math.abs(doneStops - trip.doneStops) > 1 ||
-        doneStops > trip.stops.length
-      ) {
+      // Where the stop is once the change applies: the last done for a
+      // check-off, the first not done for an undo
+      const stop = trip.stops[doneStops > from ? doneStops - 1 : doneStops];
+      const same = !!stop && (stop.id ?? null) === stopId;
+      if (same && trip.doneStops === doneStops) return trip;
+      if (!same || trip.doneStops !== from) {
         throw new HttpError(
           409,
-          "Stops are checked off one at a time, in route order",
+          "The trip changed meanwhile. Check the stops and try again.",
         );
       }
       return tx.trip.update({
         where: { id: trip.id },
-        data: { doneStops },
+        data: { doneStops, revision: { increment: 1 } },
         select: activeTripSelect,
       });
     });
@@ -200,8 +205,13 @@ function labelLegs(trip, participants, legs) {
 // The full breakdown of a trip, for its driver and participants
 function formatTrip(trip) {
   const participants = trip.participants.map(formatParticipant);
-  const order = (p) =>
-    p.isDriver ? -1 : trip.stops.findIndex((s) => s.participantId === p.id);
+  // The driver first, then riders by their first stop, and last any left
+  // with none (aboard from the start, their stops dropped by a reroute)
+  const order = (p) => {
+    if (p.isDriver) return -1;
+    const i = trip.stops.findIndex((s) => s.participantId === p.id);
+    return i === -1 ? trip.stops.length : i;
+  };
   participants.sort((a, b) => order(a) - order(b));
   const legs = trip.legs ?? trip.legMeters.map((meters) => ({ meters }));
   const riderCents = participants.reduce(
@@ -299,11 +309,10 @@ export const finishTrip = async (req, res) => {
         include: tripInclude,
       }),
     );
-    emitToTrip(
+    announceFinishedTrip(
       groupId,
       trip.participants.map((p) => p.userId).filter(Boolean),
-      SocketEvents.TRIP_FINISHED,
-      { tripId, message: "The trip is over. See what you owe in your trips." },
+      tripId,
     );
     res.status(200).json(trip);
   } catch (err) {

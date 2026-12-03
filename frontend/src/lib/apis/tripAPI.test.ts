@@ -8,6 +8,7 @@ import { tripApi } from "./tripAPI";
 const api = {
   get: vi.fn(),
   post: vi.fn(),
+  put: vi.fn(),
   delete: vi.fn(),
   patch: vi.fn(),
 };
@@ -33,6 +34,10 @@ describe("tripApi", () => {
   test("calls each endpoint and resolves to the response's data", async () => {
     await expect(tripApi.start("G")).resolves.toEqual({ ok: true });
     expect(api.post).toHaveBeenLastCalledWith("/groups/G/trip", undefined);
+
+    const change = { from: 1, doneStops: 2, stopId: "a:dropoff" };
+    await tripApi.progress("G", change);
+    expect(api.put).toHaveBeenLastCalledWith("/groups/G/trip/progress", change);
 
     await tripApi.cancel("G");
     expect(api.delete).toHaveBeenLastCalledWith("/groups/G/trip");

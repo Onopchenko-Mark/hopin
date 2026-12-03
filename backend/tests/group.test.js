@@ -441,7 +441,7 @@ test("non-members cannot tell an existing group from a missing one", async () =>
     (id) =>
       as(outsider)
         .put(`/api/groups/${id}/trip/progress`)
-        .send({ doneStops: 1 }),
+        .send({ from: 0, doneStops: 1, stopId: null }),
     (id) => as(outsider).post(`/api/groups/${id}/trip/preview`).send(fuel),
     (id) => as(outsider).post(`/api/groups/${id}/trip/finish`).send(fuel),
   ];

@@ -145,7 +145,11 @@ export default function FinishTripDialog({
     loading: boolean;
   }>({ loading: false });
 
-  const { errors, body } = validateFinishTrip(form);
+  // Only riders still on the trip: a change of route may take one off it
+  const removedIds = form.removedIds.filter((id) =>
+    trip.participants.some((p) => p.id === id && !p.isDriver),
+  );
+  const { errors, body } = validateFinishTrip({ ...form, removedIds });
   const shown = (key: string) =>
     submitted || touched.has(key) ? errors[key] : undefined;
   const touch = (key: string) => () =>
@@ -239,8 +243,8 @@ export default function FinishTripDialog({
   const toggleRemoved = (id: string, came: boolean) =>
     set({
       removedIds: came
-        ? form.removedIds.filter((r) => r !== id)
-        : [...form.removedIds, id],
+        ? removedIds.filter((r) => r !== id)
+        : [...removedIds, id],
     });
 
   return (
@@ -375,7 +379,7 @@ export default function FinishTripDialog({
                 <input
                   type="checkbox"
                   className="w-4 h-4 accent-orange-600"
-                  checked={p.isDriver || !form.removedIds.includes(p.id)}
+                  checked={p.isDriver || !removedIds.includes(p.id)}
                   disabled={p.isDriver}
                   onChange={(e) => toggleRemoved(p.id, e.target.checked)}
                 />
@@ -396,11 +400,7 @@ export default function FinishTripDialog({
             onBlur={touch("override")}
           />
 
-          <Preview
-            trip={trip}
-            removedIds={form.removedIds}
-            state={previewState}
-          />
+          <Preview trip={trip} removedIds={removedIds} state={previewState} />
 
           {submitError && (
             <p role="alert" className="text-sm text-red-700">

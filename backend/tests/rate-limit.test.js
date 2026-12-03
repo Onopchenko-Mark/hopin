@@ -391,17 +391,21 @@ describe("update rate limits", () => {
       await as(a).put(`/api/groups/${groupId}/route`).send(route(a, b)),
     );
 
-    expect((await as(a).post(`/api/groups/${groupId}/trip`)).status).toBe(201);
+    const started = await as(a).post(`/api/groups/${groupId}/trip`);
+    expect(started.status).toBe(201);
+    // Checks the first stop off and undoes it, in turn
+    const stopId = started.body.stops[0].id;
+    const body = (i) => ({ from: i % 2, doneStops: (i + 1) % 2, stopId });
     for (let i = 0; i < TRIP_PROGRESS_LIMIT.perUser; i++) {
       const res = await as(a)
         .put(`/api/groups/${groupId}/trip/progress`)
-        .send({ doneStops: (i + 1) % 2 });
+        .send(body(i));
       expect(res.status).toBe(200);
     }
     expectLimited(
       await as(a)
         .put(`/api/groups/${groupId}/trip/progress`)
-        .send({ doneStops: 0 }),
+        .send(body(TRIP_PROGRESS_LIMIT.perUser)),
     );
   });
 });

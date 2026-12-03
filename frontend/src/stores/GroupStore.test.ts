@@ -13,6 +13,7 @@ import {
   noteGroupEvent,
   resyncGroup,
   setActiveTrip,
+  updateActiveTrip,
   updateGroupMember,
   useGroupStore,
 } from "./GroupStore";
@@ -115,6 +116,7 @@ describe("the trip in progress", () => {
     startedAt: "2026-11-30T10:00:00Z",
     stops: [],
     doneStops: 0,
+    revision: 0,
     resumeFrom: null,
     participants: [],
   });
@@ -176,6 +178,17 @@ describe("the trip in progress", () => {
   test("a member update without a trip leaves none", () => {
     updateGroupMember({ id: "d", name: "renamed" });
     expect(useGroupStore.getState().group?.activeTrip).toBeUndefined();
+  });
+
+  test("an update older than the trip shown is dropped", () => {
+    setActiveTrip({ ...trip("T1"), revision: 2 });
+    const update = (revision: number) => {
+      updateActiveTrip({ ...trip("T1"), revision, doneStops: revision });
+      return useGroupStore.getState().group?.activeTrip?.doneStops;
+    };
+    expect(update(1)).toBe(0);
+    expect(update(2)).toBe(2);
+    expect(update(3)).toBe(3);
   });
 
   test("the end of an older trip leaves the current one", () => {
@@ -247,6 +260,29 @@ describe("the trip in progress", () => {
       "G",
       expect.not.objectContaining({ drivenMeters: expect.anything() }),
     );
+  });
+
+  test("a new route shows the trip's new order without waiting for its event", async () => {
+    setActiveTrip(trip("T1"));
+    vi.mocked(fetchRoute).mockResolvedValue({
+      geometry: "",
+      distance: 1,
+      duration: 1,
+      checkpoints: [],
+    });
+    const rerouted: ActiveTrip = {
+      ...trip("T1"),
+      stops: [
+        { id: "a:pickup", participantId: "pa", kind: "pickup", name: null },
+      ],
+    };
+    const group = useGroupStore.getState().group!;
+    vi.mocked(groupApi.updateGroupRoute).mockResolvedValue({
+      ...group,
+      activeTrip: rerouted,
+    });
+    await createGroupRoute([member("d"), { ...member("a"), id: "a:pickup" }]);
+    expect(useGroupStore.getState().group?.activeTrip).toEqual(rerouted);
   });
 
   test("does nothing without a group", () => {

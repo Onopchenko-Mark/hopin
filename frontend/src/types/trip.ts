@@ -43,6 +43,8 @@ export type ActiveTrip = {
   startedAt: string;
   stops: TripStop[];
   doneStops: number;
+  // Grows with each change, so that an older update can be told apart
+  revision: number;
   // Where the last stop done is, or without one the trip's start if the
   // route started at the driver: a new route measures the drive from there.
   // Only the driver gets it.

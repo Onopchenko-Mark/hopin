@@ -25,6 +25,7 @@ import {
 import toast from "react-hot-toast";
 import {
   createGroupRoute,
+  resyncGroup,
   updateActiveTrip,
   useGroupStore,
 } from "@/stores/GroupStore";
@@ -38,6 +39,7 @@ import EmptyState from "@/components/EmptyState";
 import GroupCode from "@/components/GroupCode";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { checkOffText, tripStopLabel } from "@/lib/tripStops";
+import { ApiError } from "@/utils/apiUtils";
 
 // What makes the driver's route out of date: the stops and where drop-offs are
 const stopsKey = (stops: RouteStop[]) =>
@@ -217,30 +219,38 @@ const RouteList = () => {
     }
   };
 
-  // Checks off the next stop, or with one fewer undoes the last
-  const setDoneStops = async (doneStops: number) => {
+  // Checks off the next stop, or with one fewer undoes the last. A trip
+  // that changed meanwhile is refused and read again.
+  const setDoneStops = async (doneStops: number, stopId?: string) => {
     setSaving(true);
     try {
-      updateActiveTrip(await tripApi.progress(groupId!, doneStops));
+      updateActiveTrip(
+        await tripApi.progress(groupId!, {
+          from: done.length,
+          doneStops,
+          stopId: stopId ?? null,
+        }),
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not update the trip.",
       );
+      if (error instanceof ApiError && error.status === 409) resyncGroup();
     } finally {
       setSaving(false);
     }
   };
-  const stopButton = (text: string, doneStops: number) => (
+  const stopButton = (text: string, doneStops: number, stopId?: string) => (
     <Button
       text={text}
       variant="outline"
       className="shrink-0 px-3 py-1 text-sm"
       disabled={saving}
-      onClick={() => setDoneStops(doneStops)}
+      onClick={() => setDoneStops(doneStops, stopId)}
     />
   );
   const checkOff =
-    trip && next && stopButton(checkOffText(next), done.length + 1);
+    trip && next && stopButton(checkOffText(next), done.length + 1, next.id);
   const colorOf = (participantId: string | null) =>
     trip?.participants.find((p) => p.id === participantId)?.color;
 
@@ -276,7 +286,8 @@ const RouteList = () => {
                   color={colorOf(stop.participantId)}
                   done
                   action={
-                    i === done.length - 1 && stopButton("Undo", done.length - 1)
+                    i === done.length - 1 &&
+                    stopButton("Undo", done.length - 1, stop.id)
                   }
                 />
               ))}

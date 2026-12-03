@@ -346,8 +346,10 @@ export const createGroupRoute = async (checkpoints: Locatable[]) => {
       const driven = await fetchRoute([{ ...start, location: from }, start]);
       route.drivenMeters = driven.distance;
     }
-    // Updates the entire group's route, i.e. syncs with all members
-    await groupApi.updateGroupRoute(group.id, route);
+    // Updates the entire group's route, i.e. syncs with all members. The
+    // trip's new order shows at once, not only once its event arrives.
+    const updated = await groupApi.updateGroupRoute(group.id, route);
+    if (updated?.activeTrip) updateActiveTrip(updated.activeTrip);
   } catch (error: unknown) {
     console.error("Failed to create group route:", error);
     toast.error(
@@ -363,14 +365,16 @@ export const setActiveTrip = (trip: ActiveTrip) => {
     state.group ? { group: { ...state.group, activeTrip: trip } } : state,
   );
 };
-// A change to the trip in progress, ignored once it has ended: an update
-// may arrive after the end
+// A change to the trip in progress, ignored once it has ended (an update
+// may arrive after the end) or if older than the one shown: the driver's own
+// responses and the group's events come by separate connections
 export const updateActiveTrip = (trip: ActiveTrip) => {
-  useGroupStore.setState((state) =>
-    state.group?.activeTrip?.id === trip.id
-      ? { group: { ...state.group, activeTrip: trip } }
-      : state,
-  );
+  useGroupStore.setState((state) => {
+    const current = state.group?.activeTrip;
+    return current?.id === trip.id && trip.revision >= current.revision
+      ? { group: { ...state.group!, activeTrip: trip } }
+      : state;
+  });
 };
 export const endActiveTrip = (tripId: string) => {
   useGroupStore.setState((state) =>

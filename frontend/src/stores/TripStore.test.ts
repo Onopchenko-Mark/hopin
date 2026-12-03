@@ -238,4 +238,35 @@ describe("applyShare", () => {
     expect(tripApi.updateShare).toHaveBeenCalledWith("1", "p-ben", "confirmed");
     expect(useTripStore.getState().trip?.participants[1]).toEqual(confirmed);
   });
+
+  // Ben marks his share paid; events arrive before the answer does
+  test.each([
+    ["the driver's confirm", [["p-ben", "confirmed"]], "confirmed"],
+    [
+      "the mark and the driver's decline",
+      [
+        ["p-ben", "marked_paid"],
+        ["p-ben", "unpaid"],
+      ],
+      "unpaid",
+    ],
+    ["only another's change", [["p-cal", "confirmed"]], "marked_paid"],
+  ] as const)(
+    "updateShare after %s shows the newest",
+    async (_, events, status) => {
+      useTripStore.setState({ trip: trip("1") });
+      let answer!: (p: Participant) => void;
+      vi.mocked(tripApi.updateShare).mockReturnValue(
+        new Promise((resolve) => (answer = resolve)),
+      );
+      const updating = updateShare("1", "p-ben", "marked_paid");
+      for (const [id, s] of events) {
+        applyShare("1", participant(id, { amountCents: 50, status: s }));
+      }
+      answer(participant("p-ben", { amountCents: 185, status: "marked_paid" }));
+      await updating;
+      const shown = useTripStore.getState().trip?.participants[1].share;
+      expect(shown?.status).toBe(status);
+    },
+  );
 });

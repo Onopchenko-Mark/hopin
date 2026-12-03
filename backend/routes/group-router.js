@@ -75,7 +75,16 @@ groupRouter.put(
   createRequestLimiter("tripProgressRL", TRIP_PROGRESS_LIMIT),
   checkContentType(),
   validateRequestSchema({
-    body: z.strictObject({ doneStops: z.int().min(0) }),
+    body: z
+      .strictObject({
+        from: z.int().min(0),
+        doneStops: z.int().min(0),
+        stopId: z.string().min(1).nullable(),
+      })
+      .refine(
+        (b) => Math.abs(b.doneStops - b.from) === 1,
+        "doneStops must be one more or one fewer than from",
+      ),
   }),
   updateTripProgress,
 );

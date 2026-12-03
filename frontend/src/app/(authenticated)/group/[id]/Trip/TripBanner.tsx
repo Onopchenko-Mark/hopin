@@ -17,8 +17,8 @@ const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
 // Shows every member the trip in progress and who is on it. Its driver also
-// gets to finish or cancel it. The finish dialog stays open after the trip
-// ends, to show the result.
+// gets to finish or cancel it. The finish dialog follows the trip as it
+// changes, and stays open after it ends, to show the result.
 export default function TripBanner() {
   const groupId = useGroupStore((s) => s.group?.id);
   const trip = useGroupStore((s) => s.group?.activeTrip);
@@ -30,6 +30,10 @@ export default function TripBanner() {
   const isDriver = !!userId && driver?.userId === userId;
   const riders = trip?.participants.filter((p) => !p.isDriver) ?? [];
   const next = trip?.stops[trip.doneStops];
+  // The dialog's copy of the trip, kept once the trip has ended
+  if (finishing && trip?.id === finishing.id && trip !== finishing) {
+    setFinishing(trip);
+  }
 
   const cancel = async () => {
     if (!trip || !groupId) return;

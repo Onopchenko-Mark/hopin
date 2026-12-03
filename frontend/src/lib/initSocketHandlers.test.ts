@@ -49,6 +49,7 @@ const tripDrivenBy = (id: string, userId: string): ActiveTrip => ({
   startedAt: "2026-11-30T10:00:00Z",
   stops: [],
   doneStops: 0,
+  revision: 0,
   resumeFrom: null,
   participants: [
     {
@@ -149,8 +150,12 @@ test("only the user whose leaving deleted the group is not told", () => {
 
 test("a trip's progress reaches the group", () => {
   inGroupWith(tripDrivenBy("T1", "dana"));
-  const trip = { ...tripDrivenBy("T1", "dana"), doneStops: 1 };
+  const trip = { ...tripDrivenBy("T1", "dana"), doneStops: 1, revision: 2 };
   handlers[SocketEvents.TRIP_UPDATED]({ trip });
+  expect(useGroupStore.getState().group?.activeTrip).toEqual(trip);
+
+  // Nor one older than the trip shown
+  handlers[SocketEvents.TRIP_UPDATED]({ trip: { ...trip, revision: 1 } });
   expect(useGroupStore.getState().group?.activeTrip).toEqual(trip);
 
   // Not once it has ended: the update may arrive after the end
@@ -162,9 +167,30 @@ test("a trip's progress reaches the group", () => {
 test("a rider who drives another trip now still hears of this one", () => {
   // Left the group mid-trip and drives in another one since
   inGroupWith(tripDrivenBy("T2", "dana"));
-  handlers[SocketEvents.TRIP_FINISHED]({ tripId: "T1", message: "Over" });
+  handlers[SocketEvents.TRIP_FINISHED]({
+    tripId: "T1",
+    message: "Over",
+    onTrip: true,
+  });
   expect(toast).toHaveBeenCalledOnce();
   expect(useGroupStore.getState().group?.activeTrip?.id).toBe("T2");
+});
+
+// A link to the trip is a toast drawn by a function
+test.each([
+  ["on the trip gets a link to it", true, expect.any(Function)],
+  ["not on it gets a plain notice", false, "The trip is over."],
+])("a member %s when it is finished", (_, onTrip, notice) => {
+  useUserStore.setState({ user: { ...dana, id: "eve" } });
+  inGroupWith(tripDrivenBy("T1", "dana"));
+  handlers[SocketEvents.TRIP_FINISHED]({
+    tripId: "T1",
+    message: "The trip is over.",
+    onTrip,
+  });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(vi.mocked(toast).mock.calls[0][0]).toEqual(notice);
+  expect(useGroupStore.getState().group?.activeTrip).toBeNull();
 });
 
 test("share changes apply live and notify the other side only", () => {

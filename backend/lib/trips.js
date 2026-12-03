@@ -22,6 +22,7 @@ export const activeTripSelect = {
   startedAt: true,
   stops: true,
   doneStops: true,
+  revision: true,
   startLocation: true,
   participants: { select: participantSelect },
 };
@@ -133,6 +134,25 @@ export const emitToTrip = (groupId, userIds, event, payload) =>
   io
     .to([groupId, ...userIds.map(userRoom)].filter(Boolean))
     .emit(event, payload);
+
+// Participants, including those who have left the group, may open the trip
+// and see their share; the rest of the group only hears that it ended
+export const announceFinishedTrip = (groupId, userIds, tripId) => {
+  const rooms = userIds.map(userRoom);
+  // To no rooms at all would be to every socket
+  if (rooms.length > 0) {
+    io.to(rooms).emit(SocketEvents.TRIP_FINISHED, {
+      tripId,
+      onTrip: true,
+      message: "The trip is over. See what you owe in your trips.",
+    });
+  }
+  io.to(groupId).except(rooms).emit(SocketEvents.TRIP_FINISHED, {
+    tripId,
+    onTrip: false,
+    message: "The trip is over.",
+  });
+};
 
 export const announceCancelledTrip = ({ groupId, tripId, userIds }, message) =>
   emitToTrip(groupId, userIds, SocketEvents.TRIP_CANCELLED, {

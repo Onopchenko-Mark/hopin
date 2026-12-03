@@ -7,7 +7,12 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createGroupRoute, useGroupStore } from "@/stores/GroupStore";
+import {
+  createGroupRoute,
+  resyncGroup,
+  useGroupStore,
+} from "@/stores/GroupStore";
+import { ApiError } from "@/utils/apiUtils";
 import { tripApi } from "@/lib/apis/tripAPI";
 import type { ActiveTrip } from "@/types/trip";
 import type { User } from "@/types/user";
@@ -17,6 +22,7 @@ import RouteList from "./RouteList";
 vi.mock("@/stores/GroupStore", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createGroupRoute: vi.fn(),
+  resyncGroup: vi.fn(),
 }));
 vi.mock("@/lib/apis/tripAPI", () => ({ tripApi: { progress: vi.fn() } }));
 
@@ -295,6 +301,7 @@ describe("during a trip", () => {
     startedAt: "",
     resumeFrom: null,
     doneStops,
+    revision: 0,
     stops: [
       { id: "ann:pickup", participantId: "pa", kind: "pickup", name: null },
       {
@@ -365,7 +372,11 @@ describe("during a trip", () => {
     startTrip(1);
     vi.mocked(tripApi.progress).mockResolvedValue(trip(2));
     await act(async () => fireEvent.click(screen.getByText("Dropped off")));
-    expect(tripApi.progress).toHaveBeenLastCalledWith("G", 2);
+    expect(tripApi.progress).toHaveBeenLastCalledWith("G", {
+      from: 1,
+      doneStops: 2,
+      stopId: "dan:dropoff",
+    });
     expect(screen.getByText("Dropped off Dan at Airport")).toBeTruthy();
 
     // Gus left the group, but his stop is still the trip's next
@@ -373,7 +384,11 @@ describe("during a trip", () => {
     expect(screen.getAllByText("Undo")).toHaveLength(1);
     vi.mocked(tripApi.progress).mockResolvedValue(trip(1));
     await act(async () => fireEvent.click(screen.getByText("Undo")));
-    expect(tripApi.progress).toHaveBeenLastCalledWith("G", 1);
+    expect(tripApi.progress).toHaveBeenLastCalledWith("G", {
+      from: 2,
+      doneStops: 1,
+      stopId: "dan:dropoff",
+    });
     expect(screen.getByText("Dropped off")).toBeTruthy();
   });
 
@@ -458,6 +473,42 @@ describe("during a trip", () => {
     startTrip(deleted);
     expect(barOf("Picked up Deleted user")).toBe("var(--color-gray-300)");
     expect(barOf("Zoo")).toBe("var(--color-gray-300)");
+  });
+
+  test("a check-off answered after a newer change of route leaves the new route", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(1);
+    let answer!: (trip: ActiveTrip) => void;
+    vi.mocked(tripApi.progress).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    fireEvent.click(screen.getByText("Dropped off"));
+    // The check-off, then the route without Gus, reach the group first
+    const rerouted = {
+      ...trip(2),
+      revision: 2,
+      stops: trip(2).stops.slice(0, 2),
+    };
+    act(() =>
+      useGroupStore.setState((s) => ({
+        group: { ...s.group!, activeTrip: rerouted },
+      })),
+    );
+    await act(async () => answer({ ...trip(2), revision: 1 }));
+    expect(useGroupStore.getState().group?.activeTrip).toEqual(rerouted);
+    expect(screen.queryByText("Drop off Gus at Zoo")).toBeNull();
+  });
+
+  test("a trip that changed meanwhile is read again", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(1);
+    vi.mocked(tripApi.progress).mockRejectedValue(
+      new ApiError("The trip changed meanwhile.", 409),
+    );
+    await act(async () => fireEvent.click(screen.getByText("Dropped off")));
+    expect(resyncGroup).toHaveBeenCalledOnce();
   });
 });
 

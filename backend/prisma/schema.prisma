@@ -141,6 +141,9 @@ model Trip {
   // How many stops, from the first, the driver has checked off. Changing
   // the route during the trip keeps those and the legs to them.
   doneStops     Int       @default(0)
+  // Bumped on each change to a trip in progress, so that clients can drop
+  // updates older than the one they have
+  revision      Int       @default(0)
   // Where the driver was when the trip started, if the route started there.
   // Cleared once it is finished.
   startLocation Json?

@@ -32,11 +32,12 @@ const request = async <T>(method: Method, url: string, body?: unknown) => {
 export const tripApi = {
   start: (groupId: string) =>
     request<ActiveTrip>("post", `/groups/${groupId}/trip`),
-  // Checks off the next stop, or with one fewer undoes the last
-  progress: (groupId: string, doneStops: number) =>
-    request<ActiveTrip>("put", `/groups/${groupId}/trip/progress`, {
-      doneStops,
-    }),
+  // Checks off the next stop, or with one fewer undoes the last. from is the
+  // count the driver saw and stopId the stop's id, so a stale view is refused.
+  progress: (
+    groupId: string,
+    change: { from: number; doneStops: number; stopId: string | null },
+  ) => request<ActiveTrip>("put", `/groups/${groupId}/trip/progress`, change),
   cancel: (groupId: string) =>
     request<{ message: string }>("delete", `/groups/${groupId}/trip`),
   preview: (groupId: string, body: FinishTripBody) =>
