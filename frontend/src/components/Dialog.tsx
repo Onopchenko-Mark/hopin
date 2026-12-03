@@ -95,7 +95,7 @@ export default function Dialog({
         }
       }}
       className={twMerge(
-        "m-auto bg-surface p-6 rounded-lg shadow-lg backdrop:bg-gray-800/10 backdrop:backdrop-blur-sm",
+        "m-auto bg-surface p-6 rounded-lg shadow-lg backdrop:bg-black/30 backdrop:backdrop-blur-sm",
         className,
       )}
     >

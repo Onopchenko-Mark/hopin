@@ -120,7 +120,7 @@ const LocationInputsSection = () => {
             Going to <strong>{currentDestination.name}</strong>
           </button>
           <button
-            className="p-1 rounded cursor-pointer hover:bg-gray-100"
+            className="p-1 rounded cursor-pointer enabled:hover:bg-gray-100 disabled:opacity-50"
             aria-label="Clear destination"
             disabled={saving}
             onClick={handleClear}

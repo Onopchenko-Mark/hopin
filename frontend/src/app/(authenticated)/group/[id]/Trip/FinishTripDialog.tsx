@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { twMerge } from "tailwind-merge";
 import Button from "@/components/buttons/Button";
 import Dialog from "@/components/Dialog";
 import { confirmDialog } from "@/lib/confirm";
@@ -40,7 +41,7 @@ const Field = ({
       </label>
       <input
         id={id}
-        className={`${inputStyles} py-2 ${error ? "outline-red-600" : ""}`}
+        className={twMerge(inputStyles, "py-2", error && "outline-red-600")}
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-error` : undefined}
         {...props}

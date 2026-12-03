@@ -67,7 +67,7 @@ export const LocationButton = ({ location, name }: LocationButtonProps) => {
         aria-label={
           name === "You" ? "Show you on the map" : `Show ${name} on the map`
         }
-        className="p-2 btn bg-(image:--button-orange-gradient)"
+        className="p-2 btn bg-(image:--button-orange-gradient) hover:brightness-90"
         onClick={onLocationClick}
       >
         <MapPin className="w-4 h-4 text-white" />

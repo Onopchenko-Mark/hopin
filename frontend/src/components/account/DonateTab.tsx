@@ -213,7 +213,7 @@ function DonatePanel() {
               }
               onClick={donate}
               disabled={!amount || redirecting}
-              className="w-full disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full"
             />
             <p className="label-sm text-center text-gray-500">
               Stripe handles the payment. HopIn never sees your card.

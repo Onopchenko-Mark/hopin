@@ -328,7 +328,8 @@ const RouteList = () => {
 export default RouteList;
 
 // A stop of the trip outside the reorderable list: one done, or a next one
-// the group no longer has
+// the group no longer has. A stop with no member color (a deleted account,
+// or nobody's stop) gets a neutral bar.
 const TripStopRow = ({
   label,
   color,
@@ -342,7 +343,7 @@ const TripStopRow = ({
 }) => (
   <div
     className="bg-surface w-full flex items-center gap-2 py-2 px-2 rounded-lg border-l-4"
-    style={{ borderLeftColor: color ?? undefined }}
+    style={{ borderLeftColor: color ?? "var(--color-gray-300)" }}
   >
     {done && <Check aria-label="Done" className="w-5 h-5 text-green-700" />}
     <span

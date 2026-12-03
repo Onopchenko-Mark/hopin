@@ -318,12 +318,18 @@ describe("during a trip", () => {
       share: null,
     })),
   });
-  const startTrip = (doneStops: number) =>
+  const startTrip = (doneStops: number | ActiveTrip) =>
     act(() =>
       useGroupStore.setState((s) => ({
-        group: { ...s.group!, activeTrip: trip(doneStops) },
+        group: {
+          ...s.group!,
+          activeTrip:
+            typeof doneStops === "number" ? trip(doneStops) : doneStops,
+        },
       })),
     );
+  const barOf = (text: string) =>
+    screen.getByText(text).parentElement!.style.borderLeftColor;
   const route = routeThrough(
     ["pickup", ann],
     ["dropoff", dan],
@@ -334,7 +340,7 @@ describe("during a trip", () => {
     setGroup([dan, ann], route);
     render(<RouteList />);
     startTrip(1);
-    expect(screen.getByText("Picked up Ann")).toBeTruthy();
+    expect(barOf("Picked up Ann")).toBe("rgb(18, 52, 86)");
     // In the route's order
     expect(rows()).toEqual([
       "AirportDrop off DanDropped off",
@@ -430,6 +436,28 @@ describe("during a trip", () => {
       { ...dan.destination, id: "dan:dropoff", color: dan.color },
       { ...ann.destination, id: "ann:dropoff", color: ann.color },
     ]);
+  });
+
+  test("a stop with no member color gets a neutral bar", () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    const deleted = trip(1);
+    deleted.participants[1] = {
+      ...deleted.participants[1],
+      color: null,
+      userId: null,
+      name: "Deleted user",
+    };
+    // The next stop is nobody's
+    deleted.stops[1] = {
+      id: "x",
+      participantId: null,
+      kind: null,
+      name: "Zoo",
+    };
+    startTrip(deleted);
+    expect(barOf("Picked up Deleted user")).toBe("var(--color-gray-300)");
+    expect(barOf("Zoo")).toBe("var(--color-gray-300)");
   });
 });
 

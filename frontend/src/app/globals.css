@@ -76,11 +76,13 @@
 }
 
 :root {
+  /* Literal shades, not the orange tokens, which lighten in dark mode. Each
+     stop keeps white labels at 4.5:1 or more (see globals.test.ts). */
   --button-orange-gradient: linear-gradient(
     180deg,
-    #f39458 8%,
-    #e76616 43%,
-    #be510e 98.56%
+    #be510e 8%,
+    #a9480c 43%,
+    #903c09 98.56%
   );
 
   --button-purple-gradient: linear-gradient(
@@ -181,31 +183,33 @@ body {
   h4,
   h5,
   h6 {
-    @apply font-heading;
+    @apply font-heading tracking-tight;
   }
 
+  /* No leading here: it would override the line height of any size class
+     a heading sets */
   h1 {
-    @apply text-7xl font-medium leading-tight tracking-tighter;
+    @apply text-7xl font-medium;
   }
 
   h2 {
-    @apply text-6xl font-medium leading-tight tracking-tighter;
+    @apply text-6xl font-medium;
   }
 
   h3 {
-    @apply text-5xl font-normal leading-tight tracking-tighter;
+    @apply text-5xl font-normal;
   }
 
   h4 {
-    @apply text-4xl font-normal leading-tight tracking-tight;
+    @apply text-4xl font-normal;
   }
 
   h5 {
-    @apply text-3xl font-normal leading-tight tracking-tight;
+    @apply text-3xl font-normal;
   }
 
   h6 {
-    @apply text-2xl font-normal tracking-tight;
+    @apply text-2xl font-normal;
   }
 
   body {
@@ -224,23 +228,17 @@ body {
   }
 
   .btn {
-    @apply inline-flex gap-2 text-lg shadow-xs items-center justify-center px-8 py-3 rounded-lg text-white border-none cursor-pointer hover:brightness-110 hover:shadow-sm transition-all duration-200 ease-in-out active:scale-100 active:shadow-none active:inset-shadow-md;
+    @apply inline-flex gap-2 text-lg shadow-xs items-center justify-center px-8 py-3 rounded-lg text-white border-none cursor-pointer not-disabled:hover:brightness-110 not-disabled:hover:shadow-sm transition-all duration-200 ease-in-out not-disabled:active:scale-100 not-disabled:active:shadow-none not-disabled:active:inset-shadow-md disabled:opacity-60 disabled:cursor-not-allowed;
   }
 
   .img-border {
     @apply outline outline-gray-200;
   }
 
-  .text-xl {
-    @apply font-body text-xl;
-  }
-
-  .text-lg {
-    @apply font-body text-lg;
-  }
-
+  /* Only a default color: the size comes from the utility, and the font
+     from body or, on headings, the heading font */
   .text-base {
-    @apply font-body text-base text-gray-800;
+    @apply text-gray-800;
   }
 
   .label {
@@ -251,6 +249,11 @@ body {
     @apply font-body text-xs text-gray-700;
   }
 }
-button {
+
+/* Outside the layers, so it wins over any cursor class */
+button:not(:disabled) {
   cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
 }

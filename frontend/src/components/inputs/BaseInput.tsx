@@ -1,7 +1,8 @@
 import { twMerge } from "tailwind-merge";
 
+// gray-400 keeps the field's edge at 3:1 against the surface in both themes
 export const inputStyles =
-  "w-full px-4 py-3 placeholder:text-gray-500 placeholder:text-base outline outline-gray-200 rounded-lg focus:outline-orange-500 focus:outline-1";
+  "w-full px-4 py-3 placeholder:text-gray-500 placeholder:text-base outline outline-gray-400 rounded-lg focus:outline-orange-500 focus:outline-1";
 
 // Props for all types of inputs
 export type BaseInputProps = {

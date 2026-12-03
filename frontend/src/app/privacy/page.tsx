@@ -16,7 +16,7 @@ export default function Privacy() {
         <HopinLogo />
       </div>
       <article className="mx-auto w-full max-w-3xl flex flex-col gap-4">
-        <h1 className="pt-4 text-4xl md:text-5xl font-semibold tracking-tight">
+        <h1 className="pt-4 text-4xl md:text-5xl font-semibold leading-tight tracking-tight">
           Privacy Policy
         </h1>
         <PrivacyPolicy />

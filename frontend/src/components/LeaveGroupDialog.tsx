@@ -91,10 +91,7 @@ const LeaveGroupDialog = ({
       className="w-[calc(100%-2rem)] max-w-sm"
     >
       <div className="flex flex-col gap-4">
-        <h2
-          id="leave-group-title"
-          className="text-2xl font-normal leading-(--text-2xl--line-height) tracking-tight"
-        >
+        <h2 id="leave-group-title" className="text-2xl font-normal">
           Leave group
         </h2>
         <p className="text-sm text-gray-600">
@@ -111,7 +108,7 @@ const LeaveGroupDialog = ({
         </label>
         <select
           aria-label="New owner"
-          className="border border-gray-300 rounded-md p-2 ml-6 disabled:opacity-50"
+          className="border border-gray-400 rounded-md p-2 ml-6 disabled:opacity-50"
           value={newOwnerId}
           disabled={action !== "transfer"}
           onChange={(e) => setNewOwnerId(e.target.value)}

@@ -24,10 +24,7 @@ export default function ConfirmHost() {
       className="w-[calc(100%-2rem)] max-w-sm shadow-xl ring-1 ring-black/5 dark:ring-white/10 backdrop:bg-black/30"
     >
       <div className="flex flex-col gap-4">
-        <h2
-          id="confirm-title"
-          className="text-2xl font-normal leading-(--text-2xl--line-height) tracking-tight"
-        >
+        <h2 id="confirm-title" className="text-2xl font-normal">
           {title}
         </h2>
         <p id="confirm-message" className="text-sm text-gray-600">

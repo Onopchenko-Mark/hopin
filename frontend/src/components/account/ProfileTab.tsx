@@ -305,7 +305,7 @@ function UserAccount() {
                         const name = e.target.value;
                         setFormData((prev) => ({ ...prev, name }));
                       }}
-                      className="w-full p-2 border border-gray-300 rounded-md"
+                      className="w-full p-2 border border-gray-400 rounded-md"
                       required
                     />
                     {nameError && (
@@ -397,7 +397,7 @@ function UserAccount() {
                     text="Delete account"
                     variant="ghost"
                     onClick={handleDeleteAccount}
-                    className="px-5 py-2 text-base text-red-700 hover:bg-red-50"
+                    className="px-5 py-2 text-base text-red-700 not-disabled:hover:bg-red-50"
                   />
                 </div>
               </div>
