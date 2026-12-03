@@ -1,66 +1,91 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { APP_DESCRIPTION } from "@/lib/site";
+import { SOURCE_URL } from "@/lib/site";
 import AuthLayout from "./layout";
 import SignIn from "./page";
 import SignUp from "./signup/page";
 
-const path = vi.hoisted(() => ({ current: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => path.current }));
+// next/image needs the size Next.js reads from the file at build time
+vi.mock("next/image", () => ({
+  // eslint-disable-next-line @next/next/no-img-element
+  default: ({ alt }: { alt: string }) => <img alt={alt} />,
+}));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  path.current = "/";
 });
 
-const renderAt = (pathname: string, page: React.ReactNode) => {
-  path.current = pathname;
-  return render(<AuthLayout>{page}</AuthLayout>);
-};
+const renderIn = (page: React.ReactNode) =>
+  render(<AuthLayout>{page}</AuthLayout>);
 
-test("the sign-in page says what HopIn is and links to the policy", () => {
-  renderAt("/", <SignIn />);
-  expect(screen.getByText(APP_DESCRIPTION)).toBeTruthy();
+test("the landing page says what HopIn is, who built it and links to the policy", () => {
+  renderIn(<SignIn />);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    "Plan carpools on a live map",
+  );
+  for (const name of [
+    "A live map for the group",
+    "One route past every pickup",
+    "A fair split of every trip",
+  ]) {
+    expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
+  }
+  expect(screen.getByText(/Built by Mark Onopchenko/)).toBeTruthy();
+  const source = screen.getByRole("link", { name: "source on GitHub" });
+  expect(source.getAttribute("href")).toBe(SOURCE_URL);
+  expect(source.getAttribute("rel")).toBe("noopener noreferrer");
   expect(
     screen.getByRole("link", { name: "Privacy" }).getAttribute("href"),
   ).toBe("/privacy");
-  const github = screen.getByRole("link", { name: "GitHub" });
-  expect(github.getAttribute("href")).toBe(
-    "https://github.com/Onopchenko-Mark/hopin",
+  expect(
+    screen.getByRole("link", { name: "GitHub" }).getAttribute("href"),
+  ).toBe(SOURCE_URL);
+  // One screenshot per theme, each described
+  expect(
+    screen.getAllByRole("img").map((img) => img.getAttribute("alt")),
+  ).toEqual([expect.stringMatching(/^A driver's group/), expect.any(String)]);
+});
+
+// The demo is offered once, outside the card, on both pages
+test.each([
+  ["sign-in", <SignIn key="in" />],
+  ["sign-up", <SignUp key="up" />],
+])("the %s page offers the demo once", (_, page) => {
+  renderIn(page);
+  expect(screen.getAllByRole("button", { name: "Try the demo" })).toHaveLength(
+    1,
   );
-  expect(github.getAttribute("rel")).toBe("noopener noreferrer");
 });
 
-test("the sign-in page offers the demo", () => {
-  renderAt("/", <SignIn />);
-  expect(screen.getByRole("button", { name: "Try the demo" })).toBeTruthy();
-});
-
-test("the heading follows the page", () => {
-  renderAt("/", <SignIn />);
-  expect(screen.getByText("Welcome Back!")).toBeTruthy();
+test("the card is headed by what it does", () => {
+  renderIn(<SignIn />);
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Sign in" }),
+  ).toBeTruthy();
   cleanup();
-  renderAt("/signup", <SignUp />);
-  expect(screen.getByText("Hello!")).toBeTruthy();
+  renderIn(<SignUp />);
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Create your account" }),
+  ).toBeTruthy();
 });
 
 // The button is in the first render, so it never pops in and moves the page
 test("Google sign-in shows from the first render only when configured", () => {
   vi.stubEnv("GOOGLE_CLIENT_ID", "");
-  renderAt("/", <SignIn />);
+  renderIn(<SignIn />);
   expect(screen.queryByRole("button", { name: /with Google/ })).toBeNull();
   cleanup();
 
   vi.stubEnv("GOOGLE_CLIENT_ID", "id");
-  renderAt("/", <SignIn />);
+  renderIn(<SignIn />);
   expect(
     // The logo is decorative, so the name is only the text
     screen.getByRole("button", { name: "Sign in with Google" }),
   ).toBeTruthy();
   cleanup();
-  renderAt("/signup", <SignUp />);
+  renderIn(<SignUp />);
   expect(
     screen.getByRole("button", { name: "Sign up with Google" }),
   ).toBeTruthy();
@@ -69,7 +94,7 @@ test("Google sign-in shows from the first render only when configured", () => {
 // NextAuth sends a failed or cancelled Google sign-in back here with ?error
 test("a Google sign-in that did not complete says so", () => {
   window.history.replaceState(null, "", "/?error=OAuthCallback");
-  renderAt("/", <SignIn />);
+  renderIn(<SignIn />);
   expect(
     screen.getByText("Google sign-in did not complete. Please try again."),
   ).toBeTruthy();
@@ -85,14 +110,14 @@ test.each([
   ],
 ])("an ended session (expired=%s) says why", (expired, message) => {
   window.history.replaceState(null, "", `/?expired=${expired}`);
-  renderAt("/", <SignIn />);
+  renderIn(<SignIn />);
   expect(screen.getByText(message)).toBeTruthy();
   window.history.replaceState(null, "", "/");
 });
 
 test("a Google account whose email cannot be used says so", () => {
   window.history.replaceState(null, "", "/?error=GoogleEmail");
-  renderAt("/", <SignIn />);
+  renderIn(<SignIn />);
   expect(
     screen.getByText(
       "Your Google account's email address cannot be used with HopIn. Please sign up with another email.",

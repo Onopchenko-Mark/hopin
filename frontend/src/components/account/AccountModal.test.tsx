@@ -104,3 +104,11 @@ test("the tab row fades at an edge with more tabs beyond it", () => {
   expect(nav.dataset.moreEnd).toBeUndefined();
   expect(nav.style.maskImage).toBe("");
 });
+
+test("the tab is titled after the modal while it is open", () => {
+  document.title = "Home | HopIn";
+  show();
+  expect(document.title).toBe("Account | HopIn");
+  cleanup();
+  expect(document.title).toBe("Home | HopIn");
+});

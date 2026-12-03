@@ -19,11 +19,13 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // The account pages became a modal over the app (lib/accountModal.ts);
-  // their old addresses open it on the same tab
   async redirects() {
     const to = (query: string) => `/home?account=${query}`;
     return [
+      // The usual guesses at a sign-in address; sign-in is the home page
+      { source: "/:path(signin|login)", destination: "/", permanent: false },
+      // The account pages became a modal over the app (lib/accountModal.ts);
+      // their old addresses open it on the same tab
       { source: "/account", destination: to("profile"), permanent: false },
       {
         source: "/account/trips/:id",

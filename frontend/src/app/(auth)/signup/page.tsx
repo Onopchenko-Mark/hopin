@@ -10,7 +10,6 @@ import {
   validatePassword,
 } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
-import DemoButton from "@/components/DemoButton";
 
 // New users go straight to the map: the core of the app is free
 const afterSignUp = "/home";
@@ -101,7 +100,9 @@ export default function SignUp() {
   };
   return (
     <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
-      <h1 className="text-center text-xl font-bold pb-8">Sign Up</h1>
+      <h2 className="text-center text-xl font-bold pb-8">
+        Create your account
+      </h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -182,7 +183,6 @@ export default function SignUp() {
           <span>Sign up with Google</span>
         </button>
       )}
-      <DemoButton />
       <div className="flex justify-center items-center gap-4 mt-4">
         <p>Already a member?</p>
         <Link href="/" className="font-bold hover:underline">

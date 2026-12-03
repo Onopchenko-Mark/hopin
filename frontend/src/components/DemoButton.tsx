@@ -28,10 +28,10 @@ export default function DemoButton() {
   };
 
   return (
-    <div className="flex flex-col gap-2 mt-4">
+    <div className="flex flex-col gap-2">
       <button
         type="button"
-        className="rounded-sm p-2 bg-orange-600 text-white font-semibold enabled:hover:brightness-90 disabled:opacity-60"
+        className="rounded-lg px-6 py-3 text-lg bg-orange-600 text-white font-semibold shadow-md enabled:hover:brightness-90 disabled:opacity-60"
         onClick={start}
         disabled={starting}
       >

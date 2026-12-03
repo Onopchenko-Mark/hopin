@@ -6,7 +6,6 @@ import GoogleIcon from "@/components/GoogleIcon";
 import { useEffect, useRef, useState } from "react";
 import { sanitizeEmail } from "@/utils/sanitize";
 import { useGoogleSignIn } from "@/lib/hooks/useGoogleSignIn";
-import DemoButton from "@/components/DemoButton";
 
 export default function SignIn() {
   const [errorMessage, setErrorMessage] = useState("");
@@ -96,7 +95,7 @@ export default function SignIn() {
 
   return (
     <div className="border-2 rounded-2xl px-10 py-12 flex flex-col content-center w-full max-w-md md:max-w-lg">
-      <h1 className="text-center text-xl font-bold pb-8">Sign In</h1>
+      <h2 className="text-center text-xl font-bold pb-8">Sign in</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -152,7 +151,6 @@ export default function SignIn() {
           <span>Sign in with Google</span>
         </button>
       )}
-      <DemoButton />
       <div className="flex justify-center items-center gap-4 mt-4">
         <p>New member?</p>
         <Link href="/signup" className="font-bold hover:underline">

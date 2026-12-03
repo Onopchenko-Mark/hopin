@@ -4,7 +4,7 @@ import SiteFooter from "@/components/SiteFooter";
 import PrivacyPolicy from "@/components/PrivacyPolicy";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy - HopIn",
+  title: "Privacy Policy",
   description:
     "What HopIn collects, why, who else receives it and how to delete it.",
 };

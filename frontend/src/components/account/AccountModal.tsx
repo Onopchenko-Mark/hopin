@@ -46,7 +46,15 @@ const TABS: { id: AccountTab; label: string; Icon: typeof X }[] = [
 // Mounted on every signed-in page, shown while the URL names a tab
 export default function AccountModal() {
   const { tab, tripId } = useAccountTab();
-  return tab && <AccountDialog tab={tab} tripId={tripId} />;
+  return (
+    tab && (
+      <>
+        {/* React puts it in the head, ahead of the page's own title */}
+        <title>Account | HopIn</title>
+        <AccountDialog tab={tab} tripId={tripId} />
+      </>
+    )
+  );
 }
 
 // Menus on the left (a row of tabs on phones), the chosen one on the right

@@ -5,12 +5,27 @@ import { cookies } from "next/headers";
 import "./globals.css";
 import AppToaster from "@/components/AppToaster";
 import { AppWrapper } from "@/app/(authenticated)/AppWrapper";
-import { APP_DESCRIPTION } from "@/lib/site";
+import { APP_DESCRIPTION, APP_TITLE, SITE_URL } from "@/lib/site";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
+// The preview image is app/opengraph-image.jpg, which Next.js adds to both
+// the Open Graph and the Twitter tags. It is a JPEG to stay small: some apps
+// (WhatsApp among them) show no preview for an image of a few hundred KB.
 export const metadata: Metadata = {
-  title: "HopIn",
+  metadataBase: new URL(SITE_URL),
+  title: { default: APP_TITLE, template: "%s | HopIn" },
   description: APP_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "HopIn",
+    title: APP_TITLE,
+    description: APP_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: APP_TITLE,
+    description: APP_DESCRIPTION,
+  },
 };
 
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" });

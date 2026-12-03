@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SOURCE_URL } from "@/lib/site";
 
 const link = "hover:underline hover:text-gray-800";
 
@@ -10,7 +11,7 @@ export default function SiteFooter() {
         Privacy
       </Link>
       <a
-        href="https://github.com/Onopchenko-Mark/hopin"
+        href={SOURCE_URL}
         target="_blank"
         rel="noopener noreferrer"
         className={link}
