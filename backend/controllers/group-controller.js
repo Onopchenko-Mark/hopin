@@ -204,6 +204,10 @@ const isCoordinate = (value, limit) =>
 const isLength = (value) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isText = (value) => typeof value === "string" && value.length > 0;
+const isShortText = (value, max) => isText(value) && value.length <= max;
+// Stop ids are "<userId>:pickup" or place ids, colors hex or hsl()
+const MAX_CHECKPOINT_ID = 256;
+const MAX_COLOR = 64;
 // No road leg is longer than half the earth's circumference. The cap keeps a
 // trip's meters and fuel cost in cents within the database's 32-bit integers.
 const MAX_LEG_METERS = 20_000_000;
@@ -230,15 +234,15 @@ const routeError = (route) => {
     checkpoints.length >= MAX_ROUTE_COORDINATES ||
     !checkpoints.every(
       (c) =>
-        isText(c?.id) &&
+        isShortText(c?.id, MAX_CHECKPOINT_ID) &&
         typeof c.name === "string" &&
         c.name.length <= 500 &&
-        isText(c.color) &&
+        isShortText(c.color, MAX_COLOR) &&
         isCoordinate(c.location?.latitude, 90) &&
         isCoordinate(c.location?.longitude, 180),
     )
   ) {
-    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id, name (at most 500 characters), color and location`;
+    return `checkpoints must be a list of at most ${MAX_ROUTE_COORDINATES - 1} stops with an id (at most ${MAX_CHECKPOINT_ID} characters), name (at most 500 characters), color (at most ${MAX_COLOR} characters) and location`;
   }
   // Leg i ends at checkpoint i, and the first one starts at the driver. A
   // driver without a location starts at the first checkpoint: one leg fewer.
@@ -298,6 +302,7 @@ export const updateGroupRoute = async (req, res) => {
           stops: true,
           legMeters: true,
           doneStops: true,
+          startLocation: true,
           participants: { select: { id: true, userId: true, isDriver: true } },
         },
       });

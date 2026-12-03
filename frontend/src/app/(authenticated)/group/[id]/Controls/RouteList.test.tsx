@@ -370,6 +370,67 @@ describe("during a trip", () => {
     expect(tripApi.progress).toHaveBeenLastCalledWith("G", 1);
     expect(screen.getByText("Dropped off")).toBeTruthy();
   });
+
+  test("a rider aboard since the start is not picked up", async () => {
+    const cat = member("Cat", "Zoo");
+    setGroup([dan, cat], routeThrough(["dropoff", cat], ["dropoff", dan]));
+    render(<RouteList />);
+    const { stops, participants } = trip(0);
+    act(() =>
+      useGroupStore.setState((s) => ({
+        group: {
+          ...s.group!,
+          activeTrip: {
+            ...trip(0),
+            stops: [
+              {
+                id: "cat:dropoff",
+                participantId: "pc",
+                kind: "dropoff",
+                name: "Zoo",
+              },
+              stops[1],
+            ],
+            participants: [
+              participants[0],
+              { ...participants[1], id: "pc", userId: "cat", name: "Cat" },
+            ],
+          },
+        },
+      })),
+    );
+    expect(rows()).toHaveLength(2);
+    expect(screen.queryByText("Update route")).toBeNull();
+
+    act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+    await act(async () => fireEvent.click(screen.getByText("Update route")));
+    expect(createGroupRoute).toHaveBeenCalledWith([
+      dan,
+      { ...cat.destination, id: "cat:dropoff", color: cat.color },
+      { ...dan.destination, id: "dan:dropoff", color: dan.color },
+    ]);
+  });
+
+  test("a pickup stays where the route has it once the rider's location is gone", async () => {
+    setGroup([dan, ann], route);
+    render(<RouteList />);
+    startTrip(0);
+    act(() =>
+      useGroupStore.setState((s) => ({
+        group: { ...s.group!, members: [dan, { ...ann, location: null }] },
+      })),
+    );
+    expect(screen.queryByText("Update route")).toBeNull();
+
+    act(() => useGroupStore.setState({ isRouteUpToDate: false }));
+    await act(async () => fireEvent.click(screen.getByText("Update route")));
+    expect(createGroupRoute).toHaveBeenCalledWith([
+      dan,
+      { ...ann, id: "ann:pickup" },
+      { ...dan.destination, id: "dan:dropoff", color: dan.color },
+      { ...ann.destination, id: "ann:dropoff", color: ann.color },
+    ]);
+  });
 });
 
 test("a driver alone with nowhere to go sees how stops arrive", () => {

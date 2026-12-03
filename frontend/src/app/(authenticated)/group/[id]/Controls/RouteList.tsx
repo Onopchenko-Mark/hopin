@@ -50,7 +50,8 @@ const stopsKey = (stops: RouteStop[]) =>
 // route saved before checkpoints were named by their stop, or before legs
 // were kept, never matches. It must also start at the driver exactly when
 // they have a location: one made before it arrived leaves out the drive to
-// the first stop. The trip's stops already done are not compared.
+// the first stop. The trip's stops already done, and pickups of riders
+// aboard since its start, are not compared.
 const routeMatches = (
   route: Route,
   stops: RouteStop[],
@@ -94,7 +95,29 @@ const RouteList = () => {
   const done = trip?.stops.slice(0, trip.doneStops) ?? [];
   const doneIds = done.map((s) => s.id);
   const next = trip?.stops[trip.doneStops];
-  const remaining = items.filter((item) => !doneIds.includes(item.id));
+  // Riders on the trip without a pickup are aboard since its start
+  const aboard = (trip?.participants ?? [])
+    .filter(
+      (p) =>
+        !trip!.stops.some(
+          (s) => s.participantId === p.id && s.kind === "pickup",
+        ),
+    )
+    .map((p) => `${p.userId}:pickup`);
+  const remaining = items.filter(
+    (item) => !doneIds.includes(item.id) && !aboard.includes(item.id),
+  );
+  // During a trip a pickup not yet done stays where the stored route has it,
+  // also once the rider's live location is gone (e.g. they signed out)
+  const pending = trip?.stops.slice(trip.doneStops) ?? [];
+  const toRoute = remaining.map((s) => {
+    const at =
+      s.kind === "pickup" &&
+      !s.user.location &&
+      pending.some((p) => p.id === s.id && p.kind === "pickup") &&
+      route?.checkpoints.find((c) => c.id === s.id)?.location;
+    return at ? { ...s, user: { ...s.user, location: at } } : s;
+  });
 
   // Only show regenerate button after initialization and when there are
   // actual changes, or the stored route misses some (it is not compared
@@ -103,8 +126,7 @@ const RouteList = () => {
     isInitialized &&
     (hasChanged ||
       !isRouteUpToDate ||
-      (!!route &&
-        !routeMatches(route, remaining, !!driver?.location, doneIds)));
+      (!!route && !routeMatches(route, toRoute, !!driver?.location, doneIds)));
 
   // Keeps the driver's order for stops that are still there and appends new
   // ones, with fresh member data. At first they are in the stored route's
@@ -191,7 +213,7 @@ const RouteList = () => {
   const handleRegenerate = async () => {
     if (canRegenerate) {
       setHasChanged(false);
-      await createGroupRoute([driver!, ...remaining.map(stopLocation)]);
+      await createGroupRoute([driver!, ...toRoute.map(stopLocation)]);
     }
   };
 

@@ -387,6 +387,20 @@ describe("route", () => {
       "too many checkpoints",
       { ...route, checkpoints: Array(25).fill(route.checkpoints[0]) },
     ],
+    [
+      "a checkpoint id longer than 256 characters",
+      {
+        ...route,
+        checkpoints: [{ ...route.checkpoints[0], id: "x".repeat(257) }],
+      },
+    ],
+    [
+      "a color longer than 64 characters",
+      {
+        ...route,
+        checkpoints: [{ ...route.checkpoints[0], color: "#".repeat(65) }],
+      },
+    ],
     ["no legs", { ...route, legs: undefined }],
     ["a negative leg", { ...route, legs: [-1] }],
     ["a leg that is not a number", { ...route, legs: ["1200"] }],
@@ -407,6 +421,23 @@ describe("route", () => {
     expect((await becomeDriver(a, groupId)).status).toBe(200);
     expect((await putRoute(a, groupId, body)).status).toBe(400);
     expect((await groupRow(groupId)).route).toBeNull();
+  });
+
+  test("checkpoint ids and colors are short, and colors hex or hsl", async () => {
+    const [a] = await users(1);
+    const groupId = await makeGroup(a);
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    const [stop] = route.checkpoints;
+    const res = await putRoute(a, groupId, {
+      ...route,
+      legs: [1, 2, 3],
+      checkpoints: [
+        { ...stop, id: "x".repeat(256), color: "hsl(210, 80%, 50%)" },
+        { ...stop, id: "p2", color: "#000" },
+        { ...stop, id: "p3", color: "#3366ff" },
+      ],
+    });
+    expect(res.status).toBe(200);
   });
 
   test("checkpoint names are trimmed, and a blank one is still saved", async () => {

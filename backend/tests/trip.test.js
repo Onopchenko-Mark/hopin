@@ -2,7 +2,8 @@ import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import { lockGroup } from "../lib/groups.js";
-import { rerouteTrip } from "../lib/trips.js";
+import { MAX_TRIP_STOPS, rerouteTrip } from "../lib/trips.js";
+import { splitFare } from "../lib/fare.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import {
   connectSocket,
@@ -542,7 +543,7 @@ describe("changing the route during a trip", () => {
       ],
       legMeters: [500],
       doneStops: 0,
-      participants: [{ id: "pd", userId: "d" }],
+      participants: [{ id: "pd", userId: "d", isDriver: true }],
     };
     const legs = (doneStops) =>
       rerouteTrip(
@@ -558,6 +559,354 @@ describe("changing the route during a trip", () => {
     expect(legs(0)).toEqual([]);
     expect(legs(1)).toEqual([800]);
     expect(legs(2)).toEqual([500, 800]);
+
+    // Nor once a rider aboard from the start who left is dropped off first
+    const left = rerouteTrip(
+      {
+        stops: [
+          { id: "r:dropoff", participantId: "pr", kind: "dropoff" },
+          { id: "d:dropoff", participantId: "pd", kind: "dropoff" },
+        ],
+        legMeters: [500],
+        doneStops: 0,
+        participants: [
+          { id: "pd", userId: "d", isDriver: true },
+          { id: "pr", userId: "r", isDriver: false },
+        ],
+      },
+      {
+        checkpoints: [{ id: "d:dropoff", name: "Home" }],
+        legs: [700],
+        drivenMeters: 100,
+      },
+      ["d"],
+    );
+    expect(left.stops.map((s) => s.participantId)).toEqual(["pr", "pd"]);
+    expect(left.doneStops).toBe(1);
+    expect(left.legMeters).toEqual([0]);
+  });
+
+  // The example route's checkpoints, to send again in part
+  const exampleStops = (g) => exampleRoute(g.dana, g.ben, g.cal).checkpoints;
+
+  test("stores and sends only a stop's coordinates", async () => {
+    const g = await exampleGroup();
+    const [benUp, calUp, calOff, ...rest] = exampleStops(g);
+    const at = benUp.location;
+    const res = await putRoute(
+      g.dana,
+      g.groupId,
+      route(
+        [
+          { ...benUp, location: { ...at, junk: "x" } },
+          calUp,
+          { ...calOff, name: "  Union Station " },
+          ...rest,
+        ],
+        [4000, 6000, 10000, 12000, 8000],
+      ),
+    );
+    expect(res.status).toBe(200);
+    const row = await prisma.trip.findFirst();
+    for (const s of row.stops) {
+      expect(Object.keys(s.location).sort()).toEqual(["latitude", "longitude"]);
+    }
+    expect(row.stops[2].name).toBe("Union Station");
+
+    const socket = await connect(g.ben);
+    const updated = next(socket, E.TRIP_UPDATED);
+    expect((await progress(g.dana, g.groupId, 1)).body.resumeFrom).toEqual(at);
+    expect((await updated).trip.resumeFrom).toEqual(at);
+    const group = await as(g.ben).get(`/api/groups/${g.groupId}`);
+    expect(group.body.activeTrip.resumeFrom).toEqual(at);
+  });
+
+  test("refuses a trip with too many stops, but can always clear it", () => {
+    const withDone = (n) => ({
+      stops: Array.from({ length: n }, (_, i) => ({
+        id: `s${i}`,
+        participantId: null,
+        kind: null,
+      })),
+      legMeters: Array(n).fill(0),
+      doneStops: n,
+      participants: [{ id: "pd", userId: "d", isDriver: true }],
+    });
+    const reroute = (trip, n) =>
+      rerouteTrip(
+        trip,
+        {
+          checkpoints: Array.from({ length: n }, (_, i) => ({
+            id: `c${i}`,
+            name: "C",
+          })),
+          legs: Array(n).fill(0),
+        },
+        ["d"],
+      );
+    expect(reroute(withDone(90), 10).stops).toHaveLength(MAX_TRIP_STOPS);
+    expect(() => reroute(withDone(90), 11)).toThrow(/too many stops/);
+    const over = withDone(MAX_TRIP_STOPS + 1);
+    expect(rerouteTrip(over, null, ["d"]).stops).toHaveLength(
+      MAX_TRIP_STOPS + 1,
+    );
+  });
+
+  test("every deleted rider not yet picked up leaves the trip", () => {
+    const trip = (doneStops) => ({
+      stops: [
+        { id: "a:pickup", participantId: "pa", kind: "pickup" },
+        { id: "b:pickup", participantId: "pb", kind: "pickup" },
+        { id: "c:pickup", participantId: "pc", kind: "pickup" },
+      ],
+      legMeters: [1000, 1000, 1000],
+      doneStops,
+      participants: [
+        { id: "pd", userId: "d", isDriver: true },
+        { id: "pa", userId: "a", isDriver: false },
+        { id: "pb", userId: null, isDriver: false },
+        { id: "pc", userId: null, isDriver: false },
+      ],
+    });
+    const rest = { checkpoints: [{ id: "end", name: "End" }], legs: [500] };
+    const { participants } = rerouteTrip(trip(1), rest, ["d", "a"]);
+    expect(participants.deleteMany.id.in.sort()).toEqual(["pb", "pc"]);
+    expect(participants.create).toEqual([]);
+    // One picked up stays
+    expect(
+      rerouteTrip(trip(2), rest, ["d", "a"]).participants.deleteMany.id.in,
+    ).toEqual(["pc"]);
+  });
+
+  test("deleted riders not yet picked up leave the trip when the route changes", async () => {
+    const g = await exampleGroup();
+    for (const u of [g.ben, g.cal]) {
+      expect((await as(u).delete(`/api/users/${u.user.id}`)).status).toBe(204);
+    }
+    const res = await putRoute(
+      g.dana,
+      g.groupId,
+      route([stop(`${g.dana.user.id}:dropoff`, "Home")], [8000]),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.activeTrip.participants.map((p) => p.name)).toEqual([
+      "Dana",
+    ]);
+    expect(
+      await prisma.tripParticipant.count({ where: { tripId: g.trip.id } }),
+    ).toBe(1);
+    const finished = await finishExample(g);
+    expect(finished.totalCents).toBe(120);
+    expect(finished.participants.every((p) => p.share === null)).toBe(true);
+  });
+
+  test("a rider aboard from the start stays aboard through a new pickup", () => {
+    const trip = {
+      stops: [
+        { id: "r:dropoff", participantId: "pr", kind: "dropoff" },
+        { id: "d:dropoff", participantId: "pd", kind: "dropoff" },
+      ],
+      legMeters: [10000, 1000],
+      doneStops: 0,
+      participants: [
+        { id: "pd", userId: "d", isDriver: true },
+        { id: "pr", userId: "r", isDriver: false },
+      ],
+    };
+    const data = rerouteTrip(
+      trip,
+      {
+        checkpoints: [
+          { id: "r:pickup", name: "R" },
+          { id: "r:dropoff", name: "Airport" },
+          { id: "d:dropoff", name: "Home" },
+        ],
+        legs: [500, 1000, 1000],
+        drivenMeters: 9000,
+      },
+      ["d", "r"],
+    );
+    expect(data.stops[0]).toMatchObject({ participantId: null, kind: null });
+    expect(data.stops[1]).toMatchObject({
+      participantId: "pr",
+      kind: "dropoff",
+    });
+    expect(data.legMeters).toEqual([9500, 1000, 1000]);
+    expect(data.participants.create).toEqual([]);
+    expect(data.participants.deleteMany.id.in).toEqual([]);
+  });
+
+  test("a rider without a pickup pays from the start, also after one is added", async () => {
+    const dana = await createUser({ name: "Dana" });
+    const ben = await createUser({ name: "Ben" });
+    const groupId = await makeGroup(dana, ben);
+    expect(
+      (await as(dana).post(`/api/groups/${groupId}/become-driver`)).status,
+    ).toBe(200);
+    const benOff = stop(`${ben.user.id}:dropoff`, "Airport");
+    const home = stop(`${dana.user.id}:dropoff`, "Home");
+    expect(
+      (await putRoute(dana, groupId, route([benOff, home], [10000, 1000])))
+        .status,
+    ).toBe(200);
+    expect((await start(dana, groupId)).status).toBe(201);
+    const res = await putRoute(dana, groupId, {
+      ...route(
+        [stop(`${ben.user.id}:pickup`, "Ben"), benOff, home],
+        [500, 1000, 1000],
+      ),
+      drivenMeters: 9000,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.activeTrip.stops[0]).toMatchObject({
+      participantId: null,
+      kind: null,
+    });
+    const finished = await finish(dana, groupId, fuel);
+    // 142.5/2 + 15/2 cents
+    expect(
+      finished.body.participants.find((p) => p.name === "Ben").share
+        .amountCents,
+    ).toBe(78);
+  });
+
+  test("a rider who signs out before their pickup stays on the trip", async () => {
+    const g = await exampleGroup();
+    expect((await as(g.ben).post("/api/auth/signout")).status).toBe(200);
+    const before = await prisma.trip.findFirst();
+    const [benUp, ...rest] = exampleStops(g);
+    const without = await putRoute(
+      g.dana,
+      g.groupId,
+      route(rest, [6000, 10000, 12000, 8000]),
+    );
+    expect(without.status).toBe(409);
+    expect(without.body.error).toMatch(/still to be picked up/);
+    expect(await prisma.tripParticipant.count()).toBe(3);
+    expect(await prisma.trip.findFirst()).toEqual(before);
+
+    const all = route([benUp, ...rest], [4000, 6000, 10000, 12000, 8000]);
+    expect((await putRoute(g.dana, g.groupId, all)).status).toBe(200);
+    expect(await prisma.tripParticipant.count()).toBe(3);
+  });
+
+  test("refuses a route without the pickup of a rider still in the group", () => {
+    const trip = {
+      stops: [
+        { id: "a:pickup", participantId: "pa", kind: "pickup" },
+        { id: "a:dropoff", participantId: "pa", kind: "dropoff" },
+      ],
+      legMeters: [100, 200],
+      doneStops: 0,
+      participants: [
+        { id: "pd", userId: "d", isDriver: true },
+        { id: "pa", userId: "a" },
+      ],
+    };
+    const rest = { checkpoints: [{ id: "a:dropoff", name: "A" }], legs: [300] };
+    expect(() => rerouteTrip(trip, rest, ["d", "a"])).toThrow(
+      /still to be picked up/,
+    );
+    // One who left the group leaves the trip
+    const data = rerouteTrip(trip, rest, ["d"]);
+    expect(data.stops[0]).toMatchObject({ participantId: null, kind: null });
+    expect(data.participants.deleteMany.id.in).toEqual(["pa"]);
+  });
+
+  test("a rider who leaves after pickup is dropped off when the route changes", async () => {
+    const g = await exampleGroup();
+    await progress(g.dana, g.groupId, 1);
+    await progress(g.dana, g.groupId, 2);
+    expect(
+      (await as(g.cal).post(`/api/groups/${g.groupId}/leave`)).status,
+    ).toBe(200);
+    const [, , , benOff, home] = exampleStops(g);
+    const rest = {
+      ...route([benOff, home], [12000, 8000]),
+      drivenMeters: 3000,
+    };
+    const res = await putRoute(g.dana, g.groupId, rest);
+    expect(res.status).toBe(200);
+    const cal = g.participant(g.cal).id;
+    expect(res.body.activeTrip.doneStops).toBe(3);
+    expect(res.body.activeTrip.stops[2]).toMatchObject({
+      participantId: cal,
+      kind: "dropoff",
+      name: null,
+    });
+    const row = await prisma.trip.findFirst();
+    expect(row.legMeters).toEqual([4000, 6000, 0, 15000, 8000]);
+    expect(row.totalMeters).toBe(33000);
+    // He is dropped off once
+    expect((await putRoute(g.dana, g.groupId, rest)).status).toBe(200);
+    expect((await prisma.trip.findFirst()).stops).toHaveLength(5);
+
+    const socket = await connect(g.cal);
+    const told = next(socket, E.TRIP_FINISHED);
+    const finished = await finishExample(g);
+    await told;
+    const share = (name) => finished.participants.find((p) => p.name === name);
+    expect(share("Cal").share).toBeNull();
+    expect(share("Ben").share.amountCents).toBe(157);
+    expect(finished.totalCents).toBe(495);
+    expect(finished.driverCents).toBe(338);
+    expect(finished.legs[3].aboard).not.toContain(cal);
+    expect(finished.legs[4].aboard).not.toContain(cal);
+    expect((await getTrip(g.cal, finished.id)).status).toBe(200);
+  });
+
+  test("a rider who has left is dropped off where the trip already is", () => {
+    const at = { latitude: 2, longitude: 2 };
+    const trip = {
+      stops: [
+        { id: "c:pickup", participantId: "pc", kind: "pickup", location: {} },
+        { id: "a:pickup", participantId: "pa", kind: "pickup", location: at },
+        { id: "c:dropoff", participantId: "pc", kind: "dropoff" },
+        { id: "a:dropoff", participantId: "pa", kind: "dropoff" },
+        { id: "d:dropoff", participantId: "pd", kind: "dropoff" },
+      ],
+      legMeters: [100, 200, 300, 400, 500],
+      doneStops: 2,
+      participants: [
+        { id: "pd", userId: "d", isDriver: true },
+        { id: "pc", userId: "c", isDriver: false },
+        { id: "pa", userId: "a", isDriver: false },
+      ],
+    };
+    const rest = {
+      checkpoints: [
+        { id: "a:dropoff", name: "A" },
+        { id: "d:dropoff", name: "D" },
+      ],
+      legs: [300, 500],
+      drivenMeters: 50,
+    };
+    const data = rerouteTrip(trip, rest, ["d", "a"]);
+    expect(data.stops[2]).toEqual({
+      id: expect.any(String),
+      participantId: "pc",
+      kind: "dropoff",
+      name: null,
+      location: at,
+    });
+    expect(data.legMeters).toEqual([100, 200, 0, 350, 500]);
+    expect(data.doneStops).toBe(3);
+    expect(data.participants.deleteMany.id.in).toEqual([]);
+    const { legs } = splitFare({
+      ...data,
+      driverId: "pd",
+      riderIds: ["pc", "pa"],
+      gasPrice: 1,
+      fuelEfficiency: 10,
+    });
+    expect(legs[1].aboard).toContain("pc");
+    expect(legs[3].aboard).not.toContain("pc");
+    expect(legs[4].aboard).not.toContain("pc");
+
+    // A member left out of the route still rides to the end
+    const stays = rerouteTrip(trip, rest, ["d", "a", "c"]);
+    expect(stays.stops).toHaveLength(4);
+    expect(stays.doneStops).toBe(2);
   });
 });
 
