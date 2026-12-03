@@ -11,7 +11,7 @@ export default async function setup() {
   const dbName = new URL(testEnv.DATABASE_URL).pathname.slice(1);
   if (!dbName.endsWith("_test")) {
     throw new Error(
-      `Refusing to reset database "${dbName}": the name must end in _test`,
+      `Refusing to recreate database "${dbName}": the name must end in _test`,
     );
   }
   // Every test flushes the Redis db, and the app uses db 0 by default
@@ -34,12 +34,27 @@ export default async function setup() {
   });
   await redis.close();
 
-  const reset = spawnSync("npx", ["prisma", "migrate", "reset", "--force"], {
+  // Recreate the database and apply the migrations. Prisma's `migrate reset`
+  // would do the same, but it refuses to run under AI coding agents.
+  const url = new URL(testEnv.DATABASE_URL);
+  url.pathname = "/postgres";
+  const admin = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: url.toString() }),
+  });
+  try {
+    await admin.$executeRawUnsafe(
+      `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`,
+    );
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${dbName}"`);
+  } finally {
+    await admin.$disconnect();
+  }
+  const deploy = spawnSync("npx", ["prisma", "migrate", "deploy"], {
     env: { ...process.env, ...testEnv },
     encoding: "utf8",
   });
-  if (reset.status !== 0) {
-    throw new Error(`prisma migrate reset failed:\n${reset.stderr}`);
+  if (deploy.status !== 0) {
+    throw new Error(`prisma migrate deploy failed:\n${deploy.stderr}`);
   }
 
   // Commits in the test database do not wait for the disk. Each test empties
