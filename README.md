@@ -83,7 +83,7 @@ To turn it on (for example in production, in test mode for a public demo):
 3. Backend env: `STRIPE_ENABLED=true`, `STRIPE_SKEY` (secret key) and `STRIPE_WEBHOOK_SIGNING_SECRET` (the endpoint's signing secret). The server refuses to start if either is missing.
 4. Frontend: `NEXT_PUBLIC_STRIPE_ENABLED=true`. Next.js inlines it at build time, so set it before `next build`, or pass `--build-arg NEXT_PUBLIC_STRIPE_ENABLED=true` to `docker build`.
 
-With a test mode key (`sk_test_...`), the Support HopIn tab tells visitors that no real money moves and to pay with the test card 4242 4242 4242 4242.
+With a test mode key (`sk_test_...`), the Support HopIn tab tells visitors that no real money moves and to pay with the test card 4242 4242 4242 4242. With a live key, demo accounts cannot donate.
 
 A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as a `Donation` (the Checkout Session id, the amount in cents and the currency) and makes the user a supporter for good; the rest of their group sees the crown right away. Unpaid sessions, such as a delayed payment that has not cleared or an expired checkout, record nothing, and neither do payments on the same Stripe account that the Support HopIn tab did not start (they lack the donor's id in `metadata.userId`). Events are deduplicated by id in Redis and the session id is unique, so a redelivered event never records a donation twice; only failures worth a retry, such as the database being unreachable, answer 500. Clients only ever see whether a user is a supporter, never what they gave. Donations are kept when an account is deleted, without the link to it. After checkout Stripe sends the user back to the page they donated from, with the Support HopIn tab open, which thanks them and waits up to 30 seconds for the webhook to turn on the crown.
 
@@ -91,7 +91,7 @@ A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as 
 
 Production is one server shared with other projects. The server itself (Docker, the `deploy` user, SSH hardening and a shared reverse proxy) is set up by the portfolio-server repository, not by HopIn: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443 routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion) obtains and renews Let's Encrypt certificates. The proxy creates the Docker network `proxy`; HopIn is one app that joins it. Nothing is built on the server: GitHub Actions builds the images and the server pulls them.
 
-`compose.prod.yaml` is HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
+`compose.prod.yaml` is HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected, with an append-only file) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
 
 Both images are multi-stage builds that run as the unprivileged `node` user, with a Docker healthcheck. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments and a frontend image works only for the API host it was built with. Server secrets never go into an image; the containers get them at runtime.
 
@@ -101,7 +101,7 @@ Both images are multi-stage builds that run as the unprivileged `node` user, wit
 
 1. It checks the frontend build variables, then runs the whole CI workflow on the commit; nothing is published unless both pass.
 2. It builds both images for `linux/amd64` and pushes them to GHCR tagged with the commit SHA and `latest`.
-3. Unless it was started by hand with "deploy" unticked, it connects to the server over SSH as `deploy` (the host key is pinned), copies `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit to `/srv/hopin`, and runs `deploy/deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, writes the SHA into `IMAGE_TAG` in `.env.prod`, runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
+3. Unless it was started by hand with "deploy" unticked, it connects to the server over SSH as `deploy` (the host key is pinned), stages `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit in `/srv/hopin/.incoming`, and runs the staged `deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, and only then moves the staged files into place and writes the SHA into `IMAGE_TAG` in `.env.prod` (so a deploy that stops earlier leaves the running version's files and tag alone), runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
 
 Only one release runs at a time, in push order: a newer push waits for the running release and replaces any release still waiting, so production never goes back to an older commit. A running release is never cancelled.
 
@@ -146,20 +146,30 @@ Only one release runs at a time, in push order: a newer push waits for the runni
 
 Merging or pushing to `main` (once CI has passed on the commit, see "Continuous integration") deploys it: once CI passes, the new images go live within minutes. To deploy by hand, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
 
-A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which copies that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone.
+A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which stages that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone (see "Backups" for how; it loses every write made after that backup).
 
 `IMAGE_TAG` in `.env.prod` always names the deployed version, so `docker compose -f compose.prod.yaml --env-file .env.prod <command>` in `/srv/hopin` works by hand too.
 
 ### Backups
 
-Backups are HopIn's own job. Every deploy makes sure the `deploy` user's crontab runs `deploy/backup.sh` every night at 03:00 (server time, UTC on Lightsail); it touches only its own line, marked `# hopin-backup`, so other apps can keep theirs in the same crontab. The script writes a database dump (`hopin-<date>.dump`) and an archive of the avatars (`uploads-<date>.tgz`) to `/srv/hopin/backups` and deletes those older than 14 days. `journalctl -t hopin-backup` shows its output, and `bash /srv/hopin/deploy/backup.sh` runs it by hand. To restore, as `deploy` in `/srv/hopin`:
+Backups are HopIn's own job. Every deploy makes sure the `deploy` user's crontab runs `deploy/backup.sh` every night at 03:00 (server time, UTC on Lightsail); it touches only its own line, marked `# hopin-backup`, so other apps can keep theirs in the same crontab. The script writes a database dump (`hopin-<date>.dump`) and an archive of the avatars (`uploads-<date>.tgz`) to `/srv/hopin/backups` and deletes those older than 14 days. `journalctl -t hopin-backup` shows its output, and `bash /srv/hopin/deploy/backup.sh` runs it by hand. To restore, as `deploy` in `/srv/hopin` and away from 03:00 (the nightly run could back up a half-restored database):
 
 ```bash
-docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U hopin -d hopin --clean --if-exists < backups/hopin-<date>.dump
-docker compose -f compose.prod.yaml --env-file .env.prod exec -T backend tar xzf - -C /app/uploads < backups/uploads-<date>.tgz
+compose() { docker compose -f compose.prod.yaml --env-file .env.prod "$@"; }
+cp backups/hopin-<date>.dump backups/restore.dump  # 1. set the backup aside: step 2 overwrites today's
+cp backups/uploads-<date>.tgz backups/restore.tgz
+bash deploy/backup.sh                    # 2. a safety copy of the current state, while everything still runs
+compose stop frontend backend            # 3. no more writes (this also stops the demo sweeper)
+compose exec -T postgres dropdb -U hopin --force hopin   # 4. an empty database
+compose exec -T postgres createdb -U hopin hopin
+compose exec -T postgres pg_restore -U hopin -d hopin --exit-on-error --single-transaction < backups/restore.dump   # 5.
+compose run --rm --no-deps -T backend tar xzf - -C /app/uploads < backups/restore.tgz   # 6. avatars, without starting the API
+bash deploy/deploy.sh <sha>              # 7. the release whose migrations match the dump
 ```
 
 The dump and the archive are taken one after the other while HopIn runs. They still match because the backend keeps an avatar file nobody refers to any more for 24 hours before deleting it (an hourly sweep does that), so a backup run must finish well within that.
+
+Every write made after the backup (accounts, groups, trips, donations, avatars) is lost. Restoring into an empty database, rather than with `pg_restore --clean` over the live one, matters when undoing a migration: tables and constraints it added are unknown to the dump and would survive the restore. If step 5 fails, nothing was committed; repeat steps 4 and 5 rather than starting the backend. Step 6 adds the old avatars back and leaves newer ones in place; the hourly sweep deletes those the restored database does not refer to once they are a day old. Step 7 must deploy a release whose `backend/prisma/migrations` match the dump: the one that was live when the backup was taken, or a newer one with the bad migration removed or replaced (redeploying the release that still has it applies it again). Re-running that release's `deploy` job works too. After step 5, `compose exec -T postgres psql -U hopin -d hopin -c 'SELECT migration_name FROM "_prisma_migrations" ORDER BY finished_at DESC LIMIT 1'` names the dump's last migration. Delete `backups/restore.*` once the restored version runs.
 
 The backups sit on the same disk as the data, so copy them off the server as well, or turn on Lightsail's automatic snapshots.
 

@@ -109,6 +109,8 @@ const ThankYou = () => {
 
 function DonatePanel() {
   const isSupporter = useUserStore((s) => s.user?.isSupporter);
+  // A demo and its crown are deleted when it ends
+  const isDemo = useUserStore((s) => !!s.user?.demoExpiresAt);
   const result = useCheckoutResult();
   const [options, setOptions] = useState<DonationOptions | null>(null);
   const [failed, setFailed] = useState(false);
@@ -159,7 +161,9 @@ function DonatePanel() {
 
         <p className="flex items-center gap-2 text-sm text-gray-700">
           <SupporterCrown className="w-5 h-5 shrink-0" />
-          Your only thank-you: a permanent crown next to your name.
+          {isDemo
+            ? "Your only thank-you: a crown next to your name for as long as the demo lasts."
+            : "Your only thank-you: a permanent crown next to your name."}
         </p>
 
         {isSupporter && result !== "success" && (
@@ -180,6 +184,11 @@ function DonatePanel() {
           </p>
         ) : !options ? (
           <p className="text-sm text-gray-500">Loading...</p>
+        ) : isDemo && !options.testMode ? (
+          <p className="text-sm text-gray-700">
+            Donations are not available in the demo. Create an account to
+            support HopIn.
+          </p>
         ) : (
           <>
             <fieldset className="flex flex-col gap-2">

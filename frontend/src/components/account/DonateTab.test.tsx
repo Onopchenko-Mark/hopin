@@ -53,6 +53,30 @@ test.each([
   },
 );
 
+test("tells a demo visitor the crown lasts only as long as the demo", async () => {
+  useUserStore.setState({
+    user: { ...ann, demoExpiresAt: "2026-12-03T00:00:00.000Z" },
+  });
+  render(<Donate />);
+  expect(await screen.findByRole("radio", { name: "$5" })).toBeTruthy();
+  expect(screen.getByText(/as long as the demo lasts/)).toBeTruthy();
+  expect(screen.queryByText(/permanent crown/)).toBeNull();
+  expect(screen.getByRole("button", { name: /Donate/ })).toBeTruthy();
+});
+
+test("with a live key, a demo visitor cannot donate", async () => {
+  useUserStore.setState({
+    user: { ...ann, demoExpiresAt: "2026-12-03T00:00:00.000Z" },
+  });
+  vi.mocked(donationApi.getOptions).mockResolvedValue(options(false));
+  render(<Donate />);
+  expect(
+    await screen.findByText(/Donations are not available in the demo/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Donate/ })).toBeNull();
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
+});
+
 test("donates the chosen preset through Stripe Checkout", async () => {
   window.history.replaceState(null, "", "/group/ABCD-EF23?account=donate");
   vi.mocked(donationApi.createCheckout).mockReturnValue(new Promise(() => {}));

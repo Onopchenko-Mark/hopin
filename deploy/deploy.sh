@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 # Runs on the server: deploys the HopIn images tagged IMAGE_TAG (a commit SHA
-# from the Release workflow, or "latest"). The workflow copies this script and
-# the compose files to /srv/hopin and runs it over SSH; it also works by hand
-# for a rollback:
+# from the Release workflow, or "latest"). The workflow stages this script,
+# backup.sh and compose.prod.yaml in /srv/hopin/.incoming and runs the staged
+# copy over SSH; it also works by hand for a rollback, with the files already
+# in place:
 #
 #   /srv/hopin/deploy/deploy.sh <commit-sha>
 #
 # Checks that the shared proxy is there, installs the nightly backup, pulls,
-# records the tag in .env.prod (so a later manual `docker compose ... up -d`
-# runs the same version), recreates what changed, and fails unless every
-# service ends up healthy.
+# installs the staged files and records the tag in .env.prod (so a later
+# manual `docker compose ... up -d` runs the same version), recreates what
+# changed, and fails unless every service ends up healthy.
 set -euo pipefail
 
 tag=${1:?usage: deploy.sh IMAGE_TAG}
 [[ $tag =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Invalid image tag: $tag" >&2; exit 1; }
-cd "$(dirname "$0")/.."
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here/.."
+# Run from .incoming (by the workflow), the new files are installed only once
+# their images are pulled
+file=compose.prod.yaml
+[[ $here == "$PWD/.incoming" ]] && file=.incoming/compose.prod.yaml
 
 [[ -f .env.prod ]] || { echo "$PWD/.env.prod is missing; see 'Deploy to production' in README.md" >&2; exit 1; }
 # The reverse proxy belongs to the server, not to HopIn: it creates this network
@@ -36,12 +42,18 @@ others=$(grep -vF "$marker" <<<"$current" || true)
 wanted="${others:+$others$'\n'}0 3 * * * bash $PWD/deploy/backup.sh 2>&1 | logger -t hopin-backup $marker"
 [[ $current == "$wanted" ]] || crontab - <<<"$wanted"
 
-compose() { docker compose -f compose.prod.yaml --env-file .env.prod "$@"; }
+compose() { docker compose -f "$file" --project-directory "$PWD" --env-file .env.prod "$@"; }
 # Not the default table: the cache's command line holds the Redis password
 status() { compose ps -a --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'; }
-# The tag is recorded only once its images are here: a failed pull leaves
-# .env.prod naming the version that is still running
+# The files and the tag are installed only once the images are here: a failed
+# preflight or pull leaves the running version's files and tag in place
 IMAGE_TAG=$tag compose pull --quiet
+if [[ $file != compose.prod.yaml ]]; then
+  mv -f .incoming/compose.prod.yaml compose.prod.yaml
+  mv -f .incoming/deploy.sh .incoming/backup.sh deploy/
+  rmdir .incoming
+  file=compose.prod.yaml
+fi
 if grep -q '^IMAGE_TAG=' .env.prod; then
   sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env.prod
 else

@@ -226,6 +226,18 @@ describe("checkout", () => {
     },
   );
 
+  test("a demo visitor can donate with a test key", async () => {
+    const create = vi
+      .spyOn(stripe.checkout.sessions, "create")
+      .mockResolvedValue({ id: "cs_1", url: "https://checkout.example/cs_1" });
+    const { body } = await request(srv.server).post("/api/auth/demo");
+    const res = await checkout({ token: body.accessToken }, { amount: 500 });
+    expect(res.status).toBe(200);
+    expect(create.mock.calls[0][0]).toMatchObject({
+      client_reference_id: body.id,
+    });
+  });
+
   test("Stripe being unreachable is a 500", async () => {
     const a = await createUser();
     const res = await checkout(a, { amount: 500 });
@@ -495,6 +507,31 @@ describe("webhook", () => {
 
     expect((await deliver(payload)).status).toBe(200);
     expect(await prisma.donation.count()).toBe(1);
+  });
+
+  test("a redelivery whose marker vanished mid-check is sent back, and the retry is applied", async () => {
+    const a = await createUser();
+    const payload = completed(a.user.id);
+    const { id } = JSON.parse(payload);
+    await redisClient.set(`stripe:event:${id}`, "pending");
+    // A failing first delivery clears the marker between SET NX and GET
+    vi.spyOn(redisClient, "get").mockResolvedValueOnce(null);
+    expect((await deliver(payload)).status).toBe(409);
+    expect(await prisma.donation.count()).toBe(0);
+
+    await redisClient.del(`stripe:event:${id}`);
+    expect((await deliver(payload)).status).toBe(200);
+    expect(await prisma.donation.count()).toBe(1);
+    expect(await isSupporter(a)).toBe(true);
+  });
+
+  test("an unexpected marker value is not treated as done", async () => {
+    const a = await createUser();
+    const payload = completed(a.user.id);
+    const { id } = JSON.parse(payload);
+    await redisClient.set(`stripe:event:${id}`, "garbage");
+    expect((await deliver(payload)).status).toBe(409);
+    expect(await prisma.donation.count()).toBe(0);
   });
 
   test("a redelivery while the first is still running is sent back for later", async () => {

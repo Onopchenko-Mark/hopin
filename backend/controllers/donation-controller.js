@@ -21,6 +21,13 @@ export function getDonationOptions(req, res) {
 // Every checkout counts toward the route's rate limit, not only failures:
 // each one is a Stripe API call.
 export async function createDonationCheckout(req, res) {
+  // A demo is deleted within a day and cannot be signed in to again, so it
+  // may only donate in test mode, where no real money moves
+  if (req.user.demo && !STRIPE_TEST_MODE) {
+    return res
+      .status(403)
+      .json({ error: "A demo account cannot make a real donation" });
+  }
   const userId = req.user.id;
   const returnUrl = `${process.env.CLIENT_URI}${req.body.returnTo}?account=donate&donation=`;
   try {

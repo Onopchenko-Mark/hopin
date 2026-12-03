@@ -39,11 +39,13 @@ export async function handleWebhook(req, res) {
     EX: PENDING_TTL,
   });
   if (!isNew) {
-    // Still being handled: ask Stripe to try again later, in case it fails
-    if ((await redisClient.get(redisKey)) === "pending") {
-      return res.status(409).json({ error: "Event is being processed" });
+    // Only an event already applied is acknowledged. One still being
+    // handled, or whose marker vanished (a failed attempt cleared it, or it
+    // expired), is sent back so Stripe tries again.
+    if ((await redisClient.get(redisKey)) === "done") {
+      return res.json({ received: true, duplicate: true });
     }
-    return res.json({ received: true, duplicate: true });
+    return res.status(409).json({ error: "Event is being processed" });
   }
 
   try {

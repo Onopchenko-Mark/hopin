@@ -94,11 +94,12 @@ services:
       retries: 30
 
   # Holds the ids of valid sign-in tokens (losing them signs everyone out) and
-  # the rate limit counters, so it is persisted too
+  # the rate limit counters, so it is persisted with an append-only file that
+  # loses at most a second of writes on a crash
   cache:
     image: redis:8
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--loglevel", "warning"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes", "--loglevel", "warning"]
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD}
     volumes:

@@ -158,14 +158,16 @@ jobs:
             ConnectTimeout 20
             ServerAliveInterval 30
           EOF
-      # From the same commit as the images, so they always match
-      - name: Copy the compose file and the deploy and backup scripts
+      # From the same commit as the images, so they always match. Staged
+      # next to the live ones: deploy.sh installs them once the images are
+      # pulled, so a deploy that stops before that leaves the running
+      # version's files in place
+      - name: Stage the compose file and the deploy and backup scripts
         run: |
-          ssh server mkdir -p /srv/hopin/deploy
-          scp compose.prod.yaml server:/srv/hopin/
-          scp deploy/deploy.sh deploy/backup.sh server:/srv/hopin/deploy/
+          ssh server 'mkdir -p /srv/hopin/deploy && rm -rf /srv/hopin/.incoming && mkdir /srv/hopin/.incoming'
+          scp compose.prod.yaml deploy/deploy.sh deploy/backup.sh server:/srv/hopin/.incoming/
       - name: Deploy ${{ github.sha }}
         run: |
           # The SHA is meant to expand here, on the runner
           # shellcheck disable=SC2029
-          ssh server bash /srv/hopin/deploy/deploy.sh "$GITHUB_SHA"
+          ssh server bash /srv/hopin/.incoming/deploy.sh "$GITHUB_SHA"
