@@ -13,6 +13,11 @@ import { confirmDialog, Question } from "@/lib/confirm";
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
+// The trip in progress when this user last stopped driving or left. Their
+// response drops it from the group, maybe before the event that ends it.
+let endingTrip: ActiveTrip | null = null;
+export const lastEndingTrip = () => endingTrip;
+
 interface GroupState {
   group?: Group;
   loadingGroup: boolean;
@@ -25,9 +30,12 @@ interface GroupState {
   // only applies while that user is still the driver.
   driverHeading: { userId: string; heading: number } | null;
   setGroup: (group: Group | undefined) => void;
+  // A leave or driver change in flight; the buttons for them wait for it
+  pendingAction: "leave" | "becomeDriver" | "unbecomeDriver" | null;
   createGroup: () => Promise<string | undefined>;
   joinGroup: (groupId: string) => Promise<string | undefined>;
-  leaveGroup: (choice?: LeaveChoice) => Promise<void>;
+  // Whether the user left
+  leaveGroup: (choice?: LeaveChoice) => Promise<boolean>;
   getGroup: (groupId: string) => Promise<void>;
   becomeDriver: () => Promise<boolean>;
   unbecomeDriver: () => Promise<void>;
@@ -38,6 +46,7 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
   isRouteUpToDate: true,
   loadingGroup: true,
   driverHeading: null,
+  pendingAction: null,
   setGroup: (group) => {
     set({
       group,
@@ -88,15 +97,26 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
   },
 
   leaveGroup: async (choice) => {
-    const { group } = get();
-    if (!group) return;
+    const { group, pendingAction } = get();
+    if (!group || pendingAction) return false;
 
+    set({ pendingAction: "leave" });
+    endingTrip = group.activeTrip ?? null;
     try {
       await groupApi.leaveGroup(group.id, choice);
       set({ group: undefined });
+      return true;
     } catch (error: unknown) {
+      endingTrip = null;
       console.error("Failed to leave group:", error);
-      toast.error("Failed to leave group. Please try again.");
+      toast.error(
+        errorMessage(error, "Failed to leave group. Please try again."),
+      );
+      // The members may have changed meanwhile, e.g. somebody joined
+      await resyncGroup();
+      return false;
+    } finally {
+      set({ pendingAction: null });
     }
   },
 
@@ -112,9 +132,10 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
   },
 
   becomeDriver: async (): Promise<boolean> => {
-    const { group } = get();
-    if (!group) return false;
+    const { group, pendingAction } = get();
+    if (!group || pendingAction) return false;
 
+    set({ pendingAction: "becomeDriver" });
     try {
       const updated = await groupApi.becomeDriver(group.id);
       if (!updated?.driver) throw new Error("Failed to become driver");
@@ -134,13 +155,17 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       // Somebody else may have become the driver first
       await resyncGroup();
       return false;
+    } finally {
+      set({ pendingAction: null });
     }
   },
 
   unbecomeDriver: async () => {
-    const { group } = get();
-    if (!group) return;
+    const { group, pendingAction } = get();
+    if (!group || pendingAction) return;
 
+    set({ pendingAction: "unbecomeDriver" });
+    endingTrip = group.activeTrip ?? null;
     try {
       // The server clears the route along with the driver
       const updated = await groupApi.unbecomeDriver(group.id);
@@ -148,8 +173,15 @@ export const useGroupStore = create<GroupState>()((set, get) => ({
       setGroup(updated);
       clearRoute("group");
     } catch (error: unknown) {
+      endingTrip = null;
       console.error("Failed to unbecome driver:", error);
-      toast.error("Failed to unbecome driver. Please try again.");
+      toast.error(
+        errorMessage(error, "Failed to stop driving. Please try again."),
+      );
+      // Somebody else may have changed the driver or the group meanwhile
+      await resyncGroup();
+    } finally {
+      set({ pendingAction: null });
     }
   },
 }));
@@ -304,7 +336,8 @@ export const endActiveTrip = (tripId: string) => {
   );
 };
 
-// The driver stopping driving or leaving cancels the trip in progress, so a
+// The driver stopping driving or leaving cancels the trip in progress (as
+// does the owner deleting the group, which the leave dialog says), so a
 // driver on one is asked first, in the words of what they are doing
 export const confirmTripCancel = (
   action: Pick<Question, "title" | "confirmText" | "cancelText">,

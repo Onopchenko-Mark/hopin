@@ -373,7 +373,7 @@ describe("group rooms", () => {
     await as(a.token)
       .post(`/api/groups/${groupId}/leave`)
       .send({ action: "delete" });
-    await deleted;
+    expect((await deleted).userId).toBe(a.user.id);
     expect(srv.io.sockets.adapter.rooms.has(groupId)).toBe(false);
   });
 

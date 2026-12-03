@@ -8,6 +8,22 @@ import { confirmTripCancel, useGroupStore } from "@/stores/GroupStore";
 import Image from "next/image";
 import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
+import { focusMain } from "@/components/Dialog";
+
+// The pressed button goes away when the role changes, so focus moves to
+// <main> instead of falling back to <body> (see focusMain). A button still
+// there (the action failed) gets it back, as being disabled meanwhile may
+// have dropped it. Not when focus moved on meanwhile.
+const refocusAfter = async (
+  button: HTMLElement,
+  action: () => Promise<unknown>,
+) => {
+  await action();
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  if (button.isConnected) button.focus();
+  else focusMain();
+};
 
 const DriverSection = ({ driver }: { driver: User | null }) => {
   const user = useUserStore((s) => s.user);
@@ -35,6 +51,7 @@ const DriverInfo = ({
   isCurrentUser: boolean;
 }) => {
   const unbecomeDriver = useGroupStore((s) => s.unbecomeDriver);
+  const pending = useGroupStore((s) => s.pendingAction !== null);
   const avatar = avatarSrc(driver.avatar);
 
   return (
@@ -70,14 +87,17 @@ const DriverInfo = ({
           <button
             type="button"
             aria-label="Stop driving"
-            className="p-2 btn bg-(image:--button-purple-gradient)"
-            onClick={async () =>
-              (await confirmTripCancel({
+            className="p-2 btn bg-(image:--button-purple-gradient) disabled:opacity-60 disabled:cursor-not-allowed"
+            disabled={pending}
+            onClick={async (e) => {
+              const button = e.currentTarget;
+              const stop = await confirmTripCancel({
                 title: "Stop driving?",
                 confirmText: "Stop driving",
                 cancelText: "Keep driving",
-              })) && unbecomeDriver()
-            }
+              });
+              if (stop) refocusAfter(button, unbecomeDriver);
+            }}
           >
             <X className="w-4 h-4 text-white" />
           </button>
@@ -88,7 +108,8 @@ const DriverInfo = ({
 };
 
 const NoDriver = () => {
-  const { becomeDriver } = useGroupStore();
+  const becomeDriver = useGroupStore((s) => s.becomeDriver);
+  const pending = useGroupStore((s) => s.pendingAction !== null);
 
   return (
     <>
@@ -97,8 +118,9 @@ const NoDriver = () => {
       </div>
       <button
         type="button"
-        className="btn px-4 py-2 text-base text-white bg-(image:--button-purple-gradient)"
-        onClick={becomeDriver}
+        className="btn px-4 py-2 text-base text-white bg-(image:--button-purple-gradient) disabled:opacity-60 disabled:cursor-not-allowed"
+        disabled={pending}
+        onClick={(e) => refocusAfter(e.currentTarget, becomeDriver)}
       >
         <CarFront aria-hidden className="w-4 h-4" />
         Become the driver

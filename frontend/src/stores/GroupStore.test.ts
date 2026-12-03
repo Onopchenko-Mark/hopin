@@ -18,7 +18,13 @@ import { answer, useQuestion } from "@/lib/confirm";
 vi.mock("./MapStore", () => ({ clearRoute: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
 vi.mock("@/lib/apis/groupAPI", () => ({
-  groupApi: { updateGroupRoute: vi.fn() },
+  groupApi: {
+    updateGroupRoute: vi.fn(),
+    leaveGroup: vi.fn(),
+    becomeDriver: vi.fn(),
+    unbecomeDriver: vi.fn(),
+    getUserGroup: vi.fn(),
+  },
 }));
 vi.mock("@/lib/apis/directionsAPI", () => ({ fetchRoute: vi.fn() }));
 
@@ -175,5 +181,112 @@ describe("createGroupRoute", () => {
     await expect(createGroupRoute([driver])).resolves.toBeUndefined();
     // The server's reason is shown
     expect(toast.error).toHaveBeenCalledWith("down");
+  });
+});
+
+describe("leaving and changing the driver", () => {
+  const [d, a] = [member("d"), member("a")];
+  const group = {
+    id: "G",
+    owner: d,
+    driver: null,
+    members: [d, a],
+    route: null,
+  };
+  // A request that answers when the test says so
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The new driver's route is not part of these tests
+    vi.mocked(groupApi.updateGroupRoute).mockResolvedValue(undefined as never);
+    vi.mocked(fetchRoute).mockResolvedValue({} as never);
+    useGroupStore.setState({ group, pendingAction: null });
+  });
+
+  test("a second leave while one is in flight sends nothing", async () => {
+    const reply = deferred<void>();
+    vi.mocked(groupApi.leaveGroup).mockReturnValue(reply.promise as never);
+    const first = useGroupStore.getState().leaveGroup();
+    await expect(useGroupStore.getState().leaveGroup()).resolves.toBe(false);
+    expect(useGroupStore.getState().pendingAction).toBe("leave");
+    reply.resolve();
+    await expect(first).resolves.toBe(true);
+    expect(groupApi.leaveGroup).toHaveBeenCalledExactlyOnceWith("G", undefined);
+    expect(useGroupStore.getState()).toMatchObject({
+      group: undefined,
+      pendingAction: null,
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(groupApi.getUserGroup).not.toHaveBeenCalled();
+  });
+
+  test("a second become or stop driving while one is in flight sends nothing", async () => {
+    const becoming = deferred<unknown>();
+    vi.mocked(groupApi.becomeDriver).mockReturnValue(becoming.promise as never);
+    const first = useGroupStore.getState().becomeDriver();
+    await expect(useGroupStore.getState().becomeDriver()).resolves.toBe(false);
+    becoming.resolve({ ...group, driver: d });
+    await expect(first).resolves.toBe(true);
+    expect(groupApi.becomeDriver).toHaveBeenCalledOnce();
+
+    const stopping = deferred<unknown>();
+    vi.mocked(groupApi.unbecomeDriver).mockReturnValue(
+      stopping.promise as never,
+    );
+    const stop = useGroupStore.getState().unbecomeDriver();
+    await useGroupStore.getState().unbecomeDriver();
+    stopping.resolve(group);
+    await stop;
+    expect(groupApi.unbecomeDriver).toHaveBeenCalledOnce();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(groupApi.getUserGroup).not.toHaveBeenCalled();
+    expect(useGroupStore.getState().pendingAction).toBeNull();
+  });
+
+  test("a failed leave says why and re-reads the group", async () => {
+    const now = { ...group, members: [d, a, member("b")] };
+    vi.mocked(groupApi.leaveGroup).mockRejectedValue(
+      new Error("You are not a member of this group"),
+    );
+    vi.mocked(groupApi.getUserGroup).mockResolvedValue(now);
+    await expect(useGroupStore.getState().leaveGroup()).resolves.toBe(false);
+    expect(toast.error).toHaveBeenCalledWith(
+      "You are not a member of this group",
+    );
+    expect(useGroupStore.getState()).toMatchObject({
+      group: now,
+      pendingAction: null,
+    });
+
+    vi.mocked(groupApi.leaveGroup).mockRejectedValue("x");
+    await useGroupStore.getState().leaveGroup();
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Failed to leave group. Please try again.",
+    );
+  });
+
+  test("a failed stop driving says why and re-reads the group", async () => {
+    vi.mocked(groupApi.unbecomeDriver).mockRejectedValue(
+      new Error("You are not the driver of this group"),
+    );
+    vi.mocked(groupApi.getUserGroup).mockResolvedValue(group);
+    await useGroupStore.getState().unbecomeDriver();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "You are not the driver of this group",
+    );
+    expect(groupApi.getUserGroup).toHaveBeenCalledOnce();
+    expect(useGroupStore.getState().pendingAction).toBeNull();
+  });
+
+  test("leaving without a group sends nothing", async () => {
+    useGroupStore.setState({ group: undefined });
+    await expect(useGroupStore.getState().leaveGroup()).resolves.toBe(false);
+    expect(groupApi.leaveGroup).not.toHaveBeenCalled();
   });
 });

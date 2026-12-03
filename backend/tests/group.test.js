@@ -530,6 +530,10 @@ describe("leaving", () => {
     ]) {
       expect((await leave(a, groupId, body)).status).toBe(400);
     }
+    // Worded for the toast it ends up in
+    expect((await leave(a, groupId)).body.error).toBe(
+      "Choose whether to hand the group to another member or delete it",
+    );
     expect((await userRow(a)).groupId).toBe(groupId);
   });
 
@@ -586,6 +590,8 @@ describe("leaving", () => {
 
     await settle();
     expect(got.map((e) => e.event)).toEqual([E.GROUP_DELETED]);
+    // Names who deleted it
+    expect(got[0].payload.userId).toBe(a.user.id);
     expect(srv.io.sockets.adapter.rooms.has(groupId)).toBe(false);
     // Everybody is free to start again
     expect((await as(b).post("/api/groups")).status).toBe(201);
@@ -595,10 +601,15 @@ describe("leaving", () => {
     const [a, b] = await users(2);
     const groupId = await makeGroup(a, b);
     expect((await leave(b, groupId)).status).toBe(200);
+    // The leaver's own tabs hear it was them
+    const got = record(await connect(a));
     const res = await leave(a, groupId);
     expect(res.status).toBe(200);
     expect(res.body.groupDeleted).toBe(true);
     expect(await groupRow(groupId)).toBeNull();
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([E.GROUP_DELETED]);
+    expect(got[0].payload.userId).toBe(a.user.id);
   });
 
   test("a member cannot delete the group by leaving", async () => {

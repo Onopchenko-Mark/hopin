@@ -10,6 +10,7 @@ import {
   setActiveTrip,
   updateActiveTrip,
   endActiveTrip,
+  lastEndingTrip,
 } from "@/stores/GroupStore";
 import { applyShare, tripFinished } from "@/stores/TripStore";
 import { ActiveTrip, ShareUpdate } from "@/types/trip";
@@ -23,16 +24,17 @@ import { SocketEvents } from "@/lib/socketEvents";
 
 // The driver starts and ends the trip themselves and needs no notice of it.
 // An ending trip is still the group's until its event arrives: the driver's
-// own finish and cancel leave it to the event too, so this holds whichever of
-// the response and the event comes first.
+// own finish and cancel leave it to the event too, and stopping driving or
+// leaving records it first (lastEndingTrip), so this holds whichever of the
+// response and the event comes first.
 const drives = (trip?: ActiveTrip | null) =>
   trip?.participants.some(
     (p) => p.isDriver && p.userId === useUserStore.getState().user?.id,
   );
-const droveTrip = (tripId: string) => {
-  const trip = useGroupStore.getState().group?.activeTrip;
-  return trip?.id === tripId && drives(trip);
-};
+const droveTrip = (tripId: string) =>
+  [useGroupStore.getState().group?.activeTrip, lastEndingTrip()].some(
+    (trip) => trip?.id === tripId && drives(trip),
+  );
 
 // A notice that opens the trip, shown wherever the user is in the app
 const tripToast = (message: string, tripId: string) =>
@@ -78,9 +80,11 @@ export const initSocketHandlers = (socket: Socket) => {
     },
   );
 
-  socket.on(SocketEvents.GROUP_DELETED, () => {
+  socket.on(SocketEvents.GROUP_DELETED, ({ userId }: { userId?: string }) => {
     if (!useGroupStore.getState().group) return;
     useGroupStore.getState().setGroup(undefined);
+    // Not to the user whose leaving deleted it, in any of their tabs
+    if (userId && userId === useUserStore.getState().user?.id) return;
     toast("Group has been deleted");
   });
 

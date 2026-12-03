@@ -16,14 +16,15 @@ const Map = dynamic(() => import("@/components/Map"), { ssr: false });
 export default function GroupPage() {
   const user = useUserStore((s) => s.user);
   const { group, loadingGroup } = useGroupStore();
-  const { leave, dialog } = useLeaveGroup();
+  const { leave, dialog, busy } = useLeaveGroup();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const isDriver = group?.driver?.id === user?.id;
 
   useEffect(() => {
     if (loadingGroup) return;
-    if (!group) router.push("/home");
+    // Replaced, so Back does not return to a group the user is not in
+    if (!group) router.replace("/home");
     // A user is in one group at a time, so any other id in the URL is stale
     else if (group.id !== id) router.replace(`/group/${group.id}`);
   }, [group, loadingGroup, router, id]);
@@ -52,8 +53,10 @@ export default function GroupPage() {
         <div className="absolute right-4 top-4 z-20 md:right-6 md:top-6">
           <button
             aria-label="Leave group"
-            className="h-fit aspect-square p-2 bg-surface rounded-full shadow-md hover:bg-gray-100 transition"
+            className="h-fit aspect-square p-2 bg-surface rounded-full shadow-md hover:bg-gray-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
             onClick={leave}
+            disabled={busy}
+            aria-busy={busy}
           >
             <X className="w-6 h-6 text-gray-600" />
           </button>

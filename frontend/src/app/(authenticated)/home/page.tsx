@@ -3,7 +3,7 @@ import dynamic from "next/dynamic";
 import Button from "@/components/buttons/Button";
 import Input from "@/components/inputs/Input";
 import { useGroupStore } from "@/stores/GroupStore";
-import { X } from "lucide-react";
+import { Loader, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLeaveGroup } from "@/components/LeaveGroupDialog";
@@ -13,23 +13,34 @@ import Dialog from "@/components/Dialog";
 const Map = dynamic(() => import("@/components/Map"), { ssr: false });
 
 export default function HomePage() {
-  const { group, createGroup } = useGroupStore();
+  const { group, loadingGroup, createGroup } = useGroupStore();
   const router = useRouter();
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [creating, setCreating] = useState(false);
 
+  // One group per click: a second request would fail as already in a group
   const handleCreateGroup = async () => {
+    if (creating) return;
+    setCreating(true);
     const id = await createGroup();
     if (id) router.push(`/group/${id}`);
+    else setCreating(false);
   };
 
   return (
-    <main className="relative w-full flex-1 min-h-0 p-0">
+    // Takes focus when the button that had it goes away (see focusMain)
+    <main
+      tabIndex={-1}
+      className="relative w-full flex-1 min-h-0 p-0 outline-none"
+    >
       <Map />
       {/* A card over the bottom of the map, the same on every screen size */}
       <div className="absolute inset-x-4 bottom-6 z-10 flex justify-center pointer-events-none">
         <div className="pointer-events-auto w-full max-w-md bg-surface rounded-xl shadow-md p-5">
           {group ? (
             <InGroupCard groupId={group.id} />
+          ) : loadingGroup ? (
+            <GroupLoadingCard />
           ) : (
             <div className="flex flex-col gap-4">
               <div>
@@ -42,9 +53,10 @@ export default function HomePage() {
               </div>
               <div className="flex gap-3">
                 <Button
-                  text="Create group"
-                  className="flex-1 px-4"
+                  text={creating ? "Creating..." : "Create group"}
+                  className="flex-1 px-4 disabled:opacity-60 disabled:cursor-not-allowed"
                   onClick={handleCreateGroup}
+                  disabled={creating}
                 />
                 <Button
                   text="Join group"
@@ -64,9 +76,18 @@ export default function HomePage() {
   );
 }
 
+// Shown until the user's group is known, so nobody already in one is offered
+// to create or join one
+const GroupLoadingCard = () => (
+  <div role="status" className="flex items-center gap-3 text-gray-500">
+    <Loader aria-hidden className="animate-spin" size={20} />
+    <span className="font-body text-base">Loading your group...</span>
+  </div>
+);
+
 // Someone already in a group goes back to it from here, or leaves it
 const InGroupCard = ({ groupId }: { groupId: string }) => {
-  const { leave, dialog } = useLeaveGroup();
+  const { leave, dialog, busy } = useLeaveGroup();
 
   return (
     <div className="flex flex-col gap-4">
@@ -87,8 +108,9 @@ const InGroupCard = ({ groupId }: { groupId: string }) => {
         <Button
           text="Leave"
           variant="outline"
-          className="flex-1 px-4"
+          className="flex-1 px-4 disabled:opacity-60 disabled:cursor-not-allowed"
           onClick={leave}
+          disabled={busy}
         />
       </div>
       {dialog}
@@ -104,10 +126,14 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
   const [groupId, setGroupId] = useState("");
   const joinGroup = useGroupStore((state) => state.joinGroup);
   const router = useRouter();
+  const [joining, setJoining] = useState(false);
 
   const handleJoin = async () => {
+    if (joining) return;
+    setJoining(true);
     const id = await joinGroup(groupId.trim().toUpperCase());
     if (id) router.push(`/group/${id}`);
+    else setJoining(false);
   };
 
   return (
@@ -135,7 +161,12 @@ const JoinGroupModal = ({ onClose }: JoinGroupModalProps) => {
           onChange={(e) => setGroupId(e.target.value)}
           placeholder="Group code"
         />
-        <Button text="Join" type="submit" />
+        <Button
+          text={joining ? "Joining..." : "Join"}
+          type="submit"
+          className="disabled:opacity-60 disabled:cursor-not-allowed"
+          disabled={joining}
+        />
         {/* Last, so the dialog opens with focus on the input */}
         <button
           type="button"

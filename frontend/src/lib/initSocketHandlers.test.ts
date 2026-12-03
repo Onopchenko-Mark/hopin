@@ -9,8 +9,19 @@ import { SocketEvents } from "./socketEvents";
 import { initSocketHandlers } from "./initSocketHandlers";
 import { applyShare } from "@/stores/TripStore";
 import { userApi } from "@/lib/apis/userAPI";
+import { groupApi } from "@/lib/apis/groupAPI";
 
-vi.mock("react-hot-toast", () => ({ default: vi.fn() }));
+vi.mock("react-hot-toast", () => ({
+  default: Object.assign(vi.fn(), { error: vi.fn() }),
+}));
+vi.mock("@/stores/MapStore", () => ({ clearRoute: vi.fn() }));
+vi.mock("@/lib/apis/groupAPI", () => ({
+  groupApi: {
+    unbecomeDriver: vi.fn(),
+    leaveGroup: vi.fn(),
+    getUserGroup: vi.fn(),
+  },
+}));
 vi.mock("@/stores/UserStore", async () => {
   const { create } = await import("zustand");
   return { useUserStore: create(() => ({}) as { user?: User }) };
@@ -77,6 +88,63 @@ test.each([SocketEvents.TRIP_FINISHED, SocketEvents.TRIP_CANCELLED])(
     expect(useGroupStore.getState().group?.activeTrip).toBeNull();
   },
 );
+
+// Stopping driving or leaving cancels the trip, and the response may come
+// before the event
+test("the driver gets no notice of the trip they cancelled by stopping", async () => {
+  inGroupWith(tripDrivenBy("T1", "dana"));
+  vi.mocked(groupApi.unbecomeDriver).mockResolvedValue({
+    ...useGroupStore.getState().group!,
+    driver: null,
+    activeTrip: null,
+  });
+  await useGroupStore.getState().unbecomeDriver();
+  handlers[SocketEvents.TRIP_CANCELLED]({ tripId: "T1", message: "x" });
+  expect(toast).not.toHaveBeenCalled();
+});
+
+test("the driver gets no notice of the trip they cancelled by leaving", async () => {
+  inGroupWith(tripDrivenBy("T1", "dana"));
+  await useGroupStore.getState().leaveGroup();
+  handlers[SocketEvents.TRIP_CANCELLED]({ tripId: "T1", message: "x" });
+  expect(toast).not.toHaveBeenCalled();
+});
+
+test("a rider who leaves still hears of the cancel", async () => {
+  inGroupWith(tripDrivenBy("T1", "ben"));
+  await useGroupStore.getState().leaveGroup();
+  handlers[SocketEvents.TRIP_CANCELLED]({ tripId: "T1", message: "x" });
+  expect(toast).toHaveBeenCalledOnce();
+});
+
+test("a failed stop leaves later notices alone", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  inGroupWith(tripDrivenBy("T1", "dana"));
+  vi.mocked(groupApi.unbecomeDriver).mockRejectedValue(new Error("down"));
+  await useGroupStore.getState().unbecomeDriver();
+  inGroupWith(null);
+  handlers[SocketEvents.TRIP_CANCELLED]({ tripId: "T1", message: "x" });
+  expect(toast).toHaveBeenCalledOnce();
+});
+
+test("only the user whose leaving deleted the group is not told", () => {
+  inGroupWith(null);
+  handlers[SocketEvents.GROUP_DELETED]({ userId: "dana", message: "x" });
+  expect(useGroupStore.getState().group).toBeUndefined();
+  expect(toast).not.toHaveBeenCalled();
+
+  for (const userId of ["ben", undefined]) {
+    inGroupWith(null);
+    handlers[SocketEvents.GROUP_DELETED]({ userId, message: "x" });
+    expect(useGroupStore.getState().group).toBeUndefined();
+  }
+  expect(toast).toHaveBeenCalledTimes(2);
+  expect(toast).toHaveBeenCalledWith("Group has been deleted");
+
+  // Nor anybody whose group is already gone
+  handlers[SocketEvents.GROUP_DELETED]({ userId: "ben", message: "x" });
+  expect(toast).toHaveBeenCalledTimes(2);
+});
 
 test("a trip's progress reaches the group", () => {
   inGroupWith(tripDrivenBy("T1", "dana"));

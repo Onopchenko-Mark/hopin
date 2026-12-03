@@ -94,7 +94,7 @@ export async function removeMember(tx, groupId, userId, choice) {
     } else if (choice !== "dissolve" && choice?.action !== "delete") {
       throw new HttpError(
         400,
-        'The owner must choose action "delete" or "transfer" (with newOwnerId)',
+        "Choose whether to hand the group to another member or delete it",
       );
     }
   }
@@ -141,7 +141,8 @@ export async function removeMember(tx, groupId, userId, choice) {
 }
 
 // Broadcasts a committed removeMember. The leaver's own sockets are still in
-// the room, so their other tabs hear it too.
+// the room, so their other tabs hear it too; a deletion names the user whose
+// leaving deleted the group, so they are not told of their own action.
 export async function announceRemoval(removal) {
   const { groupId, userId, name, deleted, wasDriver, newOwnerId } = removal;
   if (removal.cancelledTrip) {
@@ -154,6 +155,7 @@ export async function announceRemoval(removal) {
   }
   if (deleted) {
     io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
+      userId,
       message: "The group was deleted",
     });
     closeGroupRoom(groupId);
