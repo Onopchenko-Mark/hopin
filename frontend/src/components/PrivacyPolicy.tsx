@@ -27,7 +27,7 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
   const Subheading = nested ? "h4" : "h3";
   return (
     <div className="flex flex-col gap-4 font-body text-gray-800 leading-relaxed break-words [&_code]:text-[0.9em]">
-      <p className="text-gray-600">Effective date: December 1, 2026</p>
+      <p className="text-gray-600">Effective date: December 2, 2026</p>
       <p>
         HopIn is a web app for planning carpools with friends: a group shares a
         live map, the driver gets a route past every pickup, and the fuel cost
@@ -89,11 +89,13 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
             trips only they were on are deleted a few minutes after the
             demo&apos;s 24 hours are up, or right away when you sign out or
             delete the account. Someone who joined a demo group with their own
-            account is taken out of it and keeps their account, and trips they
-            were on stay with the demo accounts shown as &quot;Deleted
-            user&quot;. A donation made during a demo stays as a record of the
-            payment, no longer linked to any account. Like other deleted data, a
-            demo can remain in a backup for about two more weeks.
+            account is taken out of it and keeps their account. Any other group
+            the demo account came to own passes on as when an account is
+            deleted. Trips they were on stay with the demo accounts shown as
+            &quot;Deleted user&quot;. A donation made during a demo stays as a
+            record of the payment, no longer linked to any account. Like other
+            deleted data, a demo can remain in a backup for about two more
+            weeks.
           </li>
         </ul>
 
@@ -352,9 +354,9 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
           <li>deletes your profile picture file and your destination;</li>
           <li>
             takes you out of your group. A group you own passes to its
-            longest-standing member, or is deleted if you were the last member.
-            If you were the driver, the route is cleared and a trip in progress
-            is cancelled;
+            longest-standing member, preferring real accounts over demo ones, or
+            is deleted if you were the last member. If you were the driver, the
+            route is cleared and a trip in progress is cancelled;
           </li>
           <li>signs you out on every device.</li>
         </ul>

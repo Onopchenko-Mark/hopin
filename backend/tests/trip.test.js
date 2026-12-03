@@ -199,7 +199,7 @@ describe("starting", () => {
     const g = await exampleGroup({ startTrip: false });
     const outsider = await createUser();
     expect((await start(g.ben, g.groupId)).status).toBe(403);
-    expect((await start(outsider, g.groupId)).status).toBe(403);
+    expect((await start(outsider, g.groupId)).status).toBe(404);
     expect((await start(g.dana, "NOPE-NOPE")).status).toBe(404);
 
     const results = await Promise.all([
@@ -326,6 +326,8 @@ describe("checking off stops", () => {
     expect((await progress(g.dana, g.groupId, 1)).status).toBe(409);
     await start(g.dana, g.groupId);
     expect((await progress(g.ben, g.groupId, 1)).status).toBe(403);
+    const outsider = await createUser();
+    expect((await progress(outsider, g.groupId, 1)).status).toBe(404);
     expect((await progress(g.dana, "NOPE-NOPE", 1)).status).toBe(404);
     const row = await prisma.trip.findFirst();
     expect(row.doneStops).toBe(0);
@@ -917,6 +919,8 @@ describe("cancelling", () => {
     const cancelled = next(socket, E.TRIP_CANCELLED);
 
     expect((await as(g.ben).delete(tripUrl(g.groupId))).status).toBe(403);
+    const outsider = await createUser();
+    expect((await as(outsider).delete(tripUrl(g.groupId))).status).toBe(404);
     const res = await as(g.dana).delete(tripUrl(g.groupId));
     expect(res.status).toBe(200);
     expect(await cancelled).toMatchObject({ tripId: g.trip.id });
@@ -1178,11 +1182,15 @@ describe("finishing", () => {
   test("only the driver can preview or finish", async () => {
     const g = await exampleGroup();
     const outsider = await createUser();
-    for (const u of [g.ben, outsider]) {
-      expect((await preview(u, g.groupId, fuel)).status).toBe(403);
-      expect((await finish(u, g.groupId, fuel)).status).toBe(403);
+    expect((await preview(g.ben, g.groupId, fuel)).status).toBe(403);
+    expect((await finish(g.ben, g.groupId, fuel)).status).toBe(403);
+    // Outsiders cannot tell the group from one that does not exist, with a
+    // trip in progress or without
+    const idle = await exampleGroup({ startTrip: false });
+    for (const groupId of [g.groupId, idle.groupId, "NOPE-NOPE"]) {
+      expect((await preview(outsider, groupId, fuel)).status).toBe(404);
+      expect((await finish(outsider, groupId, fuel)).status).toBe(404);
     }
-    expect((await finish(g.dana, "NOPE-NOPE", fuel)).status).toBe(404);
   });
 
   test("two finishes at once record the trip once", async () => {

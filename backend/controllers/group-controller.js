@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { io, setGroupRoom } from "../lib/socket.js";
+import { io, syncGroupRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { prisma } from "../lib/prisma.js";
 import {
@@ -7,6 +7,8 @@ import {
   MAX_ROUTE_COORDINATES,
   announceRemoval,
   findGroup,
+  groupNotFound,
+  lockAsDriver,
   lockGroup,
   newGroupCode,
   removeMember,
@@ -33,11 +35,13 @@ async function enterGroup(tx, userId, groupId) {
   }
 }
 
-// Locks the group inside tx (see lockGroup) and checks that userId drives it
-async function lockAsDriver(tx, groupId, userId, message) {
-  const group = await lockGroup(tx, groupId);
-  if (!group) throw new HttpError(404, "Group not found");
-  if (group.driverId !== userId) throw new HttpError(403, message);
+// The group after a committed change. A concurrent request can delete it
+// before this read; that is a 409, not a 404, so a join does not count it as
+// a wrong code.
+async function findGroupAfterCommit(groupId) {
+  const group = await findGroup(groupId);
+  if (!group) throw new HttpError(409, "The group was deleted");
+  return group;
 }
 
 export const createGroup = async (req, res) => {
@@ -56,8 +60,8 @@ export const createGroup = async (req, res) => {
       await tx.group.create({ data: { id: groupId, ownerId: userId } });
       await enterGroup(tx, userId, groupId);
     });
-    await setGroupRoom(userId, groupId);
-    res.status(201).json(await findGroup(groupId));
+    await syncGroupRoom(userId);
+    res.status(201).json(await findGroupAfterCommit(groupId));
   } catch (err) {
     sendError(res, err, "Error creating group");
   }
@@ -79,12 +83,12 @@ export const joinGroup = async (req, res) => {
       await enterGroup(tx, userId, group.id);
       return group.id;
     });
-    const group = await findGroup(groupId);
-    // Tell the existing members, then move the joiner's sockets into the room
-    io.to(groupId).emit(SocketEvents.NEW_MEMBER, {
-      user: group.members.find((m) => m.id === userId),
-    });
-    await setGroupRoom(userId, groupId);
+    const group = await findGroupAfterCommit(groupId);
+    // Tell the existing members, then move the joiner's sockets into the room.
+    // A leave racing the join may have taken the joiner out again already.
+    const joined = group.members.find((m) => m.id === userId);
+    if (joined) io.to(groupId).emit(SocketEvents.NEW_MEMBER, { user: joined });
+    await syncGroupRoom(userId);
     res.status(200).json(group);
   } catch (err) {
     // Wrong codes count toward the rate limit, so codes cannot be guessed
@@ -114,9 +118,8 @@ export const leaveGroup = async (req, res) => {
 export const getGroup = async (req, res) => {
   try {
     const group = await findGroup(req.params.id);
-    if (!group) throw new HttpError(404, "Group not found");
-    if (!group.members.some((m) => m.id === req.user.id)) {
-      throw new HttpError(403, "You are not a member of this group");
+    if (!group?.members.some((m) => m.id === req.user.id)) {
+      throw groupNotFound();
     }
     res.status(200).json(group);
   } catch (err) {
@@ -130,9 +133,7 @@ export const becomeDriver = async (req, res) => {
   try {
     await prisma.$transaction(async (tx) => {
       // The lock makes a member who is leaving right now wait or fail here
-      if (!(await lockGroup(tx, groupId))) {
-        throw new HttpError(404, "Group not found");
-      }
+      if (!(await lockGroup(tx, groupId))) throw groupNotFound();
       const { count } = await tx.group.updateMany({
         where: {
           id: groupId,
@@ -147,10 +148,14 @@ export const becomeDriver = async (req, res) => {
         });
         throw isMember
           ? new HttpError(409, "Group already has a driver")
-          : new HttpError(403, "You are not a member of this group");
+          : groupNotFound();
       }
     });
-    const group = await findGroup(groupId);
+    const group = await findGroupAfterCommit(groupId);
+    // Unless they gave it up again right away, which was announced already
+    if (group.driver?.id !== userId) {
+      throw new HttpError(409, "You are no longer the driver");
+    }
     io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: group.driver,
       message: `${group.driver.name} is now the driver`,
@@ -167,7 +172,7 @@ export const unbecomeDriver = async (req, res) => {
   const { id: groupId } = req.params;
   const userId = req.user.id;
   try {
-    const cancelledTrip = await prisma.$transaction(async (tx) => {
+    const { cancelledTrip, name } = await prisma.$transaction(async (tx) => {
       await lockAsDriver(
         tx,
         groupId,
@@ -178,16 +183,20 @@ export const unbecomeDriver = async (req, res) => {
         where: { id: groupId },
         data: { driverId: null, route: Prisma.DbNull },
       });
-      return cancelActiveTrip(tx, groupId);
+      const { name } = await tx.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+      });
+      return { cancelledTrip: await cancelActiveTrip(tx, groupId), name };
     });
-    const group = await findGroup(groupId);
-    const name = group.members.find((m) => m.id === userId)?.name;
+    // Riders hear this in their own rooms too, even if the group is gone now
     if (cancelledTrip) {
       announceCancelledTrip(
         cancelledTrip,
         `The trip was cancelled because ${name} is no longer the driver`,
       );
     }
+    const group = await findGroupAfterCommit(groupId);
     io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
       driver: null,
       message: `${name} is no longer the driver`,
@@ -325,7 +334,7 @@ export const updateGroupRoute = async (req, res) => {
         data: { route: route ? slimRoute(route) : Prisma.DbNull },
       });
     });
-    const group = await findGroup(groupId);
+    const group = await findGroupAfterCommit(groupId);
     io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: group.route });
     if (group.activeTrip) {
       io.to(groupId).emit(SocketEvents.TRIP_UPDATED, {

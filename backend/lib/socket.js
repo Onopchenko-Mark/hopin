@@ -12,17 +12,45 @@ export let io;
 // Every socket of a user sits in this room, so one call reaches all their tabs
 export const userRoom = (userId) => `user:${userId}`;
 
-// Moves all of a user's sockets out of their current group room and into
-// groupId (or into none when groupId is null). Room membership is decided
-// here on the server only; clients cannot join rooms themselves.
-export async function setGroupRoom(userId, groupId) {
-  const sockets = await io.in(userRoom(userId)).fetchSockets();
-  for (const socket of sockets) {
-    for (const room of socket.rooms) {
-      if (room !== socket.id && room !== userRoom(userId)) socket.leave(room);
+// Leaves every group room but groupId, and joins that (none when null)
+const putInGroup = (socket, userId, groupId) => {
+  for (const room of socket.rooms) {
+    if (![socket.id, userRoom(userId), groupId].includes(room)) {
+      socket.leave(room);
     }
-    if (groupId) socket.join(groupId);
   }
+  if (groupId) socket.join(groupId);
+};
+
+// Per user, the last room sync queued
+const roomSyncs = new Map();
+
+// Puts all of a user's sockets into the room of the group the database says
+// they are in, or into none, and closes them if the account is gone. Syncs
+// for one user run one at a time and each reads the database afresh, so the
+// last one reflects the last commit whatever order racing requests finish
+// in. Room membership is decided here on the server only; clients cannot
+// join rooms themselves.
+export function syncGroupRoom(userId) {
+  const run = (roomSyncs.get(userId) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { groupId: true },
+      });
+      const sockets = await io.in(userRoom(userId)).fetchSockets();
+      for (const socket of sockets) {
+        if (user) putInGroup(socket, userId, user.groupId);
+        else socket.disconnect(true);
+      }
+    });
+  roomSyncs.set(userId, run);
+  const done = () => {
+    if (roomSyncs.get(userId) === run) roomSyncs.delete(userId);
+  };
+  run.then(done, done);
+  return run;
 }
 
 // Empties a deleted group's room
@@ -122,6 +150,12 @@ export const setupSocketServer = (server) => {
     const expiry = setTimeout(
       () => socket.disconnect(true),
       exp * 1000 - Date.now(),
+    );
+
+    // The handshake read groupId before a room sync could see this socket,
+    // so a join or leave that committed in between was missed. Sync again.
+    syncGroupRoom(userId).catch((err) =>
+      logger.error({ err }, "Socket group room sync failed"),
     );
 
     // Degrees clockwise from north, relayed from the group's current driver

@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import { prisma } from "../lib/prisma.js";
-import { removeMember } from "../lib/groups.js";
+import { logger } from "../lib/logger.js";
+import { announceRemoval, removeMember } from "../lib/groups.js";
 import { MAX_GROUP_SIZE } from "../lib/groups.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
 import {
@@ -133,11 +142,11 @@ describe("creating and joining", () => {
       [a, b].map((u) => u.user.id),
     );
     const denied = await as(outsider).get(`/api/groups/${groupId}`);
-    expect(denied.status).toBe(403);
-    expect(denied.body).toEqual({
-      error: "You are not a member of this group",
-    });
-    expect((await as(outsider).get("/api/groups/NOPE-NOPE")).status).toBe(404);
+    expect(denied.status).toBe(404);
+    expect(denied.body).toEqual({ error: "Group not found" });
+    const missing = await as(outsider).get("/api/groups/NOPE-NOPE");
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual(denied.body);
   });
 
   test("creating or joining while already in a group is a 409", async () => {
@@ -286,11 +295,15 @@ describe("driver", () => {
   });
 
   test("only members can become driver", async () => {
-    const [a, outsider] = await users(2);
-    const groupId = await makeGroup(a);
-    expect((await becomeDriver(outsider, groupId)).status).toBe(403);
+    const [a, b, outsider] = await users(3);
+    const groupId = await makeGroup(a, b);
+    expect((await becomeDriver(outsider, groupId)).status).toBe(404);
     expect((await becomeDriver(outsider, "NOPE-NOPE")).status).toBe(404);
     expect((await groupRow(groupId)).driverId).toBeNull();
+    expect((await becomeDriver(a, groupId)).status).toBe(200);
+    const taken = await becomeDriver(b, groupId);
+    expect(taken.status).toBe(409);
+    expect(taken.body).toEqual({ error: "Group already has a driver" });
   });
 
   test("unbecoming the driver clears the route and tells the group", async () => {
@@ -315,6 +328,40 @@ describe("driver", () => {
       { event: E.ROUTE_UPDATED, payload: { route: null } },
     ]);
   });
+});
+
+test("non-members cannot tell an existing group from a missing one", async () => {
+  const [a, b, outsider] = await users(3);
+  const groupId = await makeGroup(a, b);
+  expect((await becomeDriver(a, groupId)).status).toBe(200);
+  expect((await putRoute(a, groupId, route)).status).toBe(200);
+  const fuel = { gasPrice: 1.5, fuelEfficiency: 10 };
+  const requests = [
+    (id) => as(outsider).get(`/api/groups/${id}`),
+    (id) => leave(outsider, id),
+    (id) => becomeDriver(outsider, id),
+    (id) => as(outsider).post(`/api/groups/${id}/unbecome-driver`),
+    (id) => putRoute(outsider, id, route),
+    (id) => as(outsider).post(`/api/groups/${id}/trip`),
+    (id) => as(outsider).delete(`/api/groups/${id}/trip`),
+    (id) =>
+      as(outsider)
+        .put(`/api/groups/${id}/trip/progress`)
+        .send({ doneStops: 1 }),
+    (id) => as(outsider).post(`/api/groups/${id}/trip/preview`).send(fuel),
+    (id) => as(outsider).post(`/api/groups/${id}/trip/finish`).send(fuel),
+  ];
+  const answers = async () => {
+    for (const send of requests) {
+      const [real, missing] = [await send(groupId), await send("NOPE-NOPE")];
+      expect(real.status).toBe(404);
+      expect(real.body).toEqual({ error: "Group not found" });
+      expect(missing.body).toEqual(real.body);
+    }
+  };
+  await answers();
+  expect((await as(a).post(`/api/groups/${groupId}/trip`)).status).toBe(201);
+  await answers();
 });
 
 describe("route", () => {
@@ -624,7 +671,7 @@ describe("leaving", () => {
   test("leaving a group you are not in", async () => {
     const [a, b] = await users(2);
     const groupId = await makeGroup(a);
-    expect((await leave(b, groupId)).status).toBe(403);
+    expect((await leave(b, groupId)).status).toBe(404);
     expect((await leave(b, "NOPE-NOPE")).status).toBe(404);
   });
 
@@ -647,6 +694,15 @@ describe("leaving", () => {
 
 describe("deleting an account", () => {
   const deleteAccount = (u) => as(u).delete(`/api/users/${u.user.id}`);
+  // Until a query is waiting for a lock that a test's transaction holds
+  const lockWaiter = async () => {
+    for (let waiting = 0; !waiting; ) {
+      await settle();
+      [{ waiting }] = await prisma.$queryRaw`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+    }
+  };
 
   test("hands the group to the longest-standing member", async () => {
     const [a, b, c, d] = await users(4);
@@ -687,16 +743,143 @@ describe("deleting an account", () => {
     await prisma.$transaction(async (tx) => {
       await removeMember(tx, groupId, b.user.id);
       deletion = deleteAccount(b).then((res) => res);
-      for (let waiting = 0; !waiting; ) {
-        await settle();
-        [{ waiting }] = await prisma.$queryRaw`
-          SELECT count(*)::int AS waiting FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
-      }
+      await lockWaiter();
     });
     expect((await deletion).status).toBe(204);
     expect(await userRow(b)).toBeNull();
     expect(await groupRow(groupId)).toMatchObject({ ownerId: a.user.id });
+  });
+
+  test("announces a transfer even if the new owner was deleted after the commit", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    const got = record(await connect(c));
+    const removal = await prisma.$transaction((tx) =>
+      removeMember(tx, groupId, a.user.id, {
+        action: "transfer",
+        newOwnerId: b.user.id,
+      }),
+    );
+    expect((await deleteAccount(b)).status).toBe(204);
+    await announceRemoval(removal);
+    await settle();
+    const owners = got.filter((e) => e.event === E.OWNER_CHANGED);
+    expect(owners.map((e) => e.payload.owner.id)).toEqual([
+      c.user.id,
+      b.user.id,
+    ]);
+  });
+
+  test("a failed room move still announces the new owner", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    const got = record(await connect(b));
+    const removal = await prisma.$transaction((tx) =>
+      removeMember(tx, groupId, a.user.id, "auto"),
+    );
+    vi.spyOn(prisma.user, "findUnique").mockRejectedValueOnce(new Error("x"));
+    const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
+    await announceRemoval(removal);
+    vi.restoreAllMocks();
+    expect(logged).toHaveBeenCalled();
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([E.MEMBER_LEFT, E.OWNER_CHANGED]);
+  });
+
+  test("removeMember returns the new owner's public fields", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    const member = await prisma.$transaction((tx) =>
+      removeMember(tx, groupId, c.user.id),
+    );
+    expect(member.owner).toBeNull();
+    const removal = await prisma.$transaction((tx) =>
+      removeMember(tx, groupId, a.user.id, "auto"),
+    );
+    expect(removal.owner).toMatchObject({ id: b.user.id, name: b.user.name });
+    expect(removal.owner).not.toHaveProperty("email");
+  });
+
+  test("removes a group the user creates at the same moment", async () => {
+    const [a] = await users(1);
+    let deletion;
+    await prisma.$transaction(async (tx) => {
+      await tx.group.create({ data: { id: "TEST-RACE", ownerId: a.user.id } });
+      await tx.user.update({
+        where: { id: a.user.id },
+        data: { groupId: "TEST-RACE", joinedGroupAt: new Date() },
+      });
+      deletion = deleteAccount(a).then((res) => res);
+      await lockWaiter();
+    });
+    expect((await deletion).status).toBe(204);
+    expect(await userRow(a)).toBeNull();
+    expect(await groupRow("TEST-RACE")).toBeNull();
+    expect(await prisma.group.count({ where: { ownerId: null } })).toBe(0);
+  });
+
+  test("announces a member who joins at the same moment", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a);
+    const got = record(await connect(a));
+    let deletion;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR UPDATE`;
+      await tx.user.update({
+        where: { id: b.user.id },
+        data: { groupId, joinedGroupAt: new Date() },
+      });
+      deletion = deleteAccount(b).then((res) => res);
+      await lockWaiter();
+    });
+    expect((await deletion).status).toBe(204);
+    expect(await userRow(b)).toBeNull();
+    expect(await groupRow(groupId)).toMatchObject({ ownerId: a.user.id });
+    await settle();
+    expect(got).toContainEqual({
+      event: E.MEMBER_LEFT,
+      payload: expect.objectContaining({ userId: b.user.id }),
+    });
+  });
+
+  test("a create after the deletion has locked the user fails cleanly", async () => {
+    const [a] = await users(1);
+    let create;
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${a.user.id} FOR UPDATE`;
+      create = as(a)
+        .post("/api/groups")
+        .then((res) => res);
+      await lockWaiter();
+      await tx.user.delete({ where: { id: a.user.id } });
+    });
+    expect((await create).status).toBeGreaterThanOrEqual(400);
+    expect(await prisma.group.count()).toBe(0);
+  });
+
+  test("does not deadlock with an owner deleting the group", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    let deletion;
+    await prisma.$transaction(async (tx) => {
+      await removeMember(tx, groupId, a.user.id, { action: "delete" });
+      deletion = deleteAccount(b).then((res) => res);
+      await lockWaiter();
+    });
+    expect((await deletion).status).toBe(204);
+    expect(await userRow(b)).toBeNull();
+    expect(await groupRow(groupId)).toBeNull();
+  });
+
+  test("skips demo accounts when handing the group on", async () => {
+    const [a, visitor, b] = await users(3);
+    await prisma.user.update({
+      where: { id: visitor.user.id },
+      data: { demoExpiresAt: new Date(Date.now() + 60_000) },
+    });
+    const groupId = await makeGroup(a, visitor, b);
+    expect((await deleteAccount(a)).status).toBe(204);
+    expect(await groupRow(groupId)).toMatchObject({ ownerId: b.user.id });
   });
 
   test("a member's deletion only removes them", async () => {
@@ -705,6 +888,86 @@ describe("deleting an account", () => {
     expect((await deleteAccount(b)).status).toBe(204);
     expect(await groupRow(groupId)).toMatchObject({ ownerId: a.user.id });
     expect(await prisma.user.count({ where: { groupId } })).toBe(1);
+  });
+});
+
+// A concurrent request lands between a change's commit and the read of the
+// group after it (findGroup is the only caller of prisma.group.findUnique)
+describe("a change racing the read after it", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const beforeNextRead = (change) => {
+    const real = prisma.group.findUnique.bind(prisma.group);
+    vi.spyOn(prisma.group, "findUnique").mockImplementationOnce(
+      async (args) => {
+        await change();
+        return real(args);
+      },
+    );
+  };
+  const deleted = { error: "The group was deleted" };
+
+  test("a join whose group is deleted is a 409 and announces nothing", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b);
+    const got = record(await connect(b));
+    const logged = vi.spyOn(logger, "error");
+    beforeNextRead(() => leave(a, groupId, { action: "delete" }));
+
+    const res = await as(c).post(`/api/groups/${groupId}/join`);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(deleted);
+    expect(logged).not.toHaveBeenCalled();
+    await settle();
+    expect(got.map((e) => e.event)).toEqual([E.GROUP_DELETED]);
+  });
+
+  test("becoming the driver and giving it up at once announces it once", async () => {
+    const [a, b] = await users(2);
+    const groupId = await makeGroup(a, b);
+    const got = record(await connect(a));
+    beforeNextRead(() => as(b).post(`/api/groups/${groupId}/unbecome-driver`));
+
+    const res = await becomeDriver(b, groupId);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "You are no longer the driver" });
+    await settle();
+    expect(got.filter((e) => e.event === E.DRIVER_CHANGED)).toEqual([
+      {
+        event: E.DRIVER_CHANGED,
+        payload: expect.objectContaining({ driver: null }),
+      },
+    ]);
+  });
+
+  test("driver changes and routes are a 409 once the group is gone", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    beforeNextRead(() => leave(a, groupId, { action: "delete" }));
+    expect((await becomeDriver(b, groupId)).body).toEqual(deleted);
+
+    const other = await makeGroup(a, b, c);
+    expect((await becomeDriver(b, other)).status).toBe(200);
+    beforeNextRead(() => leave(a, other, { action: "delete" }));
+    const res = await putRoute(b, other, route);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(deleted);
+  });
+
+  test("giving up driving still cancels the trip when the group is gone", async () => {
+    const [a, b, c] = await users(3);
+    const groupId = await makeGroup(a, b, c);
+    expect((await becomeDriver(b, groupId)).status).toBe(200);
+    expect((await putRoute(b, groupId, route)).status).toBe(200);
+    expect((await as(b).post(`/api/groups/${groupId}/trip`)).status).toBe(201);
+    const rider = record(await connect(c));
+    beforeNextRead(() => leave(a, groupId, { action: "delete" }));
+
+    const res = await as(b).post(`/api/groups/${groupId}/unbecome-driver`);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual(deleted);
+    await settle();
+    expect(rider.map((e) => e.event)).toContain(E.TRIP_CANCELLED);
   });
 });
 

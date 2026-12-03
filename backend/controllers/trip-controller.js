@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { io, userRoom } from "../lib/socket.js";
 import { SocketEvents } from "../lib/socket-events.js";
 import { prisma } from "../lib/prisma.js";
-import { lockGroup } from "../lib/groups.js";
+import { assertMember, lockAsDriver } from "../lib/groups.js";
 import { splitFare } from "../lib/fare.js";
 import {
   activeTripSelect,
@@ -31,11 +31,12 @@ export const startTrip = async (req, res) => {
   const userId = req.user.id;
   try {
     const trip = await prisma.$transaction(async (tx) => {
-      const group = await lockGroup(tx, groupId);
-      if (!group) throw new HttpError(404, "Group not found");
-      if (group.driverId !== userId) {
-        throw new HttpError(403, "Only the driver can start a trip");
-      }
+      await lockAsDriver(
+        tx,
+        groupId,
+        userId,
+        "Only the driver can start a trip",
+      );
       const { route, members, trips } = await tx.group.findUnique({
         where: { id: groupId },
         select: {
@@ -82,11 +83,12 @@ export const updateTripProgress = async (req, res) => {
   const { doneStops } = req.body;
   try {
     const trip = await prisma.$transaction(async (tx) => {
-      const group = await lockGroup(tx, groupId);
-      if (!group) throw new HttpError(404, "Group not found");
-      if (group.driverId !== req.user.id) {
-        throw new HttpError(403, "Only the driver can check off stops");
-      }
+      await lockAsDriver(
+        tx,
+        groupId,
+        req.user.id,
+        "Only the driver can check off stops",
+      );
       const trip = await tx.trip.findFirst({
         where: { groupId, status: "in_progress" },
         select: { id: true, stops: true, doneStops: true },
@@ -119,11 +121,12 @@ export const cancelTrip = async (req, res) => {
   const { id: groupId } = req.params;
   try {
     const cancelled = await prisma.$transaction(async (tx) => {
-      const group = await lockGroup(tx, groupId);
-      if (!group) throw new HttpError(404, "Group not found");
-      if (group.driverId !== req.user.id) {
-        throw new HttpError(403, "Only the driver can cancel the trip");
-      }
+      await lockAsDriver(
+        tx,
+        groupId,
+        req.user.id,
+        "Only the driver can cancel the trip",
+      );
       const trip = await cancelActiveTrip(tx, groupId);
       if (!trip) throw new HttpError(409, "No trip is in progress");
       return trip;
@@ -225,6 +228,7 @@ function formatTrip(trip) {
 // The split the same body would give, without saving anything
 export const previewTrip = async (req, res) => {
   try {
+    await assertMember(prisma, req.params.id, req.user.id);
     const trip = await tripToFinish(prisma, req.params.id, req.user.id);
     const split = splitTrip(trip, req.body);
     const participants = trip.participants.map(formatParticipant);
@@ -252,9 +256,12 @@ export const finishTrip = async (req, res) => {
   const { gasPrice, fuelEfficiency, extras } = req.body;
   try {
     const tripId = await prisma.$transaction(async (tx) => {
-      if (!(await lockGroup(tx, groupId))) {
-        throw new HttpError(404, "Group not found");
-      }
+      await lockAsDriver(
+        tx,
+        groupId,
+        userId,
+        "Only the driver can finish the trip",
+      );
       const trip = await tripToFinish(tx, groupId, userId);
       const split = splitTrip(trip, req.body);
       await tx.trip.update({

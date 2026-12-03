@@ -216,10 +216,21 @@ export async function createDemo(client) {
 }
 
 // Deletes the trips nobody else was on (a deleted account is nobody), then
-// the accounts the way account deletion does, a group one of them owns with
-// everybody taken out of it. Trips go first so that a sweep cut short leaves
-// none behind that no account leads to any more.
+// the accounts the way account deletion does, the demo's own group (the one
+// its riders are in) with everybody taken out of it. Any other group a demo
+// account came to own passes on as with any account. Trips go first so that
+// a sweep cut short leaves none behind that no account leads to any more.
 async function deleteDemoUsers(ids) {
+  // Read up front: deleting the riders first would empty the group of them
+  const riders = await prisma.user.findMany({
+    where: {
+      id: { in: ids },
+      demoVisitorId: { not: null },
+      groupId: { not: null },
+    },
+    select: { groupId: true },
+  });
+  const dissolveGroups = new Set(riders.map((r) => r.groupId));
   await prisma.trip.deleteMany({
     where: {
       participants: {
@@ -228,7 +239,7 @@ async function deleteDemoUsers(ids) {
       },
     },
   });
-  for (const id of ids) await deleteAccount(id, { dissolveGroup: true });
+  for (const id of ids) await deleteAccount(id, { dissolveGroups });
 }
 
 // Ends a visitor's demo right away (signing out, deleting the account).

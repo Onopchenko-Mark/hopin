@@ -1,6 +1,6 @@
 import { prisma } from "./prisma.js";
 import { disconnectUser } from "./socket.js";
-import { announceRemoval, removeMember } from "./groups.js";
+import { announceRemoval, lockGroup, removeMember } from "./groups.js";
 import { removeAvatar } from "./avatars.js";
 import { revokeUserTokens } from "../utils/jwt.js";
 
@@ -15,41 +15,68 @@ export const userColor = (seed) => {
   return `hsl(${hue}, 80%, 50%)`;
 };
 
-// Deletes an account. It leaves its group first: a group it owns passes to
-// the longest-standing member, or with dissolveGroup is deleted with everybody
-// taken out of it; a group nobody is left in is deleted either way. Then the
-// user, their destination and avatar go, every token is revoked and every
-// socket closed. Donations stay on record without them, and trips with them
-// as a deleted user. Returns false if there was no such account, also when a
-// concurrent call deleted it first.
-export async function deleteAccount(userId, { dissolveGroup = false } = {}) {
-  const deleted = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.findUnique({
-      where: { id: userId },
-      select: { groupId: true, destinationId: true, avatar: true },
-    });
-    if (!user) return null;
-    const removal =
-      user.groupId &&
-      (await removeMember(
-        tx,
-        user.groupId,
-        userId,
-        dissolveGroup ? "dissolve" : "auto",
-      ));
-    const { count } = await tx.user.deleteMany({ where: { id: userId } });
-    if (count === 0) return null;
-    // The destination Place has no cascade
-    if (user.destinationId) {
-      await tx.place.deleteMany({ where: { id: user.destinationId } });
-    }
-    return { removal, avatar: user.avatar };
+// The user's group changed between reading it and locking the user
+class GroupChanged extends Error {}
+
+async function deleteInTx(tx, userId, dissolveGroups) {
+  const seen = await tx.user.findUnique({
+    where: { id: userId },
+    select: { groupId: true },
   });
+  if (!seen) return null;
+  // The group before the user, the order every change to a group locks them
+  // in, so that a concurrent create, join or leave cannot deadlock with this
+  if (seen.groupId) await lockGroup(tx, seen.groupId);
+  const [user] = await tx.$queryRaw`
+    SELECT "groupId", "destinationId", "avatar" FROM "User"
+    WHERE id = ${userId} FOR UPDATE`;
+  if (!user) return null;
+  if (user.groupId !== seen.groupId) throw new GroupChanged();
+  const removal =
+    user.groupId &&
+    (await removeMember(
+      tx,
+      user.groupId,
+      userId,
+      dissolveGroups?.has(user.groupId) ? "dissolve" : "auto",
+    ));
+  await tx.user.delete({ where: { id: userId } });
+  // The destination Place has no cascade
+  if (user.destinationId) {
+    await tx.place.deleteMany({ where: { id: user.destinationId } });
+  }
+  return { removal, avatar: user.avatar };
+}
+
+// Deletes an account. It leaves its group first: a group it owns passes to
+// the longest-standing member who is not a demo account, and one in the set
+// dissolveGroups is deleted with everybody taken out of it; a group nobody is
+// left in is deleted either way. Then the user, their destination and avatar
+// go, every token is revoked and every socket closed. Donations stay on
+// record without them, and trips with them as a deleted user. Returns false
+// if there was no such account, also when a concurrent call deleted it
+// first. The user's row is locked after their group's; if they entered or
+// left a group in between, it starts over (at most 3 times).
+export async function deleteAccount(userId, { dissolveGroups = null } = {}) {
+  let deleted;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      deleted = await prisma.$transaction((tx) =>
+        deleteInTx(tx, userId, dissolveGroups),
+      );
+      break;
+    } catch (err) {
+      if (!(err instanceof GroupChanged) || attempt === 3) throw err;
+    }
+  }
   if (!deleted) return false;
-  if (deleted.removal) await announceRemoval(deleted.removal);
-  // Signed in elsewhere too: those tokens now get a 401, which signs out
-  await revokeUserTokens(userId);
-  disconnectUser(userId);
-  await removeAvatar(deleted.avatar);
+  try {
+    if (deleted.removal) await announceRemoval(deleted.removal);
+  } finally {
+    // Signed in elsewhere too: those tokens now get a 401, which signs out
+    await revokeUserTokens(userId);
+    disconnectUser(userId);
+    await removeAvatar(deleted.avatar);
+  }
   return true;
 }

@@ -11,10 +11,15 @@ import {
   test,
   vi,
 } from "vitest";
-import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
-import { HEADING_INTERVAL_MS, MAX_SOCKETS_PER_USER } from "../lib/socket.js";
+import {
+  HEADING_INTERVAL_MS,
+  MAX_SOCKETS_PER_USER,
+  syncGroupRoom,
+} from "../lib/socket.js";
+import { prisma } from "../lib/prisma.js";
+import { logger } from "../lib/logger.js";
 import { signJWT } from "../utils/jwt.js";
 import {
   TEST_PASSWORD,
@@ -521,5 +526,207 @@ describe("connections per user", () => {
     );
     const connected = results.filter((r) => r.status === "fulfilled");
     expect(connected).toHaveLength(MAX_SOCKETS_PER_USER);
+  });
+});
+
+describe("room syncs", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const setGroupId = (u, groupId) =>
+    prisma.user.update({ where: { id: u.user.id }, data: { groupId } });
+  const join = (u, groupId) => as(u.token).post(`/api/groups/${groupId}/join`);
+  const leave = (u, groupId) =>
+    as(u.token).post(`/api/groups/${groupId}/leave`);
+
+  test("a late room move after a leave does not put the leaver back", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const socket = await connect(b.token);
+    expect((await leave(b, groupId)).status).toBe(200);
+    // What a join that committed before the leave does last
+    await syncGroupRoom(b.user.id);
+    expect(roomsOf(socket)).not.toContain(groupId);
+    const got = record(socket);
+    await move(a);
+    await settle();
+    expect(got).toEqual([]);
+  });
+
+  test("the room follows the database", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a);
+    const socket = await connect(b.token);
+    await setGroupId(b, groupId);
+    await syncGroupRoom(b.user.id);
+    expect(roomsOf(socket)).toContain(groupId);
+    await setGroupId(b, null);
+    await syncGroupRoom(b.user.id);
+    expect(roomsOf(socket)).not.toContain(groupId);
+  });
+
+  test("overlapping joins and leaves end with rooms matching the database", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a);
+    const socket = await connect(b.token);
+    for (let i = 0; i < 20; i += 1) {
+      await Promise.all([join(b, groupId), leave(b, groupId)]);
+      await settle();
+      const { groupId: now } = await prisma.user.findUnique({
+        where: { id: b.user.id },
+      });
+      expect(roomsOf(socket).has(groupId)).toBe(now === groupId);
+      if (now) expect((await leave(b, groupId)).status).toBe(200);
+    }
+  });
+
+  test("concurrent syncs run one at a time and end on the last commit", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a);
+    const socket = await connect(b.token);
+    await settle();
+    const real = prisma.user.findUnique.bind(prisma.user);
+    let running = 0;
+    let most = 0;
+    vi.spyOn(prisma.user, "findUnique").mockImplementation(async (args) => {
+      most = Math.max(most, (running += 1));
+      try {
+        return await real(args);
+      } finally {
+        running -= 1;
+      }
+    });
+    const syncs = Array.from({ length: 10 }, () => syncGroupRoom(b.user.id));
+    await setGroupId(b, groupId);
+    syncs.push(syncGroupRoom(b.user.id));
+    await Promise.all(syncs);
+    expect(most).toBe(1);
+    expect(roomsOf(socket)).toContain(groupId);
+  });
+});
+
+// The handshake reads the user's group before a room sync can see the socket
+describe("handshake races", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Holds back the nth prisma.user.findUnique for userId with select, after
+  // it has run, until release() is called
+  const gate = (userId, select, nth = 1) => {
+    const real = prisma.user.findUnique.bind(prisma.user);
+    let calls = 0;
+    let reached;
+    let release;
+    const opened = new Promise((resolve) => (release = resolve));
+    const hit = new Promise((resolve) => (reached = resolve));
+    vi.spyOn(prisma.user, "findUnique").mockImplementation(async (args) => {
+      const result = await real(args);
+      const match =
+        args.where.id === userId &&
+        JSON.stringify(args.select) === JSON.stringify(select);
+      if (match && (calls += 1) === nth) {
+        reached();
+        await opened;
+      }
+      return result;
+    });
+    return { reached: hit, release };
+  };
+  const handshake = { id: true, groupId: true };
+  const sync = { groupId: true };
+  const connecting = (token) => {
+    const pending = connectSocket(srv, token);
+    pending.then((socket) => open.push(socket));
+    return pending;
+  };
+
+  test("a leave that commits during the handshake does not leave the socket in the old room", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const held = gate(b.user.id, handshake);
+    const pending = connecting(b.token);
+    await held.reached;
+    expect(
+      (await as(b.token).post(`/api/groups/${groupId}/leave`)).status,
+    ).toBe(200);
+    held.release();
+    const socket = await pending;
+    await settle();
+    expect(roomsOf(socket)).toEqual(new Set([socket.id, `user:${b.user.id}`]));
+    const got = record(socket);
+    await move(a);
+    await settle();
+    expect(got).toEqual([]);
+  });
+
+  test("a join that commits during the handshake still puts the socket in the room", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a);
+    const held = gate(b.user.id, handshake);
+    const pending = connecting(b.token);
+    await held.reached;
+    expect((await as(b.token).post(`/api/groups/${groupId}/join`)).status).toBe(
+      200,
+    );
+    held.release();
+    const socket = await pending;
+    await settle();
+    expect(roomsOf(socket)).toContain(groupId);
+    const updated = next(socket, E.MEMBER_UPDATED);
+    await move(a);
+    expect((await updated).user.id).toBe(a.user.id);
+  });
+
+  test("an account deleted during the handshake is disconnected", async () => {
+    const a = await createUser();
+    const held = gate(a.user.id, handshake);
+    const pending = connecting(a.token);
+    await held.reached;
+    expect((await as(a.token).delete(`/api/users/${a.user.id}`)).status).toBe(
+      204,
+    );
+    held.release();
+    const socket = await pending;
+    if (socket.connected) await next(socket, "disconnect");
+    expect(socket.connected).toBe(false);
+  });
+
+  test("a leave wins over a slower sync from the handshake", async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const groupId = await makeGroup(a, b);
+    const held = gate(b.user.id, sync);
+    const socket = await connect(b.token);
+    await held.reached;
+    const left = as(b.token).post(`/api/groups/${groupId}/leave`).then();
+    for (let inGroup = true; inGroup; await settle()) {
+      inGroup = !!(await prisma.user.count({
+        where: { id: b.user.id, groupId },
+      }));
+    }
+    held.release();
+    expect((await left).status).toBe(200);
+    await settle();
+    expect(roomsOf(socket)).not.toContain(groupId);
+  });
+
+  test("a failed sync is logged and keeps the socket", async () => {
+    const a = await createUser();
+    const real = prisma.user.findUnique.bind(prisma.user);
+    vi.spyOn(prisma.user, "findUnique").mockImplementation((args) =>
+      args.select?.id ? real(args) : Promise.reject(new Error("down")),
+    );
+    const logged = vi.spyOn(logger, "error");
+    const socket = await connect(a.token);
+    await settle();
+    expect(logged).toHaveBeenCalledWith(
+      expect.anything(),
+      "Socket group room sync failed",
+    );
+    expect(socket.connected).toBe(true);
   });
 });

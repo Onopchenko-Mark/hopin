@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { memberSelect, prisma } from "./prisma.js";
-import { closeGroupRoom, io, setGroupRoom } from "./socket.js";
+import { closeGroupRoom, io, syncGroupRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";
 import { logger } from "./logger.js";
@@ -55,6 +55,27 @@ export async function lockGroup(tx, groupId) {
   return group ?? null;
 }
 
+// What anyone outside a group hears about it, so that they cannot tell
+// whether a code is in use
+export const groupNotFound = () => new HttpError(404, "Group not found");
+
+// Throws groupNotFound unless userId is in groupId
+export async function assertMember(db, groupId, userId) {
+  if (!(await db.user.count({ where: { id: userId, groupId } }))) {
+    throw groupNotFound();
+  }
+}
+
+// Locks the group inside tx (see lockGroup) and checks that userId drives it:
+// a 403 with message for another member, a 404 for anyone else
+export async function lockAsDriver(tx, groupId, userId, message) {
+  const group = await lockGroup(tx, groupId);
+  if (!group) throw groupNotFound();
+  if (group.driverId === userId) return group;
+  await assertMember(tx, groupId, userId);
+  throw new HttpError(403, message);
+}
+
 // Takes userId out of groupId inside tx and clears their destination and last
 // position, so neither lingers on into the next group. A driver
 // who leaves takes the route with them and cancels the trip in progress; a
@@ -62,30 +83,31 @@ export async function lockGroup(tx, groupId) {
 // group. An owner leaving other members behind must choose
 // { action: "delete" } (everybody is removed) or
 // { action: "transfer", newOwnerId }. When an account is deleted, choice
-// "auto" hands the group to the longest-standing member and "dissolve"
-// deletes it; both return null if the user has already left (account
-// deletion racing a leave). Returns what announceRemoval needs once the
-// transaction has committed.
+// "auto" hands the group to the longest-standing member that is not a demo
+// account (else the longest-standing one) and "dissolve" deletes it; both
+// return null if the user has already left (account deletion racing a
+// leave). Returns what announceRemoval needs once the transaction has
+// committed.
 export async function removeMember(tx, groupId, userId, choice) {
   const auto = choice === "auto" || choice === "dissolve";
   const group = await lockGroup(tx, groupId);
-  if (!group && !auto) throw new HttpError(404, "Group not found");
+  if (!group && !auto) throw groupNotFound();
   const members = await tx.user.findMany({
     where: { groupId },
-    select: { id: true, name: true, destinationId: true },
+    select: { id: true, name: true, destinationId: true, demoExpiresAt: true },
     orderBy: memberOrder,
   });
   const leaver = members.find((m) => m.id === userId);
   if (!leaver) {
     if (auto) return null;
-    throw new HttpError(403, "You are not a member of this group");
+    throw groupNotFound();
   }
   const others = members.filter((m) => m !== leaver);
 
   let newOwnerId = null;
   if (group.ownerId === userId && others.length > 0) {
     if (choice === "auto") {
-      newOwnerId = others[0].id;
+      newOwnerId = (others.find((m) => !m.demoExpiresAt) ?? others[0]).id;
     } else if (choice?.action === "transfer") {
       newOwnerId = others.find((m) => m.id === choice.newOwnerId)?.id;
       if (!newOwnerId) {
@@ -129,6 +151,13 @@ export async function removeMember(tx, groupId, userId, choice) {
       },
     });
   }
+  // Read under the lock: the new owner may delete their account right after
+  const owner = newOwnerId
+    ? await tx.user.findUnique({
+        where: { id: newOwnerId },
+        select: memberSelect,
+      })
+    : null;
   return {
     groupId,
     userId,
@@ -136,49 +165,55 @@ export async function removeMember(tx, groupId, userId, choice) {
     deleted,
     wasDriver,
     newOwnerId,
+    owner,
     cancelledTrip,
   };
 }
 
-// Broadcasts a committed removeMember. The leaver's own sockets are still in
-// the room, so their other tabs hear it too; a deletion names the user whose
-// leaving deleted the group, so they are not told of their own action.
+// Broadcasts a committed removeMember. The leaver's sockets are moved out of
+// the room only after MEMBER_LEFT, so their other tabs hear it too; a
+// deletion names the user whose leaving deleted the group, so they are not
+// told of their own action. Best effort: it never throws, so a failed
+// broadcast cannot undo or interrupt what its caller does next.
 export async function announceRemoval(removal) {
-  const { groupId, userId, name, deleted, wasDriver, newOwnerId } = removal;
-  if (removal.cancelledTrip) {
-    announceCancelledTrip(
-      removal.cancelledTrip,
-      deleted
-        ? "The trip was cancelled because the group was deleted"
-        : `The trip was cancelled because ${name} is no longer the driver`,
+  const { groupId, userId, name, deleted, wasDriver, owner } = removal;
+  try {
+    if (removal.cancelledTrip) {
+      announceCancelledTrip(
+        removal.cancelledTrip,
+        deleted
+          ? "The trip was cancelled because the group was deleted"
+          : `The trip was cancelled because ${name} is no longer the driver`,
+      );
+    }
+    if (deleted) {
+      io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
+        userId,
+        message: "The group was deleted",
+      });
+      closeGroupRoom(groupId);
+      return;
+    }
+    io.to(groupId).emit(SocketEvents.MEMBER_LEFT, { userId, username: name });
+    // The members still hear the rest if this fails
+    await syncGroupRoom(userId).catch((err) =>
+      logger.error({ err }, "Error moving a leaver out of the group room"),
     );
-  }
-  if (deleted) {
-    io.to(groupId).emit(SocketEvents.GROUP_DELETED, {
-      userId,
-      message: "The group was deleted",
-    });
-    closeGroupRoom(groupId);
-    return;
-  }
-  io.to(groupId).emit(SocketEvents.MEMBER_LEFT, { userId, username: name });
-  await setGroupRoom(userId, null);
-  if (newOwnerId) {
-    const owner = await prisma.user.findUnique({
-      where: { id: newOwnerId },
-      select: memberSelect,
-    });
-    io.to(groupId).emit(SocketEvents.OWNER_CHANGED, {
-      owner,
-      message: `${owner.name} now owns the group`,
-    });
-  }
-  if (wasDriver) {
-    io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
-      driver: null,
-      message: `${name} is no longer the driver`,
-    });
-    io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: null });
+    if (owner) {
+      io.to(groupId).emit(SocketEvents.OWNER_CHANGED, {
+        owner,
+        message: `${owner.name} now owns the group`,
+      });
+    }
+    if (wasDriver) {
+      io.to(groupId).emit(SocketEvents.DRIVER_CHANGED, {
+        driver: null,
+        message: `${name} is no longer the driver`,
+      });
+      io.to(groupId).emit(SocketEvents.ROUTE_UPDATED, { route: null });
+    }
+  } catch (err) {
+    logger.error({ err }, "Error announcing member removal");
   }
 }
 

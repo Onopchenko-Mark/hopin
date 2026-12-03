@@ -12,7 +12,12 @@ import {
   endDemo,
   sweepDemos,
 } from "../lib/demo.js";
-import { connectSocket, createUser, startServer } from "./helpers.js";
+import {
+  connectSocket,
+  createUser,
+  encodePolyline6,
+  startServer,
+} from "./helpers.js";
 
 let srv;
 const sockets = [];
@@ -451,6 +456,121 @@ describe("an ended demo", () => {
       trip: 0,
       tripParticipant: 0,
     });
+  });
+});
+
+describe("a group a demo visitor came to own", () => {
+  // The visitor hands their demo group to one of its riders and leaves it
+  const leaveDemoGroup = async (d) => {
+    const rider = d.group.members.find((m) => m.id !== d.id);
+    const res = await as(d.token)
+      .post(`/api/groups/${d.group.id}/leave`)
+      .send({ action: "transfer", newOwnerId: rider.id });
+    expect(res.status).toBe(200);
+  };
+  const route = {
+    geometry: encodePolyline6([
+      [-79.39, 43.66],
+      [-79.3871, 43.6426],
+    ]),
+    distance: 1200,
+    duration: 300,
+    legs: [1200],
+    checkpoints: [
+      {
+        id: "p1",
+        name: "CN Tower",
+        color: "#ff0000",
+        location: { latitude: 43.6426, longitude: -79.3871 },
+      },
+    ],
+  };
+  const groupRow = (id) => prisma.group.findUnique({ where: { id } });
+  const userRow = (u) => prisma.user.findUnique({ where: { id: u.user.id } });
+
+  test.each([
+    ["signing out", (d) => as(d.token).post("/api/auth/signout")],
+    ["deleting the account", (d) => as(d.token).delete(`/api/users/${d.id}`)],
+    ["the sweep", () => expireAllDemos().then(sweepDemos)],
+  ])("passes to a real member when the demo ends by %s", async (_, end) => {
+    const d = await demo();
+    await leaveDemoGroup(d);
+    const [a, b, c] = [
+      await createUser(),
+      await createUser(),
+      await createUser(),
+    ];
+    const groupId = (await as(a.token).post("/api/groups")).body.id;
+    const url = `/api/groups/${groupId}`;
+    for (const u of [d, b, c]) {
+      expect((await as(u.token).post(`${url}/join`)).status).toBe(200);
+    }
+    const destination = await as(c.token)
+      .patch(`/api/users/${c.user.id}/destination`)
+      .send({
+        name: "CN Tower",
+        address: "290 Bremner Blvd, Toronto",
+        location: { latitude: 43.6426, longitude: -79.3871 },
+      });
+    expect(destination.status).toBe(200);
+    expect((await as(b.token).post(`${url}/become-driver`)).status).toBe(200);
+    expect((await as(b.token).put(`${url}/route`).send(route)).status).toBe(
+      200,
+    );
+    expect((await as(b.token).post(`${url}/trip`)).status).toBe(201);
+    const handed = await as(a.token)
+      .post(`${url}/leave`)
+      .send({ action: "transfer", newOwnerId: d.id });
+    expect(handed.status).toBe(200);
+    const events = [];
+    (await connect(c.token)).onAny((event) => events.push(event));
+
+    await end(d);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await groupRow(groupId)).toMatchObject({
+      ownerId: b.user.id,
+      driverId: b.user.id,
+    });
+    expect(await userRow(b)).toMatchObject({ groupId });
+    expect(await userRow(c)).toMatchObject({
+      groupId,
+      destinationId: expect.any(String),
+    });
+    expect(await prisma.trip.findFirst({ where: { groupId } })).toMatchObject({
+      status: "in_progress",
+    });
+    expect(events).toContain(E.OWNER_CHANGED);
+    expect(events).not.toContain(E.GROUP_DELETED);
+    expect(
+      await prisma.user.count({ where: { demoExpiresAt: { not: null } } }),
+    ).toBe(0);
+  });
+
+  test("passes on a group the visitor created", async () => {
+    const d = await demo();
+    await leaveDemoGroup(d);
+    const b = await createUser();
+    const created = await as(d.token).post("/api/groups");
+    expect(created.status).toBe(201);
+    const groupId = created.body.id;
+    expect((await as(b.token).post(`/api/groups/${groupId}/join`)).status).toBe(
+      200,
+    );
+    expect(await endDemo(d.id)).toBe(true);
+    expect(await groupRow(groupId)).toMatchObject({ ownerId: b.user.id });
+  });
+
+  test("the demo's own group is still deleted after the visitor hands it to a rider", async () => {
+    const d = await demo();
+    const real = await createUser();
+    expect(
+      (await as(real.token).post(`/api/groups/${d.group.id}/join`)).status,
+    ).toBe(200);
+    await leaveDemoGroup(d);
+    await expireAllDemos();
+    await sweepDemos();
+    expect(await prisma.group.count()).toBe(0);
+    expect(await userRow(real)).toMatchObject({ groupId: null });
   });
 });
 
