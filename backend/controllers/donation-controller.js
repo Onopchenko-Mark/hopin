@@ -1,8 +1,5 @@
 import { STRIPE_TEST_MODE, stripe } from "../lib/stripe.js";
-import {
-  consumeFailedAttempts,
-  resetFailAttempts,
-} from "../middleware/rate-limit.js";
+import { checkRateLimit } from "../middleware/rate-limit.js";
 import { logger } from "../lib/logger.js";
 
 // The amounts a donation may be, in cents. Checkout builds its line item from
@@ -21,10 +18,13 @@ export function getDonationOptions(req, res) {
 // Opens a Stripe Checkout for a one-time donation of the amount the route
 // has validated. The webhook records it once Stripe reports it paid. Stripe
 // sends the donor back to returnTo (validated too) with the donate tab open.
+// Every checkout counts toward the route's rate limit, not only failures:
+// each one is a Stripe API call.
 export async function createDonationCheckout(req, res) {
   const userId = req.user.id;
   const returnUrl = `${process.env.CLIENT_URI}${req.body.returnTo}?account=donate&donation=`;
   try {
+    if (await checkRateLimit(req, res)) return;
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       submit_type: "donate",
@@ -49,11 +49,9 @@ export async function createDonationCheckout(req, res) {
       success_url: `${returnUrl}success`,
       cancel_url: `${returnUrl}canceled`,
     });
-    await resetFailAttempts(req);
     res.json({ url: session.url });
   } catch (error) {
     logger.error({ err: error }, "Error creating donation checkout");
-    await consumeFailedAttempts(req);
     res.status(500).json({ error: "Failed to start the donation" });
   }
 }

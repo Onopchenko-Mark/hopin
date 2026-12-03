@@ -218,6 +218,31 @@ describe("creating and joining", () => {
     expect(guesses).toContain(429);
   });
 
+  test("parallel code guesses get no more attempts than sequential ones", async () => {
+    const [owner, a] = await users(2);
+    const groupId = await makeGroup(owner);
+    // The right code among them is refused or one of the ten looked up
+    const results = await Promise.all(
+      [...Array.from({ length: 14 }, (_, i) => `NOPE-${i}`), groupId].map(
+        (code) => as(a).post(`/api/groups/${code}/join`),
+      ),
+    );
+    const count = (status) => results.filter((r) => r.status === status).length;
+    expect(count(404) + count(200)).toBe(10);
+    expect(count(429)).toBe(5);
+  });
+
+  test("joining and leaving again and again is not rate limited", async () => {
+    const [owner, b] = await users(2);
+    const groupId = await makeGroup(owner);
+    for (let i = 0; i < 12; i++) {
+      expect((await as(b).post(`/api/groups/${groupId}/join`)).status).toBe(
+        200,
+      );
+      expect((await leave(b, groupId)).status).toBe(200);
+    }
+  });
+
   test(`a group holds at most ${MAX_GROUP_SIZE} members`, async () => {
     const [owner, ...rest] = await users(MAX_GROUP_SIZE + 1);
     const groupId = await makeGroup(owner, ...rest.slice(0, -2));

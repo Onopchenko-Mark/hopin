@@ -45,7 +45,8 @@ authRouter.post(
   googleAuth,
 );
 
-// User signup
+// User signup. Every sign-up attempt counts, so an IP can create or probe at
+// most 20 accounts per 10 minutes.
 authRouter.post(
   "/signup",
   createRateLimiter("signupRL", {
@@ -53,6 +54,7 @@ authRouter.post(
     durationIP: 60 * 10,
     maxAttemptsUserIP: 10,
     durationUserIP: 60 * 10,
+    message: "Too many sign-up attempts. Try again later.",
   }),
   validateRequestSchema({
     body: z.object({

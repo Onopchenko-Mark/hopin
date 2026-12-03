@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { prisma } from "./prisma.js";
 import redisClient from "./redis.js";
 import { logger } from "./logger.js";
@@ -15,6 +15,17 @@ import ROUTE from "./demo-route.json" with { type: "json" };
 export const DEMO_LIFETIME_MS = 24 * 60 * 60 * 1000;
 // Visitors whose demo is still running
 export const MAX_LIVE_DEMOS = 200;
+// Of those, started by one client (see clientKey), so that a few cannot keep
+// the demo full for everyone
+export const MAX_DEMOS_PER_CLIENT = 3;
+
+// The Redis set of the visitors a client started. Keyed by a keyed hash, so
+// the address is not kept in the clear for as long as a demo runs.
+const clientDemosKey = (client) =>
+  `demo-live:${createHmac("sha256", process.env.JWT_SECRET)
+    .update(client)
+    .digest("hex")
+    .slice(0, 32)}`;
 
 const at = (latitude, longitude) => ({ latitude, longitude });
 
@@ -93,16 +104,34 @@ function demoRoute(visitor, riders) {
 
 // Creates a demo: the visitor, owner and driver of a group with the riders,
 // its route, and a finished trip whose split one rider has marked paid.
-// Returns the visitor, or null while MAX_LIVE_DEMOS demos are running.
-export async function createDemo() {
+// Returns { visitor }, { refused: "full" } while MAX_LIVE_DEMOS demos are
+// running, or { refused: "client", retryAt } while the client has
+// MAX_DEMOS_PER_CLIENT running (retryAt: when the first of them ends).
+export async function createDemo(client) {
+  const key = clientDemosKey(client);
   return prisma.$transaction(async (tx) => {
-    // One at a time, so that demos started together cannot pass the cap
+    // One at a time, so that demos started together cannot pass the caps
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('demo'))`;
     const now = Date.now();
-    const live = await tx.user.count({
-      where: { demoExpiresAt: { gt: new Date(now) }, demoVisitorId: null },
+    const liveVisitor = {
+      demoExpiresAt: { gt: new Date(now) },
+      demoVisitorId: null,
+    };
+    const live = await tx.user.count({ where: liveVisitor });
+    if (live >= MAX_LIVE_DEMOS) return { refused: "full" };
+
+    // Demos signed out of or over no longer count, and leave the set
+    const ids = await redisClient.sMembers(key);
+    const mine = await tx.user.findMany({
+      where: { id: { in: ids }, ...liveVisitor },
+      select: { id: true, demoExpiresAt: true },
     });
-    if (live >= MAX_LIVE_DEMOS) return null;
+    const ended = ids.filter((id) => !mine.some((m) => m.id === id));
+    if (ended.length > 0) await redisClient.sRem(key, ended);
+    if (mine.length >= MAX_DEMOS_PER_CLIENT) {
+      const retryAt = Math.min(...mine.map((m) => m.demoExpiresAt.getTime()));
+      return { refused: "client", retryAt };
+    }
 
     const demoExpiresAt = new Date(now + DEMO_LIFETIME_MS);
     const groupId = newGroupCode();
@@ -179,7 +208,10 @@ export async function createDemo() {
         },
       },
     });
-    return visitor;
+    // Expires with the client's newest demo
+    await redisClient.sAdd(key, visitor.id);
+    await redisClient.pExpire(key, DEMO_LIFETIME_MS);
+    return { visitor };
   });
 }
 

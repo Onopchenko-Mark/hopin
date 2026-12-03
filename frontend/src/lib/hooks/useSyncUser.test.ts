@@ -5,6 +5,7 @@ import { authApi } from "@/lib/apis/authAPI";
 import { userApi } from "@/lib/apis/userAPI";
 import { reloadEndedSession } from "@/lib/apis/api";
 import { signOut } from "next-auth/react";
+import toast from "react-hot-toast";
 import { ApiError } from "@/utils/apiUtils";
 import { useGroupStore } from "@/stores/GroupStore";
 import { useUserStore } from "@/stores/UserStore";
@@ -35,6 +36,7 @@ vi.mock("@/lib/apis/authAPI", () => ({
 vi.mock("@/lib/apis/userAPI", () => ({
   userApi: { updateLocation: vi.fn() },
 }));
+vi.mock("react-hot-toast", () => ({ default: { error: vi.fn() } }));
 vi.mock("@/stores/GroupStore", async (original) => ({
   ...(await original()),
   getUserGroup: vi.fn(),
@@ -122,4 +124,20 @@ test("an unreachable server keeps the session", async () => {
     expect(useUserStore.getState().userLoadFailed).toBe(true),
   );
   expect(signOut).not.toHaveBeenCalled();
+});
+
+test.each([
+  [401, 0],
+  [429, 0],
+  [500, 1],
+])("a position update failing with %i toasts %i times", async (status, n) => {
+  vi.mocked(userApi.updateLocation).mockRejectedValue(
+    new ApiError("Failed", status),
+  );
+  renderHook(() => useSyncUser());
+  await waitFor(() => expect(useUserStore.getState().user?.id).toBe("me"));
+  act(() => useGroupStore.setState({ group }));
+  await waitFor(() => expect(userApi.updateLocation).toHaveBeenCalled());
+  await act(async () => {});
+  expect(toast.error).toHaveBeenCalledTimes(n);
 });

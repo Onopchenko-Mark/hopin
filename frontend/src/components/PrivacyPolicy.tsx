@@ -313,13 +313,24 @@ export default function PrivacyPolicy({ nested }: { nested?: boolean }) {
           <li>
             To slow down password guessing, failed attempts (a wrong password,
             an unknown group code and the like) are counted per IP address, and
-            per account or email address from that IP address. The counters
-            expire after 1 to 15 minutes.
+            per account or email address from that IP address. An email address
+            is counted under a hash of it, never the address itself. Sign-ups,
+            donation checkouts and profile picture uploads count whether they
+            succeed or not, and position, destination, route and trip progress
+            updates are counted per account. An IPv6 address counts as its /64
+            network, the block one device or home usually gets. The counters
+            expire after 10 seconds to 15 minutes.
           </li>
           <li>
             An IP address can start at most 5 demos an hour. Demos started are
             counted per IP address in HopIn&apos;s cache (Redis), never in the
             database, and the counter expires after an hour.
+          </li>
+          <li>
+            An IP address can have at most 3 demos running at once. To check
+            that, the cache keeps the ids of the demo accounts an IP address
+            started under a keyed hash of the address, never the address itself,
+            until 24 hours after its latest demo started.
           </li>
         </ul>
       </section>

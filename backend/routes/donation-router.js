@@ -27,11 +27,14 @@ donationRouter.get("/options", getDonationOptions);
 donationRouter.post(
   "/checkout",
   authenticateToken,
+  // Every checkout counts, not only failures (see createDonationCheckout)
   createRateLimiter("donationCheckoutRL", {
     maxAttemptsIP: 10,
     durationIP: 60 * 10,
     maxAttemptsUserIP: 3,
     durationUserIP: 60 * 15,
+    message:
+      "You have opened enough checkouts for now. Try again in a few minutes.",
   }),
   checkContentType("application/json"),
   validateRequestSchema({

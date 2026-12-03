@@ -13,7 +13,12 @@ import {
   vi,
 } from "vitest";
 import { prisma } from "../lib/prisma.js";
-import { AVATAR_DIR } from "../lib/avatars.js";
+import {
+  AVATAR_DIR,
+  AVATAR_UPLOAD_LIMITS,
+  MAX_CONCURRENT_DECODES,
+  saveAvatar,
+} from "../lib/avatars.js";
 import { createUser, startServer } from "./helpers.js";
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
@@ -182,6 +187,100 @@ describe("avatar upload", () => {
     fs.writeFileSync(path.join(AVATAR_DIR, "legacy.html"), HTML);
     const res = await request(srv.server).get("/uploads/avatars/legacy.html");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("avatar limits", () => {
+  const { perUser, perIP } = AVATAR_UPLOAD_LIMITS;
+  const uploadFrom = async (u, ip, format = "png") =>
+    upload(u.token, u.user.id, await image(format)).set("X-Forwarded-For", ip);
+
+  test("every upload counts toward the upload quota", async () => {
+    const a = await createUser();
+    let last;
+    for (let i = 0; i < perUser; i++) {
+      last = await uploadFrom(a, "203.0.113.40");
+      expect(last.status).toBe(200);
+    }
+    const blocked = await uploadFrom(a, "203.0.113.40");
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({ error: expect.any(String) });
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+    expect(newFiles()).toEqual([path.basename(last.body.avatar)]);
+    expect(await avatarOf(a.user.id)).toBe(last.body.avatar);
+
+    // Not for a name-only update, and not for another account elsewhere
+    const named = await patchProfile(a.token, a.user.id)
+      .set("X-Forwarded-For", "203.0.113.40")
+      .field("name", "New Name");
+    expect(named.status).toBe(200);
+    expect((await uploadFrom(await createUser(), "203.0.113.41")).status).toBe(
+      200,
+    );
+  });
+
+  test("the per-IP quota spans accounts", async () => {
+    const accounts = await Promise.all(
+      Array.from({ length: Math.ceil(perIP / perUser) + 1 }, () =>
+        createUser(),
+      ),
+    );
+    for (let i = 0; i < perIP; i++) {
+      const res = await uploadFrom(
+        accounts[Math.floor(i / perUser)],
+        "203.0.113.42",
+      );
+      expect(res.status).toBe(200);
+    }
+    expect((await uploadFrom(accounts.at(-1), "203.0.113.42")).status).toBe(
+      429,
+    );
+  });
+
+  test("retries past one account's quota leave the IP's to the others", async () => {
+    const [a, b, c] = await Promise.all([1, 2, 3].map(() => createUser()));
+    for (let i = 0; i < perUser; i++) await uploadFrom(a, "203.0.113.43");
+    for (let i = 0; i < 5; i++) {
+      expect((await uploadFrom(a, "203.0.113.43")).status).toBe(429);
+    }
+    for (let i = 0; i < perIP - perUser; i++) {
+      const res = await uploadFrom(i < perUser ? b : c, "203.0.113.43");
+      expect(res.status).toBe(200);
+    }
+  });
+
+  test("a PNG over 25 megapixels is rejected, a large JPEG photo is not", async () => {
+    const { user, token } = await createUser();
+    const create = (width, height) =>
+      sharp({ create: { width, height, channels: 3, background: "#fff" } });
+    const png = await create(5001, 5001).png().toBuffer();
+    expect((await upload(token, user.id, png)).status).toBe(400);
+    expect(newFiles()).toEqual([]);
+    const jpeg = await create(6000, 5000).jpeg().toBuffer();
+    expect((await upload(token, user.id, jpeg)).status).toBe(200);
+  });
+
+  test(`at most ${MAX_CONCURRENT_DECODES} images are decoded at once`, async () => {
+    const toBuffer = sharp.prototype.toBuffer;
+    let running = 0;
+    let peak = 0;
+    vi.spyOn(sharp.prototype, "toBuffer").mockImplementation(async function (
+      ...args
+    ) {
+      running += 1;
+      peak = Math.max(peak, running);
+      try {
+        return await toBuffer.apply(this, args);
+      } finally {
+        running -= 1;
+      }
+    });
+    const png = await image("png");
+    const saved = await Promise.all(
+      Array.from({ length: 5 }, () => saveAvatar(png)),
+    );
+    expect(saved.every(Boolean)).toBe(true);
+    expect(peak).toBe(MAX_CONCURRENT_DECODES);
   });
 });
 

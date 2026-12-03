@@ -232,6 +232,59 @@ describe("checkout", () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: "Failed to start the donation" });
   });
+
+  describe("rate limit", () => {
+    const stub = () =>
+      vi
+        .spyOn(stripe.checkout.sessions, "create")
+        .mockResolvedValue({ id: "cs_1", url: "https://checkout.example" });
+    const from = (u, ip) =>
+      checkout(u, { amount: 500 }).set("X-Forwarded-For", ip);
+
+    test("every checkout counts: the 4th in 15 minutes never reaches Stripe", async () => {
+      const create = stub();
+      const a = await createUser();
+      for (let i = 0; i < 3; i++) {
+        expect((await from(a, "203.0.113.30")).status).toBe(200);
+      }
+      const blocked = await from(a, "203.0.113.30");
+      expect(blocked.status).toBe(429);
+      expect(blocked.body).toEqual({ error: expect.any(String) });
+      const retryAfter = Number(blocked.headers["retry-after"]);
+      expect(retryAfter).toBeGreaterThan(0);
+      expect(retryAfter).toBeLessThanOrEqual(15 * 60);
+      expect(create).toHaveBeenCalledTimes(3);
+    });
+
+    test("one IP gets 10 checkouts per 10 minutes across accounts", async () => {
+      stub();
+      const many = await users(11);
+      for (const u of many.slice(0, 10)) {
+        expect((await from(u, "203.0.113.31")).status).toBe(200);
+      }
+      expect((await from(many[10], "203.0.113.31")).status).toBe(429);
+      expect((await from(many[10], "203.0.113.32")).status).toBe(200);
+    });
+
+    test("a burst of parallel checkouts opens only 3 sessions", async () => {
+      const create = stub();
+      const a = await createUser();
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => from(a, "203.0.113.33")),
+      );
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses).toEqual([200, 200, 200, ...Array(7).fill(429)]);
+      expect(create).toHaveBeenCalledTimes(3);
+    });
+
+    test("a failed checkout counts once", async () => {
+      const a = await createUser();
+      for (let i = 0; i < 3; i++) {
+        expect((await from(a, "203.0.113.34")).status).toBe(500);
+      }
+      expect((await from(a, "203.0.113.34")).status).toBe(429);
+    });
+  });
 });
 
 describe("webhook", () => {

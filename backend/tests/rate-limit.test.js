@@ -1,3 +1,4 @@
+import bcrypt from "bcrypt";
 import request from "supertest";
 import {
   afterAll,
@@ -9,7 +10,18 @@ import {
   vi,
 } from "vitest";
 import { createApp } from "../app.js";
-import { TEST_PASSWORD, createUser, startServer } from "./helpers.js";
+import { prisma } from "../lib/prisma.js";
+import redisClient from "../lib/redis.js";
+import { SocketEvents as E } from "../lib/socket-events.js";
+import { POSITION_LIMIT, DESTINATION_LIMIT } from "../routes/user-router.js";
+import { ROUTE_LIMIT, TRIP_PROGRESS_LIMIT } from "../routes/group-router.js";
+import {
+  TEST_PASSWORD,
+  connectSocket,
+  createUser,
+  encodePolyline6,
+  startServer,
+} from "./helpers.js";
 
 let srv;
 beforeAll(async () => {
@@ -106,6 +118,127 @@ describe("sign-in rate limit", () => {
   });
 });
 
+describe("sign-up rate limit", () => {
+  const signup = (email, ip = "203.0.113.20") =>
+    request(srv.server)
+      .post("/api/auth/signup")
+      .set("X-Forwarded-For", ip)
+      .send({ name: "Ann Lee", email, password: TEST_PASSWORD });
+
+  test("probing one existing email is limited per email", async () => {
+    await createUser({ email: "a@example.com" });
+    for (let i = 0; i < 10; i++) {
+      expect((await signup("a@example.com")).status).toBe(409);
+    }
+    const blocked = await signup("a@example.com");
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({
+      error: "Too many sign-up attempts. Try again later.",
+    });
+    const retryAfter = Number(blocked.headers["retry-after"]);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(600);
+    expect((await signup("a@example.com", "203.0.113.21")).status).toBe(409);
+  });
+
+  test("an IP creating many accounts is limited", async () => {
+    for (let i = 0; i < 20; i++) {
+      expect((await signup(`new${i}@example.com`)).status).toBe(201);
+    }
+    expect((await signup("new20@example.com")).status).toBe(429);
+    expect(await prisma.user.count()).toBe(20);
+    expect((await signup("new20@example.com", "203.0.113.21")).status).toBe(
+      201,
+    );
+  });
+
+  test("existing and new emails share the IP's budget", async () => {
+    for (let i = 0; i < 10; i++) {
+      await createUser({ email: `old${i}@example.com` });
+      expect((await signup(`new${i}@example.com`)).status).toBe(201);
+      expect((await signup(`old${i}@example.com`)).status).toBe(409);
+    }
+    expect((await signup("new10@example.com")).status).toBe(429);
+  });
+});
+
+describe("parallel sign-ins", () => {
+  const statuses = async (requests) =>
+    (await Promise.all(requests)).map((r) => r.status).sort();
+  const count = (list, status) => list.filter((s) => s === status).length;
+
+  test("parallel guesses get no more than five attempts", async () => {
+    await createUser({ email: "a@example.com" });
+    const compare = vi.spyOn(bcrypt, "compare");
+    // The right password among them is refused or one of the five
+    const results = await statuses([
+      ...Array.from({ length: 9 }, () => signin("a@example.com", "wrong")),
+      signin("a@example.com", TEST_PASSWORD),
+    ]);
+    expect(compare).toHaveBeenCalledTimes(5);
+    compare.mockRestore();
+    expect(count(results, 401) + count(results, 200)).toBe(5);
+    expect(count(results, 429)).toBe(5);
+    if (count(results, 200) === 0) {
+      expect((await signin("a@example.com", TEST_PASSWORD)).status).toBe(429);
+    }
+  });
+
+  test("parallel guesses across emails respect the IP limit", async () => {
+    const results = await statuses(
+      Array.from({ length: 40 }, (_, i) =>
+        signin(`nobody${i}@example.com`, "wrong", "198.51.100.20"),
+      ),
+    );
+    expect(count(results, 401)).toBeLessThanOrEqual(30);
+    expect(count(results, 401) + count(results, 429)).toBe(40);
+  });
+
+  test("a rejected request does not use up attempts", async () => {
+    await createUser({ email: "a@example.com" });
+    for (let i = 0; i < 5; i++) await signin("a@example.com", "wrong");
+    for (let i = 0; i < 5; i++) {
+      expect((await signin("a@example.com", "wrong")).status).toBe(429);
+    }
+    // The IP has 5 failures, not 10: 25 more fit within its 30
+    for (let i = 0; i < 25; i++) {
+      expect((await signin(`other${i}@example.com`, "wrong")).status).toBe(401);
+    }
+    expect((await signin("other@example.com", "wrong")).status).toBe(429);
+  });
+});
+
+describe("limiter keys", () => {
+  const expectSmallKeys = async () => {
+    const keys = await redisClient.keys("*");
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) expect(key.length).toBeLessThan(200);
+  };
+
+  test("an oversized email does not become a large Redis key", async () => {
+    const res = await signin("a".repeat(90_000), "x", "203.0.113.50");
+    expect(res.status).toBe(400);
+    await expectSmallKeys();
+  });
+
+  test("an oversized email next to a Google token does not either", async () => {
+    const res = await request(srv.server)
+      .post("/api/auth/google")
+      .set("X-Forwarded-For", "203.0.113.51")
+      .send({ idToken: "x", email: "a".repeat(90_000) });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    await expectSmallKeys();
+  });
+
+  test("the raw email is not stored in key names", async () => {
+    expect((await signin("leak@example.com", "wrong")).status).toBe(401);
+    const keys = await redisClient.keys("*");
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => key.includes("leak@example.com"))).toEqual([]);
+  });
+});
+
 describe("client address", () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -156,5 +289,119 @@ describe("profile update rate limit", () => {
     for (let i = 0; i < 9; i++) {
       expect((await patchName(a, "<b>bold</b>")).status).toBe(400);
     }
+  });
+});
+
+describe("update rate limits", () => {
+  const as = (u) =>
+    new Proxy(
+      {},
+      {
+        get: (_, method) => (url) =>
+          request(srv.server)
+            [method](url)
+            .set("Authorization", `Bearer ${u.token}`),
+      },
+    );
+  const expectLimited = (res) => {
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: expect.any(String) });
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+  };
+  // a drives a group b is in
+  const group = async () => {
+    const [a, b] = [await createUser(), await createUser()];
+    const { body } = await as(a).post("/api/groups");
+    expect((await as(b).post(`/api/groups/${body.id}/join`)).status).toBe(200);
+    expect(
+      (await as(a).post(`/api/groups/${body.id}/become-driver`)).status,
+    ).toBe(200);
+    return { a, b, groupId: body.id };
+  };
+  const position = (u, latitude) =>
+    as(u)
+      .patch(`/api/users/${u.user.id}/position?field=location`)
+      .send({ latitude, longitude: -79.38 });
+  const stop = (id) => ({
+    id,
+    name: id,
+    color: "#3366ff",
+    location: { latitude: 43.65, longitude: -79.38 },
+  });
+  const route = (a, b) => ({
+    geometry: encodePolyline6([
+      [-79.39, 43.66],
+      [-79.38, 43.65],
+    ]),
+    distance: 3000,
+    duration: 600,
+    legs: [1000, 1000, 1000],
+    checkpoints: [
+      stop(`${b.user.id}:pickup`),
+      stop(`${b.user.id}:dropoff`),
+      stop(`${a.user.id}:dropoff`),
+    ],
+  });
+
+  test("position updates are limited per user and a limited one is not sent", async () => {
+    const { a, b } = await group();
+    for (let i = 0; i < POSITION_LIMIT.perUser; i++) {
+      expect((await position(a, 43 + i / 100)).status).toBe(200);
+    }
+    const socket = await connectSocket(srv, b.token);
+    const events = [];
+    socket.on(E.MEMBER_UPDATED, (payload) => events.push(payload));
+    expectLimited(await position(a, 44));
+    expect((await position(b, 44)).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    socket.close();
+    const stored = await prisma.user.findUnique({ where: { id: a.user.id } });
+    expect(stored.location.latitude).not.toBe(44);
+    // Only b's update reached the group
+    expect(events.map((e) => e.user.id)).toEqual([b.user.id]);
+  });
+
+  test("setting and clearing a destination share one budget", async () => {
+    const a = await createUser();
+    const url = `/api/users/${a.user.id}/destination`;
+    const place = {
+      name: "CN Tower",
+      address: "290 Bremner Blvd",
+      location: { latitude: 43.6426, longitude: -79.3871 },
+    };
+    for (let i = 0; i < DESTINATION_LIMIT.perUser; i++) {
+      const res = await (i % 2
+        ? as(a).delete(url)
+        : as(a).patch(url).send(place));
+      expect(res.status).toBe(200);
+    }
+    expectLimited(await as(a).delete(url));
+    expectLimited(await as(a).patch(url).send(place));
+  });
+
+  test("route changes and trip progress are limited per driver", async () => {
+    const { a, b, groupId } = await group();
+    for (let i = 0; i < ROUTE_LIMIT.perUser; i++) {
+      const res = await as(a)
+        .put(`/api/groups/${groupId}/route`)
+        .send(route(a, b));
+      expect(res.status).toBe(200);
+    }
+    expectLimited(
+      await as(a).put(`/api/groups/${groupId}/route`).send(route(a, b)),
+    );
+
+    expect((await as(a).post(`/api/groups/${groupId}/trip`)).status).toBe(201);
+    for (let i = 0; i < TRIP_PROGRESS_LIMIT.perUser; i++) {
+      const res = await as(a)
+        .put(`/api/groups/${groupId}/trip/progress`)
+        .send({ doneStops: (i + 1) % 2 });
+      expect(res.status).toBe(200);
+    }
+    expectLimited(
+      await as(a)
+        .put(`/api/groups/${groupId}/trip/progress`)
+        .send({ doneStops: 0 }),
+    );
   });
 });

@@ -46,8 +46,17 @@ export async function disconnectToken(token, event) {
 export const disconnectUser = (userId) =>
   io.in(userRoom(userId)).disconnectSockets(true);
 
-// A driver's heading is relayed at most this often per socket
+// A driver's heading is relayed at most this often per user, across all
+// their sockets
 export const HEADING_INTERVAL_MS = 200;
+// One socket per tab, so this is plenty; without a cap one token could open
+// any number and multiply what each may send
+export const MAX_SOCKETS_PER_USER = 10;
+
+// Open sockets and the last relayed heading per user. In memory, as there is
+// one backend process; more would need these in Redis.
+const socketCounts = new Map();
+const lastHeadingByUser = new Map();
 
 // Wraps a handler so a bad payload or a failed query is logged instead of
 // becoming an unhandled rejection that takes the process down.
@@ -89,10 +98,19 @@ export const setupSocketServer = (server) => {
       if (!user) throw new Error("user not found");
       const { jti, exp } = claims;
       socket.data = { userId: user.id, groupId: user.groupId, jti, exp };
-      next();
     } catch {
-      next(new Error("Authentication error"));
+      return next(new Error("Authentication error"));
     }
+    // Counted with no await in between, so parallel handshakes cannot pass
+    // the cap. A client gone meanwhile never connects, so is not counted.
+    const { userId } = socket.data;
+    const open = socketCounts.get(userId) ?? 0;
+    if (open >= MAX_SOCKETS_PER_USER) {
+      return next(new Error("Too many connections"));
+    }
+    if (socket.conn.readyState !== "open") return next(new Error("Closed"));
+    socketCounts.set(userId, open + 1);
+    next();
   });
 
   io.on("connection", (socket) => {
@@ -108,7 +126,6 @@ export const setupSocketServer = (server) => {
 
     // Degrees clockwise from north, relayed from the group's current driver
     // only. The group comes from the database, not from the token or client.
-    let lastHeadingAt = 0;
     socket.on(
       SocketEvents.UPDATE_HEADING,
       safe(SocketEvents.UPDATE_HEADING, async (payload) => {
@@ -116,9 +133,13 @@ export const setupSocketServer = (server) => {
         if (typeof heading !== "number" || !(heading >= 0 && heading < 360)) {
           return;
         }
+        // In no group (only its own and the user's room): nobody to tell
+        if (socket.rooms.size <= 2) return;
         const now = Date.now();
-        if (now - lastHeadingAt < HEADING_INTERVAL_MS) return;
-        lastHeadingAt = now;
+        if (now - (lastHeadingByUser.get(userId) ?? 0) < HEADING_INTERVAL_MS) {
+          return;
+        }
+        lastHeadingByUser.set(userId, now);
         const group = await prisma.group.findUnique({
           where: { driverId: userId },
           select: { id: true },
@@ -131,7 +152,13 @@ export const setupSocketServer = (server) => {
       }),
     );
 
-    socket.on("disconnect", () => clearTimeout(expiry));
+    socket.on("disconnect", () => {
+      clearTimeout(expiry);
+      const open = socketCounts.get(userId) - 1;
+      if (open > 0) return socketCounts.set(userId, open);
+      socketCounts.delete(userId);
+      lastHeadingByUser.delete(userId);
+    });
   });
 
   return io;

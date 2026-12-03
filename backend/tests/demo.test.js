@@ -7,6 +7,7 @@ import { SocketEvents as E } from "../lib/socket-events.js";
 import { splitFare } from "../lib/fare.js";
 import {
   DEMO_LIFETIME_MS,
+  MAX_DEMOS_PER_CLIENT,
   MAX_LIVE_DEMOS,
   endDemo,
   sweepDemos,
@@ -193,7 +194,10 @@ describe("starting a demo", () => {
 
   test("is limited to 5 per IP an hour", async () => {
     for (let i = 0; i < 5; i++) {
-      expect((await startDemo("203.0.113.9")).status).toBe(201);
+      const res = await startDemo("203.0.113.9");
+      expect(res.status).toBe(201);
+      // Signed out, so the live demo cap does not get in the way
+      await as(res.body.accessToken).post("/api/auth/signout");
     }
     const blocked = await startDemo("203.0.113.9");
     expect(blocked.status).toBe(429);
@@ -208,6 +212,78 @@ describe("starting a demo", () => {
     for (const key of keys) {
       expect(await redisClient.ttl(key)).toBeLessThanOrEqual(3600);
     }
+  });
+
+  test("parallel starts from one IP stay within both limits", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => startDemo("203.0.113.11")),
+    );
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses).toEqual([201, 201, 201, 429, 429, 429, 429, 429]);
+    expect(
+      await prisma.user.count({
+        where: { demoExpiresAt: { not: null }, demoVisitorId: null },
+      }),
+    ).toBe(MAX_DEMOS_PER_CLIENT);
+  });
+
+  test(`keeps at most ${MAX_DEMOS_PER_CLIENT} demos live per client`, async () => {
+    const startAll = async (ip) => {
+      const ids = [];
+      for (let i = 0; i < MAX_DEMOS_PER_CLIENT; i++) {
+        const res = await startDemo(ip);
+        expect(res.status).toBe(201);
+        ids.push(res.body);
+      }
+      return ids;
+    };
+    const [first] = await startAll("203.0.113.12");
+    const groups = await prisma.group.count();
+    const refused = await startDemo("203.0.113.12");
+    expect(refused.status).toBe(429);
+    expect(refused.body.error).toBe(
+      `You already have ${MAX_DEMOS_PER_CLIENT} demos running. Sign out of one, or try again later.`,
+    );
+    const retryAfter = Number(refused.headers["retry-after"]);
+    expect(retryAfter).toBeGreaterThan(DEMO_LIFETIME_MS / 1000 - 60);
+    expect(retryAfter).toBeLessThanOrEqual(DEMO_LIFETIME_MS / 1000);
+    expect(await prisma.group.count()).toBe(groups);
+
+    // A demo running out frees a slot, before the sweep
+    await prisma.user.update({
+      where: { id: first.id },
+      data: { demoExpiresAt: new Date(Date.now() - 1000) },
+    });
+    expect((await startDemo("203.0.113.12")).status).toBe(201);
+
+    // So does signing out
+    const [other] = await startAll("203.0.113.13");
+    await as(other.accessToken).post("/api/auth/signout");
+    expect((await startDemo("203.0.113.13")).status).toBe(201);
+
+    // The client is known to Redis only by a hash
+    const keys = await redisClient.keys("demo-live:*");
+    expect(keys).toHaveLength(2);
+    for (const key of keys) expect(key).not.toContain("203.0.113");
+  });
+
+  test("an IPv6 /64 is one client", async () => {
+    for (const ip of [
+      "2001:db8:1:2::a",
+      "2001:db8:1:2::b",
+      "2001:db8:1:2:ffff::c",
+    ]) {
+      expect((await startDemo(ip)).status).toBe(201);
+    }
+    expect((await startDemo("2001:db8:1:2::d")).status).toBe(429);
+    expect((await startDemo("2001:db8:1:3::a")).status).toBe(201);
+  });
+
+  test("an IPv4-mapped address is its IPv4 client", async () => {
+    for (let i = 0; i < MAX_DEMOS_PER_CLIENT; i++) {
+      expect((await startDemo("198.51.100.250")).status).toBe(201);
+    }
+    expect((await startDemo("::ffff:198.51.100.250")).status).toBe(429);
   });
 
   test(`answers 503 while ${MAX_LIVE_DEMOS} demos are running`, async () => {

@@ -1,23 +1,39 @@
+import { createHash } from "node:crypto";
 import redisClient from "../lib/redis.js";
-import { RateLimiterRedis } from "rate-limiter-flexible";
+import { clientKey } from "../lib/client-key.js";
+import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
+import { logger } from "../lib/logger.js";
 
-// The account a request is about: the signed-in user, or the email it signs in
-// or up with (normalized like the account's email, so case does not matter)
-const accountOf = (req) =>
-  req.user?.id ??
-  (typeof req.body?.email === "string"
-    ? req.body.email.trim().toLowerCase()
-    : "anon");
+// The account a request is about: the signed-in user, or a short hash of the
+// email it signs in or up with (normalized like the account's email, so case
+// does not matter). The limiter runs before validation, so an email longer
+// than any valid one gives "anon": a client cannot make the Redis key large,
+// and no email is stored in a key name.
+const accountOf = (req) => {
+  if (req.user?.id) return req.user.id;
+  const email = req.body?.email;
+  if (typeof email !== "string") return "anon";
+  const normalized = email.trim().toLowerCase();
+  if (normalized.length > 254) return "anon";
+  return (
+    "e:" + createHash("sha256").update(normalized).digest("hex").slice(0, 32)
+  );
+};
 
 // Limits failed requests (a wrong password, an unknown group code, ...) in two
-// fixed windows: per client IP across all accounts (maxAttemptsIP failures per
-// durationIP seconds) and per account from that IP (maxAttemptsUserIP per
-// durationUserIP seconds). The failure that reaches a limit is still answered
-// normally; requests after it get 429 with Retry-After until the window that
-// counted them ends. Controllers record failures with checkRateLimit or
-// consumeFailedAttempts and call resetFailAttempts on success, which clears
-// only the per-account window: signing in to one account must not wipe the
-// failures an IP has piled up against others. message is what a 429 says.
+// fixed windows: per client IP (see clientKey) across all accounts
+// (maxAttemptsIP failures per durationIP seconds) and per account from that
+// IP (maxAttemptsUserIP per durationUserIP seconds). The failure that reaches
+// a limit is still answered normally; requests after it get 429 with
+// Retry-After until the window that counted them ends. Every request reserves a point in both windows before it
+// runs, so parallel requests cannot race past the limit, and the point is
+// given back unless the controller records a failure with checkRateLimit or
+// consumeFailedAttempts. On success resetFailAttempts also clears the
+// per-account window, but not the IP's: signing in to one account must not
+// wipe the failures an IP has piled up against others. Any other outcome is
+// refunded once the response is sent. Routes where every request is costly
+// (demo, sign-up, checkout) record each one as a failure. message is what a
+// 429 says.
 export function createRateLimiter(
   actionKeyPrefix,
   {
@@ -42,64 +58,129 @@ export function createRateLimiter(
   });
 
   return async (req, res, next) => {
-    try {
-      const ipKey = req.ip;
-      const userIPKey = `${accountOf(req)}_${ipKey}`;
-      const [resIP, resUserIP] = await Promise.all([
-        byIP.get(ipKey),
-        byUserIP.get(userIPKey),
-      ]);
-      const waits = [
-        [resIP, maxAttemptsIP],
-        [resUserIP, maxAttemptsUserIP],
-      ]
-        .filter(([state, max]) => state && state.consumedPoints >= max)
-        .map(([state]) => state.msBeforeNext);
-      if (waits.length > 0) {
-        return tooManyRequests(res, Math.max(...waits), message);
-      }
-
-      req.rateLimit = { byIP, byUserIP, ipKey, userIPKey, message };
-      next();
-    } catch (error) {
-      next(error);
+    const ipKey = clientKey(req.ip);
+    const userIPKey = `${accountOf(req)}_${ipKey}`;
+    const windows = [
+      [byIP, ipKey],
+      [byUserIP, userIPKey],
+    ];
+    const results = await Promise.allSettled(
+      windows.map(([limiter, key]) => limiter.consume(key)),
+    );
+    const errors = results.flatMap((r) =>
+      r.status === "rejected" ? [r.reason] : [],
+    );
+    if (errors.length === 0) {
+      const rl = { byIP, byUserIP, ipKey, userIPKey, message, settled: false };
+      req.rateLimit = rl;
+      // After the controller has answered; a client that hangs up before
+      // then keeps its point
+      res.once("finish", () =>
+        refund(rl).catch((err) =>
+          logger.error({ err }, "Could not refund a rate limit point"),
+        ),
+      );
+      return next();
     }
+
+    // A request turned away counts nothing: give back what its consume added
+    try {
+      await Promise.all(
+        windows
+          .filter(
+            (_, i) =>
+              results[i].status === "fulfilled" ||
+              results[i].reason instanceof RateLimiterRes,
+          )
+          .map(([limiter, key]) => limiter.reward(key)),
+      );
+    } catch (error) {
+      return next(error);
+    }
+    const failure = errors.find((e) => !(e instanceof RateLimiterRes));
+    if (failure) return next(failure);
+    tooManyRequests(
+      res,
+      Math.max(...errors.map((e) => e.msBeforeNext)),
+      message,
+    );
   };
 }
 
-function tooManyRequests(res, msBeforeNext, error) {
+async function refund(rl) {
+  if (rl.settled) return;
+  rl.settled = true;
+  await Promise.all([
+    rl.byIP.reward(rl.ipKey),
+    rl.byUserIP.reward(rl.userIPKey),
+  ]);
+}
+
+// Limits every request, not only failures: at most perUser per signed-in
+// user and, if given, perIP per client IP, in fixed windows of duration
+// seconds. Use after authenticateToken. A request over a limit gets 429.
+// The user's limit is checked first, so one user's retries past it do not
+// use up the IP's, which other accounts behind that address share.
+export function createRequestLimiter(
+  keyPrefix,
+  {
+    perUser,
+    perIP,
+    duration,
+    message = "Too many updates. Try again shortly.",
+  },
+) {
+  const limits = [
+    [perUser, "user", (req) => req.user.id],
+    [perIP, "ip", (req) => clientKey(req.ip)],
+  ]
+    .filter(([points]) => points)
+    .map(([points, scope, keyOf]) => [
+      new RateLimiterRedis({
+        storeClient: redisClient,
+        keyPrefix: `${keyPrefix}-${scope}`,
+        points,
+        duration,
+      }),
+      keyOf,
+    ]);
+  return async (req, res, next) => {
+    try {
+      for (const [limiter, keyOf] of limits) await limiter.consume(keyOf(req));
+    } catch (error) {
+      if (!(error instanceof RateLimiterRes)) return next(error);
+      return tooManyRequests(res, error.msBeforeNext, message);
+    }
+    next();
+  };
+}
+
+export function tooManyRequests(res, msBeforeNext, error) {
   res.set("Retry-After", String(Math.max(1, Math.ceil(msBeforeNext / 1000))));
   res.status(429).json({ error });
 }
 
-// Records a failure. Resolves to the milliseconds to wait if this failure
-// went over a limit (only possible when requests race past the check above).
+// Records a failure: the point this request reserved is kept
 export async function consumeFailedAttempts(req) {
-  const rl = req.rateLimit;
-  if (!rl) return 0;
-  try {
-    await Promise.all([
-      rl.byIP.consume(rl.ipKey),
-      rl.byUserIP.consume(rl.userIPKey),
-    ]);
-    return 0;
-  } catch (error) {
-    if (error?.msBeforeNext !== undefined) return error.msBeforeNext;
-    throw error;
-  }
+  if (req.rateLimit) req.rateLimit.settled = true;
 }
 
-// Records a failure and, if it went over a limit, answers 429 and returns true
-export async function checkRateLimit(req, res) {
-  const msBeforeNext = await consumeFailedAttempts(req);
-  if (msBeforeNext > 0) {
-    tooManyRequests(res, msBeforeNext, req.rateLimit.message);
-    return true;
-  }
+// Records a failure. Returns whether it answered 429, which no longer
+// happens: the reservation already kept this request within the limit.
+export async function checkRateLimit(req) {
+  await consumeFailedAttempts(req);
   return false;
 }
 
+// Records a success: gives back the IP point (unless the request was already
+// counted) and clears the account's failures from this IP
 export async function resetFailAttempts(req) {
   const rl = req.rateLimit;
-  if (rl) await rl.byUserIP.delete(rl.userIPKey);
+  if (!rl) return;
+  const counted = rl.settled;
+  rl.settled = true;
+  await Promise.all([
+    rl.byUserIP.delete(rl.userIPKey),
+    counted || rl.byIP.reward(rl.ipKey),
+  ]);
 }

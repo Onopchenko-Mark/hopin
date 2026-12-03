@@ -10,7 +10,9 @@ import {
   consumeFailedAttempts,
   resetFailAttempts,
   checkRateLimit,
+  tooManyRequests,
 } from "../middleware/rate-limit.js";
+import { clientKey } from "../lib/client-key.js";
 import {
   emailSchema,
   nameSchema,
@@ -20,7 +22,7 @@ import { v4 as uuidv4 } from "uuid";
 import { OAuth2Client } from "google-auth-library";
 import { logger } from "../lib/logger.js";
 import { userColor } from "../lib/accounts.js";
-import { createDemo, endDemo } from "../lib/demo.js";
+import { MAX_DEMOS_PER_CLIENT, createDemo, endDemo } from "../lib/demo.js";
 
 const googleClient = new OAuth2Client();
 
@@ -90,9 +92,12 @@ export async function googleAuth(req, res) {
   }
 }
 
-// User signup. The route has validated and normalized the body.
+// User signup. The route has validated and normalized the body. Every
+// attempt counts toward the route's rate limit, not only failures, so the
+// answer cannot be used to test many emails or create many accounts.
 export async function signup(req, res) {
   try {
+    if (await checkRateLimit(req, res)) return;
     const { name, email, password } = req.body;
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -186,12 +191,19 @@ export async function signin(req, res) {
 export async function startDemo(req, res) {
   try {
     if (await checkRateLimit(req, res)) return;
-    const visitor = await createDemo();
-    if (!visitor) {
+    const { visitor, refused, retryAt } = await createDemo(clientKey(req.ip));
+    if (refused === "full") {
       return res.status(503).json({
         error:
           "Too many people are trying the demo right now. Please try again later.",
       });
+    }
+    if (refused === "client") {
+      return tooManyRequests(
+        res,
+        retryAt - Date.now(),
+        `You already have ${MAX_DEMOS_PER_CLIENT} demos running. Sign out of one, or try again later.`,
+      );
     }
     const { id, email, demoExpiresAt } = visitor;
     const token = await signJWT(id, email, { demoExpiresAt });

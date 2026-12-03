@@ -1,7 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
-import { createRateLimiter } from "../middleware/rate-limit.js";
+import {
+  createRateLimiter,
+  createRequestLimiter,
+} from "../middleware/rate-limit.js";
 import { handleMiddlewareErrors } from "../middleware/error-handler.js";
 import {
   createGroup,
@@ -50,7 +53,18 @@ groupRouter.post("/:id/unbecome-driver", authenticateToken, unbecomeDriver);
 groupRouter.post("/", authenticateToken, createGroup);
 groupRouter.get("/:id", authenticateToken, getGroup);
 
-groupRouter.put("/:id/route", authenticateToken, updateGroupRoute);
+// Route changes and trip progress lock the group and are sent to all of it,
+// so each is limited per driver; reordering stops or checking them off is
+// far slower than this (duration in seconds)
+export const ROUTE_LIMIT = { perUser: 30, duration: 60 };
+export const TRIP_PROGRESS_LIMIT = { perUser: 30, duration: 60 };
+
+groupRouter.put(
+  "/:id/route",
+  authenticateToken,
+  createRequestLimiter("routeRL", ROUTE_LIMIT),
+  updateGroupRoute,
+);
 
 // The driver starts a trip from the stored route, and cancels or finishes it
 groupRouter.post("/:id/trip", authenticateToken, startTrip);
@@ -58,6 +72,7 @@ groupRouter.delete("/:id/trip", authenticateToken, cancelTrip);
 groupRouter.put(
   "/:id/trip/progress",
   authenticateToken,
+  createRequestLimiter("tripProgressRL", TRIP_PROGRESS_LIMIT),
   checkContentType(),
   validateRequestSchema({
     body: z.strictObject({ doneStops: z.int().min(0) }),

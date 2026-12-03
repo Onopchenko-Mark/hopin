@@ -2,10 +2,19 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { io as ioClient } from "socket.io-client";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
+import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { SocketEvents as E } from "../lib/socket-events.js";
-import { HEADING_INTERVAL_MS } from "../lib/socket.js";
+import { HEADING_INTERVAL_MS, MAX_SOCKETS_PER_USER } from "../lib/socket.js";
 import { signJWT } from "../utils/jwt.js";
 import {
   TEST_PASSWORD,
@@ -437,6 +446,31 @@ describe("driver heading", () => {
     expect(headings()).toEqual([1, 180]);
   });
 
+  test("headings are throttled per user across sockets", async () => {
+    const { b, driver, headings } = await setup();
+    const second = await connect(b.token);
+    for (let heading = 1; heading <= 10; heading++) {
+      driver.emit(E.UPDATE_HEADING, { heading });
+      second.emit(E.UPDATE_HEADING, { heading: heading + 100 });
+    }
+    await settle();
+    expect(headings()).toHaveLength(1);
+    await wait(HEADING_INTERVAL_MS);
+    second.emit(E.UPDATE_HEADING, { heading: 180 });
+    await settle();
+    expect(headings()).toHaveLength(2);
+  });
+
+  test("a user in no group does not query the database", async () => {
+    const a = await createUser();
+    const socket = await connect(a.token);
+    const findUnique = vi.spyOn(prisma.group, "findUnique");
+    socket.emit(E.UPDATE_HEADING, { heading: 90 });
+    await settle();
+    expect(findUnique).not.toHaveBeenCalled();
+    findUnique.mockRestore();
+  });
+
   test("a driver who stepped down is no longer relayed", async () => {
     const { b, groupId, driver, headings } = await setup();
     const res = await as(b.token).post(
@@ -456,5 +490,36 @@ describe("driver heading", () => {
     const heading = next(late, E.DRIVER_HEADING_UPDATED);
     driver.emit(E.UPDATE_HEADING, { heading: 271.5 });
     expect((await heading).heading).toBe(271.5);
+  });
+});
+
+describe("connections per user", () => {
+  test(`a user cannot open more than ${MAX_SOCKETS_PER_USER} sockets`, async () => {
+    const { token } = await createUser();
+    const sockets = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) {
+      sockets.push(await connect(token));
+    }
+    await expect(connectSocket(srv, token)).rejects.toThrow(
+      "Too many connections",
+    );
+    // Others are not affected
+    await connect((await createUser()).token);
+
+    const closed = new Promise((resolve) =>
+      srv.io.sockets.sockets.get(sockets[0].id).once("disconnect", resolve),
+    );
+    sockets[0].close();
+    await closed;
+    await connect(token);
+  });
+
+  test("parallel handshakes respect the cap", async () => {
+    const { token } = await createUser();
+    const results = await Promise.allSettled(
+      Array.from({ length: MAX_SOCKETS_PER_USER + 3 }, () => connect(token)),
+    );
+    const connected = results.filter((r) => r.status === "fulfilled");
+    expect(connected).toHaveLength(MAX_SOCKETS_PER_USER);
   });
 });

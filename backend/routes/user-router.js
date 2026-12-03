@@ -2,7 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { authenticateToken, requireSelf } from "../middleware/auth.js";
 import multer from "multer";
-import { createRateLimiter } from "../middleware/rate-limit.js";
+import {
+  createRateLimiter,
+  createRequestLimiter,
+} from "../middleware/rate-limit.js";
 import { createLock } from "../middleware/lock.js";
 import {
   checkContentType,
@@ -16,7 +19,7 @@ import {
   updateDestination,
   getUserGroup,
 } from "../controllers/user-controller.js";
-import { MAX_AVATAR_BYTES } from "../lib/avatars.js";
+import { AVATAR_UPLOAD_LIMITS, MAX_AVATAR_BYTES } from "../lib/avatars.js";
 import { nameSchema } from "../utils/validateInput.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -49,10 +52,25 @@ function parseUpload(req, res, next) {
 
 const coordinate = (limit) => z.number().min(-limit).max(limit);
 
+// Every update below is written and sent to the whole group, so each is
+// limited per user, generously for real use (duration in seconds).
+// A position is sent after every 15 m moved: about 1 a second on a highway.
+export const POSITION_LIMIT = { perUser: 20, duration: 10 };
+// Setting and clearing a destination are user actions and share one budget
+export const DESTINATION_LIMIT = { perUser: 40, duration: 60 };
+const positionRL = createRequestLimiter("positionRL", POSITION_LIMIT);
+const destinationRL = createRequestLimiter("destinationRL", DESTINATION_LIMIT);
+
+const avatarQuota = createRequestLimiter("avatarUploadRL", {
+  ...AVATAR_UPLOAD_LIMITS,
+  message: "Too many profile picture uploads. Try again later.",
+});
+
 // Update the user's name and avatar. Invalid names and files count as
-// failures. The lock is taken last, so a request rejected before the
-// controller runs does not wait on it. Two uploads at once would otherwise
-// each delete only the avatar they replaced and leave one file behind.
+// failures, and every upload counts toward avatarQuota. The lock is taken
+// last, so a request rejected before the controller runs does not wait on it.
+// Two uploads at once would otherwise each delete only the avatar they
+// replaced and leave one file behind.
 userRouter.patch(
   "/:id",
   authenticateToken,
@@ -72,6 +90,7 @@ userRouter.patch(
     }),
   }),
   handleMiddlewareErrors,
+  (req, res, next) => (req.file ? avatarQuota(req, res, next) : next()),
   createLock("updateProfileLock"),
   updateProfile,
 );
@@ -80,6 +99,7 @@ userRouter.patch(
 userRouter.patch(
   "/:id/position",
   authenticateToken,
+  positionRL,
   requireSelf,
   checkContentType("application/json"),
   validateRequestSchema({
@@ -97,6 +117,7 @@ userRouter.patch(
 userRouter.patch(
   "/:id/destination",
   authenticateToken,
+  destinationRL,
   requireSelf,
   checkContentType("application/json"),
   updateDestination,
@@ -105,6 +126,7 @@ userRouter.patch(
 userRouter.delete(
   "/:id/destination",
   authenticateToken,
+  destinationRL,
   requireSelf,
   updateDestination,
 );

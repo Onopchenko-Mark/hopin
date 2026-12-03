@@ -10,6 +10,19 @@ export const AVATAR_DIR = fileURLToPath(
 );
 export const AVATAR_URL_PATH = "/uploads/avatars";
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+// Every upload is a full image decode, so uploads are limited, not only the
+// failed ones (duration in seconds)
+export const AVATAR_UPLOAD_LIMITS = {
+  perUser: 10,
+  perIP: 30,
+  duration: 60 * 10,
+};
+// The largest image decoded. A PNG is decoded in full, so a small file can
+// still be a costly one; JPEG and WebP shrink while they load, and phone
+// photos must keep working.
+const MAX_INPUT_PIXELS = { png: 25e6, jpeg: 50e6, webp: 50e6 };
+// Decodes run on libuv's 4 threads, which bcrypt and file I/O share
+export const MAX_CONCURRENT_DECODES = 2;
 
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
 
@@ -27,6 +40,20 @@ function sniffImageType(b) {
   return null;
 }
 
+let decoding = 0;
+const waiting = [];
+async function withDecodeSlot(work) {
+  if (decoding < MAX_CONCURRENT_DECODES) decoding += 1;
+  else await new Promise((resolve) => waiting.push(resolve));
+  try {
+    return await work();
+  } finally {
+    // Hand the slot straight to the next decode, or free it
+    if (waiting.length > 0) waiting.shift()();
+    else decoding -= 1;
+  }
+}
+
 // Stores an uploaded avatar and returns its URL path, or null when the bytes
 // are not a PNG, JPEG or WebP image. The image is decoded and re-encoded, so
 // the stored file holds only pixels: anything else the upload carried, such
@@ -38,11 +65,13 @@ export async function saveAvatar(buffer) {
 
   let image;
   try {
-    image = await sharp(buffer, { limitInputPixels: 50e6 })
-      .rotate() // apply the EXIF orientation before the EXIF data is dropped
-      .resize(512, 512, { fit: "inside", withoutEnlargement: true })
-      .toFormat(type)
-      .toBuffer();
+    image = await withDecodeSlot(() =>
+      sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS[type] })
+        .rotate() // apply the EXIF orientation before the EXIF data is dropped
+        .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+        .toFormat(type)
+        .toBuffer(),
+    );
   } catch {
     return null; // truncated or corrupt, or the header lies about the content
   }
