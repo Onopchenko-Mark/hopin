@@ -5,9 +5,15 @@ version: 2
 
 updates:
   - package-ecosystem: npm
-    directories: ["/backend", "/frontend"]
+    directories: ["/backend", "/frontend", "/e2e"]
     schedule:
       interval: weekly
+    ignore:
+      # Once a dialog's toaster unmounts, these stop the page's toaster from
+      # showing anything (they unsubscribe the first toaster, not the closing
+      # one); AppToaster.test.tsx checks it
+      - dependency-name: react-hot-toast
+        versions: ["2.6.0", "2.6.1"]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -29,7 +35,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker-compose
-    directory: "/"
+    directories: ["/", "/e2e"]
     schedule:
       interval: weekly
     # A new Postgres major cannot open the existing data volume; it needs a

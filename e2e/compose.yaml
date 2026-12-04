@@ -1,0 +1,72 @@
+# The stack the browser tests run against: both production images, built from
+# this checkout, with Postgres and Redis. Stripe and Google sign-in are off.
+# The frontend is built with a placeholder Mapbox token; the tests answer
+# every Mapbox request themselves. See "End-to-end tests" in README.md:
+#
+#   docker compose -f e2e/compose.yaml up --build --wait
+#
+# Host ports default to 13000 (app) and 18080 (API), so the stack runs next
+# to the development one; FRONTEND_PORT and BACKEND_PORT change them. The
+# database lives in memory and the secrets are public: this is for tests only.
+
+name: hopin-e2e
+
+services:
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_SERVER_URI: http://localhost:${BACKEND_PORT:-18080}
+        NEXT_PUBLIC_MAPBOX_TOKEN: pk.e2e
+        NEXT_PUBLIC_STRIPE_ENABLED: "false"
+    environment:
+      NEXTAUTH_URL: http://localhost:${FRONTEND_PORT:-13000}
+      NEXTAUTH_SECRET: e2e-only
+      SERVER_INTERNAL_URI: http://backend:8080
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-13000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ../backend
+    environment:
+      DATABASE_URL: postgresql://hopin:hopin@postgres:5432/hopin
+      REDIS_URL: redis://cache:6379
+      JWT_SECRET: e2e-only
+      CLIENT_URI: http://localhost:${FRONTEND_PORT:-13000}
+      STRIPE_ENABLED: "false"
+      # As in production; the tests give each browser its own address
+      TRUST_PROXY: 1
+      GIT_SHA: e2e
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-18080}:8080"
+    command: ["sh", "-c", "npx prisma migrate deploy && exec node server.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: hopin
+      POSTGRES_PASSWORD: hopin
+      POSTGRES_DB: hopin
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hopin", "-d", "hopin"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  cache:
+    image: redis:8
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

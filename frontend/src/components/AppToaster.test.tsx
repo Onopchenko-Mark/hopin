@@ -27,3 +27,14 @@ test("page toasts sit below the demo banner, a dialog's do not", () => {
   act(() => void toast("dialog"));
   expect(top("dialog")).toBe("64px");
 });
+
+// Every Dialog mounts a toaster of its own next to the page's. Closing the
+// dialog must leave the page's toaster working: react-hot-toast 2.6 drops
+// the first toaster's subscription instead of the closing one's.
+test("the page's toaster still shows toasts after a dialog's closes", () => {
+  render(<AppToaster />);
+  const dialog = render(<AppToaster belowBanner={false} />);
+  dialog.unmount();
+  act(() => void toast("after the dialog"));
+  expect(screen.getByText("after the dialog")).toBeTruthy();
+});

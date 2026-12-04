@@ -3,7 +3,7 @@ name: CI
 # A push to main runs it through the Release workflow, before the production
 # images are built. A push to any other branch runs it directly: the main-protect
 # ruleset only accepts a push to main whose commit has already passed the
-# backend, frontend and docker jobs here.
+# backend, frontend, docker and e2e jobs here.
 on:
   push:
     branches-ignore: [main]
@@ -103,3 +103,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build --tag hopin-backend:ci backend
       - run: docker build --tag hopin-frontend:ci frontend
+
+  # Browser tests of the whole app: both production images with Postgres and
+  # Redis (e2e/compose.yaml), driven by Playwright in Chromium
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      # Every dependency here is a dev one, so all of them are checked
+      - run: npm audit --audit-level=high
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: docker compose up --build --wait --wait-timeout 300
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - name: Save the stack's logs
+        if: failure()
+        run: mkdir -p test-results && docker compose logs --no-color >test-results/compose.log
+      # The HTML report, and a trace and screenshot of each failed test (npx
+      # playwright show-trace <trace.zip>)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14

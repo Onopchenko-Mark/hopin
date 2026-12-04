@@ -10,7 +10,8 @@
 # Checks that the shared proxy is there, installs the nightly backup, pulls,
 # installs the staged files and records the tag in .env.prod (so a later
 # manual `docker compose ... up -d` runs the same version), recreates what
-# changed, and fails unless every service ends up healthy.
+# changed, and fails unless every service ends up healthy. If they do not, it
+# goes back to the version that ran before and still fails.
 set -euo pipefail
 
 tag=${1:?usage: deploy.sh IMAGE_TAG}
@@ -54,11 +55,16 @@ if [[ $file != compose.prod.yaml ]]; then
   rmdir .incoming
   file=compose.prod.yaml
 fi
-if grep -q '^IMAGE_TAG=' .env.prod; then
-  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$tag/" .env.prod
-else
-  echo "IMAGE_TAG=$tag" >>.env.prod
-fi
+set_tag() {
+  if grep -q '^IMAGE_TAG=' .env.prod; then
+    sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env.prod
+  else
+    echo "IMAGE_TAG=$1" >>.env.prod
+  fi
+}
+# The version running now, to go back to if this one fails
+previous=$(sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1)
+set_tag "$tag"
 # --wait also fails when the one-shot migrate service fails
 if ! compose up -d --remove-orphans --wait --wait-timeout 300; then
   status
@@ -66,6 +72,24 @@ if ! compose up -d --remove-orphans --wait --wait-timeout 300; then
   mapfile -t failed < <(compose ps -a --format '{{.Service}}:{{.State}}:{{.Health}}:{{.ExitCode}}' |
     awk -F: '!($3 == "healthy" || ($2 == "exited" && $4 == 0)) { print $1 }')
   [[ ${#failed[@]} -eq 0 ]] || compose logs --no-color --tail 50 "${failed[@]}"
+  # Back to the previous backend and frontend, with the new compose file. The
+  # previous backend then runs against the schema the failed version may have
+  # migrated, which is safe only because migrations are additive
+  # (expand/contract): a release never drops or renames what the version
+  # before it still uses; that removal waits for a later release. migrate is
+  # skipped: its older migrations are all applied, and after a failed one
+  # `prisma migrate deploy` refuses to run at all until it is resolved.
+  if [[ -n $previous && $previous != "$tag" ]]; then
+    echo "Deploying $tag failed; rolling back to $previous" >&2
+    set_tag "$previous"
+    if compose up -d --no-deps --wait --wait-timeout 300 backend frontend; then
+      status
+      echo "Rolled back to $previous" >&2
+    else
+      status
+      echo "The rollback to $previous failed too" >&2
+    fi
+  fi
   exit 1
 fi
 status

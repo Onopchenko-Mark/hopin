@@ -21,6 +21,12 @@ COPY . .
 RUN chown node:node uploads uploads/avatars
 USER node
 EXPOSE 8080
+# Healthy once Postgres and Redis answer too, so a deploy that cannot reach
+# them fails instead of going live
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q --spider http://127.0.0.1:8080/api/health || exit 1
+  CMD wget -q --spider http://127.0.0.1:8080/api/ready || exit 1
+# The commit the image was built from, which /api/ready reports (release.yml
+# sets it). Last, so a new commit does not invalidate the cached layers.
+ARG GIT_SHA=dev
+ENV GIT_SHA=$GIT_SHA
 CMD ["node", "server.js"]

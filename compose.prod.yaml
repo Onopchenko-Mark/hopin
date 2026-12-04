@@ -27,10 +27,20 @@ x-backend-env: &backend-env
   STRIPE_SKEY: ${STRIPE_SKEY:-}
   STRIPE_WEBHOOK_SIGNING_SECRET: ${STRIPE_WEBHOOK_SIGNING_SECRET:-}
 
+# Every container keeps at most 3 log files of 10 MB, so logs cannot fill the
+# small server's disk
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
 services:
   # Applies new migrations, then exits; the backend starts only after it
   # succeeds
   migrate:
+    <<: *logging
     image: &backend-image ghcr.io/onopchenko-mark/hopin-backend:${IMAGE_TAG:-latest}
     environment: *backend-env
     command: ["npx", "prisma", "migrate", "deploy"]
@@ -40,6 +50,7 @@ services:
         condition: service_healthy
 
   backend:
+    <<: *logging
     image: *backend-image
     restart: unless-stopped
     environment:
@@ -62,6 +73,7 @@ services:
         condition: service_healthy
 
   frontend:
+    <<: *logging
     image: ghcr.io/onopchenko-mark/hopin-frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
@@ -79,6 +91,7 @@ services:
         condition: service_healthy
 
   postgres:
+    <<: *logging
     image: postgres:17
     restart: unless-stopped
     environment:
@@ -97,6 +110,7 @@ services:
   # the rate limit counters, so it is persisted with an append-only file that
   # loses at most a second of writes on a crash
   cache:
+    <<: *logging
     image: redis:8
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes", "--loglevel", "warning"]

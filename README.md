@@ -58,13 +58,28 @@ cd frontend
 npm test                # or npm run test:watch
 ```
 
+### End-to-end tests
+
+The browser tests (Playwright, in `e2e/`) drive the real app: both production images, built from the checkout, with Postgres and Redis, as `e2e/compose.yaml` describes. Stripe and Google sign-in are off, and the tests answer every Mapbox request themselves, so no token is needed and nothing reaches Mapbox. They cover two people in one group (the driver sees a rider join and removes them, and the rider is sent home at once), the one-click demo, and signing in and out, including the notice after a session ends.
+
+```bash
+docker compose -f e2e/compose.yaml up --build --wait   # the app on :13000, the API on :18080
+cd e2e
+npm ci
+npx playwright install chromium   # once
+npx playwright test               # --ui or --headed to watch
+docker compose -f compose.yaml down -v
+```
+
+`FRONTEND_PORT` and `BACKEND_PORT` change the host ports; set them for both the stack and the tests. The database lives in memory, so `down -v` leaves nothing behind. Every test signs up its own accounts, so the suite can run again on the same stack. Rebuild the stack (`up --build --wait` again) after changing the app.
+
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to a branch other than `main`, on every pull request, and on every push to `main` as the first stage of the Release workflow (see "Deploy to production"). The backend job starts Postgres 17 and Redis 8 as service containers, fails on any high or critical `npm audit` advisory in a production dependency, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs the same `npm audit` check, `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
+`.github/workflows/ci.yml` runs on every push to a branch other than `main`, on every pull request, and on every push to `main` as the first stage of the Release workflow (see "Deploy to production"). The backend job starts Postgres 17 and Redis 8 as service containers, fails on any high or critical `npm audit` advisory in a production dependency, checks that `prisma/schema.prisma` is valid and matches what the migrations produce (`prisma migrate diff --exit-code`), then runs `npm run lint`, `npm run format:check` and `npm run test:coverage`. The frontend job runs the same `npm audit` check, `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npm test` and `npm run build`. A third job builds both production Docker images without pushing them. The `e2e` job starts the end-to-end stack with Docker Compose and runs the browser tests, retrying a failed test once; when it fails, the Playwright report, the traces of the failed tests and the stack's logs are uploaded as the `e2e-report` artifact. Lint fails on warnings as well as errors, and `npm run format` fixes what `format:check` reports.
 
-Dependabot (`.github/dependabot.yml`) checks npm packages, GitHub Actions and Docker images weekly. It opens one pull request per ecosystem for minor and patch updates and a separate one for each major update, except Postgres majors, which need a dump and restore of the data volume and are upgraded by hand; security updates open as soon as an advisory is published.
+Dependabot (`.github/dependabot.yml`) checks npm packages (in `backend/`, `frontend/` and `e2e/`), GitHub Actions and Docker images weekly. It opens one pull request per ecosystem for minor and patch updates and a separate one for each major update, except Postgres majors, which need a dump and restore of the data volume and are upgraded by hand; security updates open as soon as an advisory is published.
 
-The `main-protect` ruleset makes these checks required: `main` only accepts a commit whose `backend`, `frontend` and `docker` jobs have already passed. Push the commit on a branch (or open a pull request) first, wait for CI, then fast-forward `main` to it; a push of a commit that has not passed is rejected. The ruleset also blocks force-pushes to `main` and deleting it.
+The `main-protect` ruleset makes these checks required: `main` only accepts a commit whose `backend`, `frontend`, `docker` and `e2e` jobs have already passed. Push the commit on a branch (or open a pull request) first, wait for CI, then fast-forward `main` to it; a push of a commit that has not passed is rejected. The ruleset also blocks force-pushes to `main` and deleting it.
 
 The commits listed in `.git-blame-ignore-revs` only reformat code. To have `git blame` skip them:
 
@@ -93,9 +108,9 @@ A checkout that Stripe reports paid (`payment_status` `paid`) is stored once as 
 
 Production is one server shared with other projects. The server itself (Docker, the `deploy` user, SSH hardening and a shared reverse proxy) is set up by the portfolio-server repository, not by HopIn: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443 routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion) obtains and renews Let's Encrypt certificates. The proxy creates the Docker network `proxy`; HopIn is one app that joins it. Nothing is built on the server: GitHub Actions builds the images and the server pulls them.
 
-`compose.prod.yaml` is HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected, with an append-only file) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
+`compose.prod.yaml` is HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected, with an append-only file) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Each container keeps at most three log files of 10 MB. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
 
-Both images are multi-stage builds that run as the unprivileged `node` user, with a Docker healthcheck. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments and a frontend image works only for the API host it was built with. Server secrets never go into an image; the containers get them at runtime.
+Both images are multi-stage builds that run as the unprivileged `node` user, with a Docker healthcheck. The backend has two status routes: `/api/health` answers as long as the process runs, and `/api/ready` also checks that Postgres and Redis answer within two seconds (503 if not) and reports the commit the image was built from as `version`; the backend healthcheck uses `/api/ready`. `NEXT_PUBLIC_*` values are compiled into the frontend bundle, so they are build arguments and a frontend image works only for the API host it was built with. Server secrets never go into an image; the containers get them at runtime.
 
 ### How a release works
 
@@ -103,9 +118,12 @@ Both images are multi-stage builds that run as the unprivileged `node` user, wit
 
 1. It checks the frontend build variables, then runs the whole CI workflow on the commit; nothing is published unless both pass.
 2. It builds both images for `linux/amd64` and pushes them to GHCR tagged with the commit SHA and `latest`.
-3. Unless it was started by hand with "deploy" unticked, it connects to the server over SSH as `deploy` (the host key is pinned), stages `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit in `/srv/hopin/.incoming`, and runs the staged `deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, and only then moves the staged files into place and writes the SHA into `IMAGE_TAG` in `.env.prod` (so a deploy that stops earlier leaves the running version's files and tag alone), runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. It then removes HopIn images no container uses.
+3. Unless it was started by hand with "deploy" unticked, it connects to the server over SSH as `deploy` (the host key is pinned), stages `compose.prod.yaml`, `deploy/deploy.sh` and `deploy/backup.sh` from the same commit in `/srv/hopin/.incoming`, and runs the staged `deploy.sh <sha>` there. That script stops with a pointer to the portfolio-server setup if the `proxy` network is missing, installs the nightly backup, pulls, and only then moves the staged files into place and writes the SHA into `IMAGE_TAG` in `.env.prod` (so a deploy that stops earlier leaves the running version's files and tag alone), runs `docker compose up -d --wait` (migrations first), and fails the job unless every service is healthy, printing the status and the last log lines of the services that are not. If they are not, it goes back to the version that ran before (see "Deploying and rolling back") and still fails the job. On success it removes HopIn images no container uses.
+4. Finally, from outside, it waits up to two minutes for `https://api.gohopin.dev/api/ready` to report the new commit as `version`, and checks that `https://gohopin.dev` loads.
 
 Only one release runs at a time, in push order: a newer push waits for the running release and replaces any release still waiting, so production never goes back to an older commit. A running release is never cancelled.
+
+`.github/workflows/uptime.yml` checks the same two addresses every 30 minutes (and from the Actions tab). A failed run is the alert: GitHub emails it to whoever last changed the schedule. GitHub turns off scheduled workflows after 60 days without activity in the repository; Actions > Uptime > Enable workflow turns it back on. Both workflows name the production addresses, so a fork changes them there.
 
 ### One-time setup
 
@@ -148,7 +166,7 @@ Only one release runs at a time, in push order: a newer push waits for the runni
 
 Merging or pushing to `main` (once CI has passed on the commit, see "Continuous integration") deploys it: once CI passes, the new images go live within minutes. To deploy by hand, run the Release workflow on `main` with "deploy" ticked, or push a tag (`git tag v1.2.0 && git push origin v1.2.0`). Pending migrations run before the new backend starts.
 
-A failed deploy leaves the failing version in place. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which stages that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone (see "Backups" for how; it loses every write made after that backup).
+When the new version does not come up healthy, `deploy.sh` writes the previous `IMAGE_TAG` back and starts the previous backend and frontend again with the new compose file, then fails the job either way; the log says whether the rollback came up. Any migration the failed version applied stays, which is safe because migrations are additive (expand, then contract): a release never drops or renames anything the release before it still uses, and that removal waits for a later release. A migration that failed part way must be fixed by hand (`npx prisma migrate resolve` in the `migrate` service) before the next deploy, because until then `prisma migrate deploy` refuses to run. To go back to an earlier version, open its Release run and re-run its `deploy` job (GitHub allows re-runs for 30 days), which stages that commit's compose file and scripts and deploys its images. On the server, `bash /srv/hopin/deploy/deploy.sh <sha>` as `deploy` does the same with the files already there. Migrations are not reverted: an older backend runs against the newer schema, so restore a backup if a migration itself has to be undone (see "Backups" for how; it loses every write made after that backup).
 
 `IMAGE_TAG` in `.env.prod` always names the deployed version, so `docker compose -f compose.prod.yaml --env-file .env.prod <command>` in `/srv/hopin` works by hand too.
 

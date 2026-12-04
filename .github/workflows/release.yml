@@ -30,6 +30,8 @@ concurrency:
 env:
   REGISTRY: ghcr.io/onopchenko-mark
   SOURCE: https://github.com/Onopchenko-Mark/hopin
+  APP_URL: https://gohopin.dev
+  API_URL: https://api.gohopin.dev
 
 jobs:
   # Fails in seconds, before CI runs, when the frontend build variables are
@@ -96,6 +98,8 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ env.SOURCE }}
             org.opencontainers.image.revision=${{ github.sha }}
+          # Reported by /api/ready, which the deploy job checks
+          build-args: GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -171,3 +175,19 @@ jobs:
           # The SHA is meant to expand here, on the runner
           # shellcheck disable=SC2029
           ssh server bash /srv/hopin/.incoming/deploy.sh "$GITHUB_SHA"
+      # From the outside, through the proxy: the API reports the commit just
+      # deployed as ready (Postgres and Redis answer), and the app loads
+      - name: Check production
+        run: |
+          for attempt in $(seq 12); do
+            version=$(curl -fsS --max-time 10 "$API_URL/api/ready" | jq -r .version) || version=
+            [ "$version" = "$GITHUB_SHA" ] && break
+            if [ "$attempt" = 12 ]; then
+              echo "::error::$API_URL/api/ready does not report $GITHUB_SHA as ready"
+              exit 1
+            fi
+            echo "Not ready yet (version: ${version:-no answer}), retrying"
+            sleep 10
+          done
+          curl -fsS --max-time 10 --retry 5 --retry-all-errors -o /dev/null "$APP_URL"
+          echo "$APP_URL and $API_URL are up on $GITHUB_SHA"

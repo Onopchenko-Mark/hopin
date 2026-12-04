@@ -1,0 +1,29 @@
+# Checks every 30 minutes that production is up: the app loads and the API
+# is ready (Postgres and Redis answer). A failed run is the alert: GitHub
+# emails it to whoever last changed this schedule. Also runs from the Actions
+# tab.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    # Not on forks
+    if: github.repository == 'Onopchenko-Mark/hopin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Retries for about a minute, so a dropped request or the restart during
+      # a deploy is no alert
+      - run: |
+          down=
+          for url in https://gohopin.dev https://api.gohopin.dev/api/ready; do
+            curl -fsS --max-time 15 --retry 6 --retry-delay 10 --retry-all-errors -o /dev/null "$url" ||
+              { echo "::error::$url is down"; down=1; }
+          done
+          [ -z "$down" ]
