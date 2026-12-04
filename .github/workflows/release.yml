@@ -1,9 +1,8 @@
 # Builds both production images, pushes them to GHCR tagged with the commit
 # SHA and "latest", then deploys that SHA to the production server over SSH.
 # Runs on every push to main (except changes to Markdown alone), from the
-# Actions tab, or on a pushed v* tag. See "Deploy to production" in README.md
-# for the repository variables and the production environment's secrets it
-# needs.
+# Actions tab, or on a pushed v* tag. See docs/DEPLOY.md for the repository
+# variables and the production environment's secrets it needs.
 name: Release
 
 on:

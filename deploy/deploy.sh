@@ -23,7 +23,7 @@ cd "$here/.."
 file=compose.prod.yaml
 [[ $here == "$PWD/.incoming" ]] && file=.incoming/compose.prod.yaml
 
-[[ -f .env.prod ]] || { echo "$PWD/.env.prod is missing; see 'Deploy to production' in README.md" >&2; exit 1; }
+[[ -f .env.prod ]] || { echo "$PWD/.env.prod is missing; see docs/DEPLOY.md" >&2; exit 1; }
 # The reverse proxy belongs to the server, not to HopIn: it creates this network
 if ! docker network inspect proxy >/dev/null 2>&1; then
   echo "The Docker network 'proxy' does not exist, so the shared reverse proxy is not set up." >&2

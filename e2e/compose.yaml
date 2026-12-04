@@ -1,7 +1,8 @@
 # The stack the browser tests run against: both production images, built from
 # this checkout, with Postgres and Redis. Stripe and Google sign-in are off.
 # The frontend is built with a placeholder Mapbox token; the tests answer
-# every Mapbox request themselves. See "End-to-end tests" in README.md:
+# every Mapbox request themselves. See "End-to-end tests" in
+# docs/DEVELOPMENT.md:
 #
 #   docker compose -f e2e/compose.yaml up --build --wait
 #
