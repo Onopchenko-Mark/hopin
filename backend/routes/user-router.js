@@ -11,16 +11,16 @@ import {
   checkContentType,
   validateRequestSchema,
 } from "../middleware/validate-request-schema.js";
-import { handleMiddlewareErrors } from "../middleware/error-handler.js";
+import { countRejected } from "../middleware/error-handler.js";
 import {
   deleteUser,
-  updatePostion,
+  updatePosition,
   updateProfile,
   updateDestination,
   getUserGroup,
 } from "../controllers/user-controller.js";
 import { AVATAR_UPLOAD_LIMITS, MAX_AVATAR_BYTES } from "../lib/avatars.js";
-import { nameSchema } from "../utils/validateInput.js";
+import { locationSchema, nameSchema, text } from "../utils/validateInput.js";
 import { HttpError } from "../utils/httpError.js";
 
 export const userRouter = Router();
@@ -50,8 +50,6 @@ function parseUpload(req, res, next) {
 // that before reading the body. Failures still count toward the rate limit of
 // the routes that have one, which is why the limiter comes first there.
 
-const coordinate = (limit) => z.number().min(-limit).max(limit);
-
 // Every update below is written and sent to the whole group, so each is
 // limited per user, generously for real use (duration in seconds).
 // A position is sent after every 15 m moved: about 1 a second on a highway.
@@ -66,13 +64,12 @@ const avatarQuota = createRequestLimiter("avatarUploadRL", {
   message: "Too many profile picture uploads. Try again later.",
 });
 
-// Update the user's name and avatar. Invalid names and files count as
-// failures, and every upload counts toward avatarQuota. The lock is taken
-// last, so a request rejected before the controller runs does not wait on it,
-// and held until updateProfile has finished, even if the client went away. It
-// only turns a second upload away with 409: updateProfile locks the user's
-// row to read the avatar it replaces, so no file is left behind even if the
-// lock expired.
+// Updates the user's name and avatar. Invalid names and files count as
+// failures, and every upload also counts toward avatarQuota. The lock comes
+// last so a request rejected earlier never waits on it, and is held until
+// updateProfile finishes even if the client left. It only turns a second
+// upload away with 409, because updateProfile's row lock already keeps the
+// avatar files consistent.
 userRouter.patch(
   "/:id",
   authenticateToken,
@@ -91,7 +88,7 @@ userRouter.patch(
       avatar: z.string().optional(),
     }),
   }),
-  handleMiddlewareErrors,
+  countRejected,
   (req, res, next) => (req.file ? avatarQuota(req, res, next) : next()),
   withLock("updateProfileLock", updateProfile),
 );
@@ -103,15 +100,16 @@ userRouter.patch(
   positionRL,
   requireSelf,
   checkContentType("application/json"),
-  validateRequestSchema({
-    query: z.object({ field: z.literal("location") }),
-    body: z.object({
-      latitude: coordinate(90),
-      longitude: coordinate(180),
-    }),
-  }),
-  updatePostion,
+  validateRequestSchema({ body: locationSchema }),
+  updatePosition,
 );
+
+// The Place to go to; extra fields are dropped
+const placeSchema = z.object({
+  name: text().trim().min(1, "is required").max(200),
+  address: text().trim().min(1, "is required").max(500),
+  location: locationSchema,
+});
 
 // updateDestination locks the user's row, so concurrent calls run one after
 // another without a Redis lock
@@ -121,6 +119,7 @@ userRouter.patch(
   destinationRL,
   requireSelf,
   checkContentType("application/json"),
+  validateRequestSchema({ body: placeSchema }),
   updateDestination,
 );
 
@@ -137,7 +136,7 @@ userRouter.delete(
   authenticateToken,
   createRateLimiter("deleteUserRL"),
   requireSelf,
-  handleMiddlewareErrors,
+  countRejected,
   withLock("deleteUserLock", deleteUser),
 );
 

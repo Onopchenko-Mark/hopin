@@ -56,7 +56,7 @@ const makeGroup = async (owner, ...members) => {
 const share = async (...us) => {
   for (const u of us) {
     const res = await as(u)
-      .patch(`/api/users/${u.user.id}/position?field=location`)
+      .patch(`/api/users/${u.user.id}/position`)
       .send({ latitude: 43.66, longitude: -79.39 });
     expect(res.status).toBe(200);
   }
@@ -177,7 +177,7 @@ test("a position that arrives after leaving is not kept", async () => {
   (await connect(a)).onAny((event) => events.push(event));
 
   const res = await as(b)
-    .patch(`/api/users/${b.user.id}/position?field=location`)
+    .patch(`/api/users/${b.user.id}/position`)
     .send({ latitude: 43.66, longitude: -79.39 });
   expect(res.status).toBe(200);
   expect(res.body.location).toBeNull();

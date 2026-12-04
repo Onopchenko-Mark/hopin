@@ -72,7 +72,7 @@ const roomsOf = (socket) => srv.io.sockets.sockets.get(socket.id).rooms;
 
 const move = async ({ user, token }, latitude = 43.66, longitude = -79.39) => {
   const res = await as(token)
-    .patch(`/api/users/${user.id}/position?field=location`)
+    .patch(`/api/users/${user.id}/position`)
     .send({ latitude, longitude });
   expect(res.status).toBe(200);
 };

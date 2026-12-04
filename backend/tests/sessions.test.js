@@ -13,6 +13,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
 import { invalidateJWT, signJWT } from "../utils/jwt.js";
+import { parseBearer } from "../middleware/auth.js";
 import {
   TEST_PASSWORD,
   connectSocket,
@@ -143,20 +144,60 @@ describe("sign-in", () => {
       );
       expect(res.status).toBe(200);
     }
-    expect(await redisClient.keys("blacklist:jti:*")).toEqual([]);
     expect((await validate(other.token)).status).toBe(200);
   });
+});
 
-  test("only a token the server signed is blacklisted, for its lifetime", async () => {
-    const { user } = await createUser();
-    await invalidateJWT(jwt.sign({ jti: "x", exp: 9999999999 }, "nope"));
-    expect(await redisClient.keys("blacklist:jti:*")).toEqual([]);
+describe("the Authorization header", () => {
+  test.each([
+    ["Bearer <token>", (t) => `Bearer ${t}`, 200],
+    ["the scheme in another case", (t) => `bearer ${t}`, 200],
+    ["no scheme", (t) => t, 401],
+    ["another scheme", (t) => `Basic ${t}`, 401],
+    ["a scheme with nothing after it", () => "Bearer", 401],
+    ["two tokens", (t) => `Bearer ${t} ${t}`, 401],
+  ])("%s", async (_, header, status) => {
+    const { token } = await createUser();
+    const res = await request(srv.server)
+      .post("/api/auth/validate-token")
+      .set("Authorization", header(token));
+    expect(res.status).toBe(status);
+  });
 
-    const token = await signJWT(user.id, user.email, { refresh: true });
-    await invalidateJWT(token);
-    const ttl = await redisClient.ttl(`blacklist:jti:${jwt.decode(token).jti}`);
-    expect(ttl).toBeGreaterThan(0);
-    expect(ttl).toBeLessThanOrEqual(7 * 24 * 3600);
+  test.each([
+    [undefined, null],
+    ["", null],
+    ["Bearer abc", "abc"],
+    ["BEARER  abc", "abc"],
+    ["Token abc", null],
+    ["Bearer a b", null],
+  ])("parseBearer(%j) is %j", (header, token) => {
+    expect(parseBearer(header)).toBe(token);
+  });
+});
+
+describe("sign-out", () => {
+  test("revokes only that token by deleting its jti", async () => {
+    const { user, token } = await createUser();
+    const laptop = (await signin(user.email)).body.accessToken;
+    const { jti } = jwt.decode(token);
+    const out = await request(srv.server)
+      .post("/api/auth/signout")
+      .set("Authorization", `Bearer ${token}`);
+    expect(out.status).toBe(200);
+    expect(await redisClient.exists(`jti:${jti}`)).toBe(0);
+    expect(
+      await redisClient.zRange(`user-tokens:${user.id}`, 0, -1),
+    ).not.toContain(jti);
+    expect((await validate(token)).status).toBe(401);
+    expect((await validate(laptop)).status).toBe(200);
+  });
+
+  test("a token the server did not sign revokes nothing", async () => {
+    const { token } = await createUser();
+    const { jti } = jwt.decode(token);
+    await invalidateJWT(jwt.sign({ jti, exp: 9999999999 }, "nope"));
+    expect((await validate(token)).status).toBe(200);
   });
 });
 

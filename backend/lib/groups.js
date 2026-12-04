@@ -9,8 +9,8 @@ import {
   announceCancelledTrip,
   cancelActiveTrip,
   forgetStopLocations,
-  formatActiveTrip,
 } from "./trips.js";
+import { formatActiveTrip } from "./trip-view.js";
 
 // Mapbox's driving profile routes through at most 25 coordinates. Every
 // member adds up to two (where they are and where they are going), so 12

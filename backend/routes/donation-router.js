@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authenticateToken } from "../middleware/auth.js";
-import { handleMiddlewareErrors } from "../middleware/error-handler.js";
+import { countRejected } from "../middleware/error-handler.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import {
   checkContentType,
@@ -49,6 +49,6 @@ donationRouter.post(
         .default("/home"),
     }),
   }),
-  handleMiddlewareErrors,
+  countRejected,
   createDonationCheckout,
 );

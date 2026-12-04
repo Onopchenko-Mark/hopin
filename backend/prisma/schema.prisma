@@ -7,8 +7,13 @@ datasource db {
   provider = "postgresql"
 }
 
+// Raw SQL indexes Prisma cannot express, kept in the migrations:
+// "User_email_lower_key" (unique lower(email), 20261202000000_case_insensitive_email)
+// and "Trip_groupId_in_progress_key" (one in-progress trip per group,
+// 20261204000000_trips). prisma migrate diff ignores them.
 model User {
   id           String        @id @default(uuid())
+  // Also unique case-insensitively ("User_email_lower_key", see above)
   email        String        @unique
   password     String?
   // Set once a verified Google identity signs in. A password signup never
@@ -165,6 +170,8 @@ model Trip {
 
   participants TripParticipant[]
 
+  // At most one in progress per group: "Trip_groupId_in_progress_key", a
+  // partial unique index in the migrations
   @@index([groupId, status])
   @@index([driverId, finishedAt])
 }

@@ -89,7 +89,7 @@ describe("http", () => {
     ["post", "/api/auth/validate-token"],
     ["patch", "/api/users/u1"],
     ["delete", "/api/users/u1"],
-    ["patch", "/api/users/u1/position?field=location"],
+    ["patch", "/api/users/u1/position"],
     ["patch", "/api/users/u1/destination"],
     ["delete", "/api/users/u1/destination"],
   ])("%s %s without a token is 401", async (method, path) => {

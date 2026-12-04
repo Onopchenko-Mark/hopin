@@ -1,49 +1,17 @@
-import jwt from "jsonwebtoken";
-import redisClient from "../lib/redis.js";
 import { InvalidTokenError, verifyJWT } from "../utils/jwt.js";
 import { HttpError } from "../utils/httpError.js";
-import { logger } from "../lib/logger.js";
 
-// Tokens ended by signing out, listed by invalidateJWT
-export const blacklistToken = {
-  isBlacklisted: async (token) => {
-    try {
-      const decoded = jwt.decode(token);
-      const jti = decoded?.jti;
-      if (!jti) return false;
+// The token of an "Authorization: Bearer <token>" header, or null for a
+// missing header or another scheme
+export const parseBearer = (header) =>
+  /^Bearer +(\S+)$/i.exec(header ?? "")?.[1] ?? null;
 
-      const result = await redisClient.get(`blacklist:jti:${jti}`);
-      return result !== null;
-    } catch (error) {
-      logger.error({ err: error }, "Error checking blacklist");
-      return false; // Fail open for availability
-    }
-  },
-};
-
-// use this function if the feature you're incorporating requires authentication
+// Signs the request in as the token's user (req.user), or answers 401
 export async function authenticateToken(req, res, next) {
-  const authHeader = req.headers["authorization"];
-  const token = authHeader?.split(" ")[1];
-
-  if (!token) {
-    return next(new HttpError(401, "Authentication required"));
-  }
-
-  // Check if token is blacklisted
+  const token = parseBearer(req.headers.authorization);
+  if (!token) return next(new HttpError(401, "Authentication required"));
   try {
-    const isBlacklisted = await blacklistToken.isBlacklisted(token);
-    if (isBlacklisted) {
-      return next(new HttpError(401, "Token has been revoked"));
-    }
-  } catch (error) {
-    logger.error({ err: error }, "Error checking token blacklist");
-    // Continue with token verification if blacklist check fails
-  }
-
-  try {
-    const user = await verifyJWT(token, false); // Verify as access token
-    req.user = user;
+    req.user = await verifyJWT(token, false);
     next();
   } catch (err) {
     // 401, not 403: the client signs out on it, while a 403 is about what

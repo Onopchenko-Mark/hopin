@@ -16,7 +16,7 @@ const place = {
 };
 
 test.each([
-  ["patch", "/position?field=location", { latitude: 1, longitude: 1 }],
+  ["patch", "/position", { latitude: 1, longitude: 1 }],
   ["patch", "/destination", place],
   ["delete", "/destination"],
   ["delete", ""],

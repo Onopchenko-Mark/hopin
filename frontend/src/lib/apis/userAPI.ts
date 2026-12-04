@@ -38,10 +38,7 @@ export const userApi = {
 
       const authenticatedApi = getAuthenticatedApi();
       const response = await authenticatedApi.then((api) =>
-        api.patch(
-          `/users/${session.userId}/position?field=location`,
-          coordinates,
-        ),
+        api.patch(`/users/${session.userId}/position`, coordinates),
       );
 
       return response.data;

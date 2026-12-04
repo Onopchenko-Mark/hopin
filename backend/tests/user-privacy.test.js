@@ -70,7 +70,7 @@ test("no response that returns users contains a password", async () => {
     await o.patch(`/api/users/${owner.user.id}`).field("name", "Owner Two"),
     await o.patch(`/api/users/${owner.user.id}`).field("avatar", ""),
     await o
-      .patch(`/api/users/${owner.user.id}/position?field=location`)
+      .patch(`/api/users/${owner.user.id}/position`)
       .send({ latitude: 43.7, longitude: -79.4 }),
     group,
     await m.post(`/api/groups/${await joinCodeOf(groupId)}/join`),

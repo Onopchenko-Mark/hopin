@@ -98,9 +98,9 @@ const verifyJWT = async (token, isRefresh = false) => {
   return decoded;
 };
 
-// Blacklists a token until it expires. Only a token this server signed is
-// listed, so a client cannot pick the key or its lifetime; an invalid or
-// expired one needs no listing.
+// Revokes one token (a sign-out) by deleting its jti, which verifyJWT
+// requires. Only a token this server signed is looked at, so a client cannot
+// pick the keys; an expired one needs nothing, as its jti has expired too.
 const invalidateJWT = async (token) => {
   let decoded;
   try {
@@ -109,10 +109,11 @@ const invalidateJWT = async (token) => {
     return;
   }
   try {
-    const ttl = decoded.exp - Math.floor(Date.now() / 1000);
-    await redisClient.set(`blacklist:jti:${decoded.jti}`, "1", {
-      EX: Math.min(Math.max(ttl, 1), MAX_TOKEN_LIFETIME),
-    });
+    await redisClient
+      .multi()
+      .del(`jti:${decoded.jti}`)
+      .zRem(userTokensKey(decoded.id), decoded.jti)
+      .exec();
   } catch (error) {
     logger.error({ err: error }, "Error invalidating JWT");
   }

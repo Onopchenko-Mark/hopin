@@ -5,7 +5,7 @@ import {
   createRateLimiter,
   createRequestLimiter,
 } from "../middleware/rate-limit.js";
-import { handleMiddlewareErrors } from "../middleware/error-handler.js";
+import { countRejected } from "../middleware/error-handler.js";
 import {
   createGroup,
   joinGroup,
@@ -28,8 +28,12 @@ import {
   checkContentType,
   validateRequestSchema,
 } from "../middleware/validate-request-schema.js";
-import { MAX_GROUP_SIZE } from "../lib/groups.js";
-import { text } from "../utils/validateInput.js";
+import { MAX_GROUP_SIZE, MAX_ROUTE_COORDINATES } from "../lib/groups.js";
+import {
+  isRouteGeometry,
+  locationSchema,
+  text,
+} from "../utils/validateInput.js";
 
 const groupRouter = Router();
 
@@ -43,7 +47,7 @@ groupRouter.post(
     maxAttemptsUserIP: 10,
     durationUserIP: 10 * 60,
   }),
-  handleMiddlewareErrors,
+  countRejected,
   joinGroup,
 );
 
@@ -87,10 +91,68 @@ groupRouter.get("/:id", authenticateToken, getGroup);
 export const ROUTE_LIMIT = { perUser: 30, duration: 60 };
 export const TRIP_PROGRESS_LIMIT = { perUser: 30, duration: 60 };
 
+// Far more than any real route has: 10,000 points take about 45 KB
+const MAX_ROUTE_POINTS = 100_000;
+// No road leg is longer than half the earth's circumference. The cap keeps a
+// trip's meters and fuel cost in cents within the database's 32-bit integers.
+const MAX_LEG_METERS = 20_000_000;
+const length = z.number().min(0);
+const leg = length.max(MAX_LEG_METERS);
+
+// The route the driver planned with the Mapbox Directions API: geometry is
+// its polyline6 and legs the meters of each leg. Only what clients read is
+// kept. The first route coordinate is the start, so checkpoints has one
+// fewer. A stop's name is only a label, so a blank one is kept.
+const routeSchema = z
+  .object({
+    geometry: z
+      .string()
+      .refine(
+        (g) => isRouteGeometry(g, MAX_ROUTE_POINTS),
+        `must be an encoded polyline of at most ${MAX_ROUTE_POINTS} points, with latitudes within 90 degrees and longitudes within 180`,
+      ),
+    distance: length,
+    duration: length,
+    checkpoints: z
+      .array(
+        z.object({
+          // "<userId>:pickup" or a place id
+          id: z.string().min(1).max(256),
+          name: z.string().max(500).trim(),
+          // hex or hsl()
+          color: z.string().min(1).max(64),
+          location: locationSchema,
+        }),
+      )
+      .max(MAX_ROUTE_COORDINATES - 1),
+    legs: z.array(leg),
+    // During a trip: meters driven since the last stop done
+    drivenMeters: leg.optional(),
+  })
+  // Leg i ends at checkpoint i and the first starts at the driver; a driver
+  // without a location starts at the first checkpoint, one leg fewer
+  .refine(
+    ({ legs, checkpoints }) =>
+      legs.length === checkpoints.length ||
+      legs.length === checkpoints.length - 1,
+    {
+      path: ["legs"],
+      message:
+        "must be one per checkpoint, or one fewer when the route starts at the first checkpoint",
+    },
+  );
+
+// An empty body clears the route
 groupRouter.put(
   "/:id/route",
   authenticateToken,
   createRequestLimiter("routeRL", ROUTE_LIMIT),
+  validateRequestSchema({
+    body: z.preprocess(
+      (body) => (Object.keys(body).length === 0 ? null : body),
+      routeSchema.nullable(),
+    ),
+  }),
   updateGroupRoute,
 );
 

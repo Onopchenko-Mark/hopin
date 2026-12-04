@@ -49,7 +49,6 @@ export function createApp() {
     );
   }
 
-  // Security headers with Helmet
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -74,13 +73,15 @@ export function createApp() {
       referrerPolicy: { policy: "strict-origin-when-cross-origin" },
       frameguard: { action: "sameorigin" },
       crossOriginResourcePolicy: { policy: "cross-origin" },
-      crossOriginEmbedderPolicy: process.env.NODE_ENV === "production", // Disable for development compatibility
+      // Off in development, because it blocks the dev server's cross-origin
+      // resources
+      crossOriginEmbedderPolicy: process.env.NODE_ENV === "production",
       // Helmet's default HSTS header (one year, subdomains) is kept; browsers
       // ignore it over plain http, so local development is unaffected
     }),
   );
 
-  // Use raw body parser for webhook endpoint
+  // Stripe signs the raw body, so the webhook gets it unparsed
   if (STRIPE_ENABLED) {
     app.use(
       "/api/webhooks",

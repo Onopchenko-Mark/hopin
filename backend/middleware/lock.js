@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import redisClient from "../lib/redis.js";
 import { logger } from "../lib/logger.js";
+import { HttpError } from "../utils/httpError.js";
 
 // Deletes the key only while it still holds this request's token, so a
 // request whose lock expired cannot delete the lock a later request now holds
@@ -27,9 +28,12 @@ export function withLock(keyPrefix, handler, ttlMs = 10_000) {
       return next(error);
     }
     if (!acquired) {
-      return res.status(409).json({
-        error: "Another request for this action is still in progress",
-      });
+      return next(
+        new HttpError(
+          409,
+          "Another request for this action is still in progress",
+        ),
+      );
     }
     try {
       return await handler(req, res, next);

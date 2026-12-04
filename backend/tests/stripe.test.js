@@ -10,6 +10,7 @@ import {
 } from "vitest";
 import { prisma } from "../lib/prisma.js";
 import redisClient from "../lib/redis.js";
+import { logger } from "../lib/logger.js";
 import { stripe } from "../lib/stripe.js";
 import { MAX_GROUP_SIZE } from "../lib/groups.js";
 import { sweepDemos } from "../lib/demo.js";
@@ -252,7 +253,7 @@ describe("checkout", () => {
     const a = await createUser();
     const res = await checkout(a, { amount: 500 });
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "Failed to start the donation" });
+    expect(res.body).toEqual({ error: "Internal server error" });
   });
 
   describe("rate limit", () => {
@@ -515,9 +516,14 @@ describe("webhook", () => {
     vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(
       new Error("database unreachable"),
     );
+    const logged = vi.spyOn(logger, "error");
     const failed = await deliver(payload);
     expect(failed.status).toBe(500);
-    expect(failed.body).toMatchObject({ received: false });
+    expect(failed.body).toEqual({ error: "Failed to process a webhook event" });
+    expect(logged).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: JSON.parse(payload).id }),
+      "Stripe webhook event failed",
+    );
     expect(await prisma.donation.count()).toBe(0);
 
     expect((await deliver(payload)).status).toBe(200);

@@ -737,7 +737,7 @@ describe("a demo visitor", () => {
       });
     expect(upload.status).toBe(403);
     const position = await as(token)
-      .patch(`/api/users/${id}/position?field=location`)
+      .patch(`/api/users/${id}/position`)
       .send({ latitude: 1, longitude: 2 });
     expect(position.status).toBe(403);
     const { location } = await prisma.user.findUnique({ where: { id } });

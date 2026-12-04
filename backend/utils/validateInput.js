@@ -7,6 +7,12 @@ export const text = () =>
       issue.input === undefined ? "is required" : "must be text",
   });
 
+const coordinate = (limit) => z.number().min(-limit).max(limit);
+export const locationSchema = z.object({
+  latitude: coordinate(90),
+  longitude: coordinate(180),
+});
+
 // Emails are stored lowercase, so the same address in another case is the
 // same account. The pattern allows ' (Google Workspace usernames) and
 // punycode TLDs but still leaves no room for markup. Keep it in sync with
@@ -53,3 +59,32 @@ export const newPasswordSchema = text()
   .regex(/[A-Z]/, "must include an uppercase letter")
   .regex(/\d/, "must include a number")
   .regex(/[@$!%*?&]/, "must include one of @$!%*?&");
+
+// An encoded polyline uses only the characters "?" to "~", and each value ends
+// with one from "?" to "^". Two points take at least four of them.
+const POLYLINE = /^[?-~]{3,}[?-^]$/;
+
+// Whether a polyline6 decodes to 2 to maxPoints points that are all on the
+// earth, so a client can fit the map to it. Each value is a run of 5-bit
+// chunks, the last below 0x20, holding the zigzag-encoded change of the
+// latitude or longitude in millionths of a degree.
+export const isRouteGeometry = (geometry, maxPoints) => {
+  if (!POLYLINE.test(geometry)) return false;
+  const coordinate = [0, 0]; // latitude, longitude
+  let values = 0;
+  let value = 0;
+  let chunks = 0;
+  for (let i = 0; i < geometry.length; i++) {
+    const chunk = geometry.charCodeAt(i) - 63;
+    // 6 chunks hold a change of 360 degrees
+    if (chunk < 0 || chunk > 63 || chunks === 6) return false;
+    value += (chunk & 0x1f) * 32 ** chunks++;
+    if (chunk >= 0x20) continue;
+    const axis = values++ % 2;
+    coordinate[axis] += value % 2 ? -(value + 1) / 2 : value / 2;
+    if (Math.abs(coordinate[axis]) > (axis ? 180e6 : 90e6)) return false;
+    if (values > 2 * maxPoints) return false;
+    value = chunks = 0;
+  }
+  return chunks === 0 && values >= 4 && values % 2 === 0;
+};

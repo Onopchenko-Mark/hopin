@@ -3,9 +3,6 @@ import { io, userRoom } from "./socket.js";
 import { SocketEvents } from "./socket-events.js";
 import { HttpError } from "../utils/httpError.js";
 
-// Names come from the live account, so a deleted one shows as this
-export const DELETED_USER = "Deleted user";
-
 export const participantSelect = {
   id: true,
   isDriver: true,
@@ -27,23 +24,6 @@ export const activeTripSelect = {
   participants: { select: participantSelect },
 };
 
-export const formatParticipant = ({
-  user,
-  shareCents,
-  shareStatus,
-  ...rest
-}) => ({
-  ...rest,
-  userId: user?.id ?? null,
-  name: user?.name ?? DELETED_USER,
-  avatar: user?.avatar ?? null,
-  color: user?.color ?? null,
-  share:
-    shareCents == null
-      ? null
-      : { amountCents: shareCents, status: shareStatus },
-});
-
 // A trip's stops without their locations, which may be of members who have
 // left: they are not shown, nor kept once the trip is over or for a member
 // once they leave (see forgetStopLocations)
@@ -54,27 +34,6 @@ export const withoutLocations = (stops) =>
     kind,
     name,
   }));
-
-// The trip in progress as viewerId sees it. Changing the route during the
-// trip needs only resumeFrom of the locations: the last stop done, or the
-// start. Only the driver changes it, so only the driver gets it.
-export const formatActiveTrip = (trip, viewerId = null) => {
-  if (!trip) return trip;
-  const { stops, doneStops, startLocation, participants, ...rest } = trip;
-  const isDriver = participants.some(
-    (p) => p.isDriver && viewerId && p.user?.id === viewerId,
-  );
-  return {
-    ...rest,
-    stops: withoutLocations(stops),
-    doneStops,
-    ...(isDriver && {
-      resumeFrom:
-        (doneStops > 0 ? stops[doneStops - 1].location : startLocation) ?? null,
-    }),
-    participants: participants.map(formatParticipant),
-  };
-};
 
 // Sends the group a change to its trip in progress, given as its driver
 // sees it: only the driver's sockets get resumeFrom
@@ -160,13 +119,12 @@ export const announceCancelledTrip = ({ groupId, tripId, userIds }, message) =>
     message,
   });
 
-// The trip's stops for route checkpoints. A checkpoint id is
-// "<userId>:pickup" or "<userId>:dropoff"; any other stop, or one of somebody
-// not in the group (which keeps no location), is nobody's. participantIds
-// maps each user on the trip to their participant id and gains the members
-// who are not on it yet. A pickup is labelled with its participant's live
-// name, so only other stops keep theirs. Only a stop's coordinates are kept
-// of its location.
+// The trip's stops for route checkpoints, whose ids are "<userId>:pickup" or
+// "<userId>:dropoff" for a member's stop. Any other stop is nobody's, and one
+// of somebody not in the group keeps no location, because leaving took it
+// out. participantIds (user id to participant id) gains the members not on
+// the trip yet. A pickup's label is its participant's live name, so only
+// other stops keep a name.
 function toStops(checkpoints, memberIds, participantIds) {
   return checkpoints.map(({ id, name, location: at }) => {
     const [, userId, kind] = id.match(STOP_ID) ?? [];
@@ -240,74 +198,75 @@ export function snapshotRoute(route, driverId, memberIds, driverLocation) {
   };
 }
 
-// The trip once the driver changes the route during it, or clears it (route
-// null): the checked-off stops and the legs to them stay, and the new route
-// replaces the rest. It must start where the driver is now. Its drivenMeters,
-// from the last checked-off stop (or the start) to there, joins its first
-// leg: whoever is aboard does not change between stops. Members with a new
-// pickup join the trip; a rider aboard from the start stays aboard, so a new
-// pickup of theirs is nobody's. A rider who has left the group loses a pickup
-// not done, and so the trip; one aboard is dropped off at the last stop done
-// (or the start), and pays for no leg after it. A route that leaves out the
-// pending pickup of a rider still in the group is refused. Returns the data
-// for the trip's update.
-export function rerouteTrip(trip, route, memberIds) {
-  // Their stops have no ids to tell the done ones by
+// Changing the route during a trip. The steps below touch no database or
+// socket, so each can be tested alone; rerouteTrip puts them together. A participant "on from the
+// start" is the driver or a rider with no pickup on the trip.
+
+const has = (stops, participantId, kind) =>
+  stops.some((s) => s.participantId === participantId && s.kind === kind);
+const doneStopsOf = (trip) => trip.stops.slice(0, trip.doneStops);
+
+// Refuses a reroute that cannot apply: stops without ids (trips started
+// before routes could change) cannot be told apart, a new route must start
+// where the driver is (one leg per checkpoint), and a done stop is not
+// visited again
+export function checkReroute(trip, route) {
   if (trip.stops.some((s) => !s.id)) {
     throw new HttpError(
       409,
       "This trip started before its route could change. Finish it first.",
     );
   }
-  const done = trip.stops.slice(0, trip.doneStops);
-  const checkpoints = route?.checkpoints ?? [];
-  if (route && route.legs.length !== checkpoints.length) {
+  if (route && route.legs.length !== route.checkpoints.length) {
     throw new HttpError(
       409,
       "During a trip the route must start where you are. Share your location first.",
     );
   }
-  if (checkpoints.some((c) => done.some((s) => s.id === c.id))) {
+  const done = doneStopsOf(trip);
+  if (route?.checkpoints.some((c) => done.some((s) => s.id === c.id))) {
     throw new HttpError(409, "The route has a stop that is already done");
   }
-  // Deleted accounts have no user, so they are only in onTrip
-  const participantIds = new Map(
-    trip.participants.filter((p) => p.userId).map((p) => [p.userId, p.id]),
-  );
-  const onTrip = trip.participants.map((p) => p.id);
-  const has = (stops, id, kind) =>
-    stops.some((s) => s.participantId === id && s.kind === kind);
-  const hasPickup = (stops, id) => has(stops, id, "pickup");
-  // Aboard from the start: the driver and riders on it without a pickup.
-  // Anybody else boards at their pickup, so without one their stops are
-  // nobody's: they would otherwise pay for the legs before.
-  const fromStart = trip.participants
-    .filter((p) => p.isDriver || !hasPickup(trip.stops, p.id))
+}
+
+// The ids of the participants on the trip from the start
+export const onFromStart = (trip) =>
+  trip.participants
+    .filter((p) => p.isDriver || !has(trip.stops, p.id, "pickup"))
     .map((p) => p.id);
-  const fresh = toStops(checkpoints, memberIds, participantIds);
+
+// Refuses a new route that leaves out the pending pickup of a rider still in
+// the group, because they would silently lose their seat
+export function checkPickupsKept(trip, fresh, memberIds) {
   const pending = trip.stops.slice(trip.doneStops);
-  if (
-    route &&
-    trip.participants.some(
-      (p) =>
-        memberIds.includes(p.userId) &&
-        hasPickup(pending, p.id) &&
-        !hasPickup(fresh, p.id),
-    )
-  ) {
+  const dropped = trip.participants.some(
+    (p) =>
+      memberIds.includes(p.userId) &&
+      has(pending, p.id, "pickup") &&
+      !has(fresh, p.id, "pickup"),
+  );
+  if (dropped) {
     throw new HttpError(
       409,
       "The route leaves out a rider still to be picked up. Update the route again, or ask them to share their location.",
     );
   }
+}
+
+// Drop-offs for the riders who left the group while aboard (picked up, or on
+// from the start, and not dropped off yet), where the trip is now: the last
+// stop done, or the start. They pay for no leg after it. A rider who left
+// before their pickup simply loses it, and so the trip.
+export function dropOffLeavers(trip, memberIds, fromStart) {
+  const done = doneStopsOf(trip);
   const here =
     (done.length > 0 ? done.at(-1).location : trip.startLocation) ?? null;
-  const leftStops = trip.participants
+  return trip.participants
     .filter(
       (p) =>
         !p.isDriver &&
         !memberIds.includes(p.userId) &&
-        (hasPickup(done, p.id) || fromStart.includes(p.id)) &&
+        (has(done, p.id, "pickup") || fromStart.includes(p.id)) &&
         !has(done, p.id, "dropoff"),
     )
     .map((p) => ({
@@ -317,60 +276,102 @@ export function rerouteTrip(trip, route, memberIds) {
       name: null,
       location: here,
     }));
-  const stops = [...done, ...leftStops, ...fresh];
-  if (fresh.length > 0 && stops.length > MAX_TRIP_STOPS) {
+}
+
+// The new route's stops, with those that cannot be a participant's made
+// nobody's. Whoever is on from the start stays aboard, so a new pickup of
+// theirs is nobody's. Anybody else boards at a pickup, so without one among
+// stops (the trip's after the reroute) their stops are nobody's, because
+// they would otherwise pay for the legs before.
+export function disownStops(fresh, stops, fromStart) {
+  return fresh.map((s) => {
+    const id = s.participantId;
+    if (!id) return s;
+    const nobodys = fromStart.includes(id)
+      ? s.kind === "pickup"
+      : !has(stops, id, "pickup");
+    return nobodys ? { ...s, participantId: null, kind: null } : s;
+  });
+}
+
+// The trip's legs after the reroute: the legs to the stops done stay, a
+// leaver's drop-off adds a leg of 0 m (it is where the trip already is), and
+// the route's legs follow. drivenMeters joins the route's first leg, because
+// whoever is aboard does not change between stops. A trip without a start
+// has one leg fewer than stops (see splitFare), so a reroute before its first
+// stop gives the route's first leg 0 m. stopCount is the new number of stops.
+export function rerouteLegs(trip, route, leaverCount, stopCount) {
+  const done = doneStopsOf(trip).length;
+  const offset = trip.stops.length - trip.legMeters.length;
+  const legs = (route?.legs ?? []).map(Math.round);
+  if (legs.length > 0) {
+    legs[0] = done < offset ? 0 : legs[0] + Math.round(route.drivenMeters ?? 0);
+  }
+  const all = [
+    ...trip.legMeters.slice(0, Math.max(0, done - offset)),
+    ...Array(leaverCount).fill(0),
+    ...legs,
+  ];
+  return all.slice(Math.max(0, all.length - (stopCount - offset)));
+}
+
+// Who joins and who leaves the trip: members with a stop that is theirs
+// join; participants left with none leave it, except those on from the
+// start, who rode the legs before and pay for them. participantIds maps
+// each user to their participant id, new ones included.
+export function participantChanges(trip, participantIds, stops, fromStart) {
+  const kept = new Set(stops.map((s) => s.participantId));
+  const onTrip = trip.participants.map((p) => p.id);
+  return {
+    create: [...participantIds]
+      .filter(([, id]) => kept.has(id) && !onTrip.includes(id))
+      .map(([userId, id]) => ({ id, userId })),
+    deleteMany: {
+      id: {
+        in: onTrip.filter((id) => !kept.has(id) && !fromStart.includes(id)),
+      },
+    },
+  };
+}
+
+// The data for the trip's update once the driver changes the route during
+// it, or clears it (route null): the stops done stay and the new route
+// replaces the rest.
+export function rerouteTrip(trip, route, memberIds) {
+  checkReroute(trip, route);
+  // Deleted accounts have no user, so they are not in this map
+  const participantIds = new Map(
+    trip.participants.filter((p) => p.userId).map((p) => [p.userId, p.id]),
+  );
+  const fromStart = onFromStart(trip);
+  const fresh = toStops(route?.checkpoints ?? [], memberIds, participantIds);
+  if (route) checkPickupsKept(trip, fresh, memberIds);
+
+  const done = doneStopsOf(trip);
+  const leavers = dropOffLeavers(trip, memberIds, fromStart);
+  const before = [...done, ...leavers];
+  if (fresh.length > 0 && before.length + fresh.length > MAX_TRIP_STOPS) {
     throw new HttpError(
       409,
       "The trip has too many stops. Finish it and start a new one.",
     );
   }
-  for (const s of fresh) {
-    const id = s.participantId;
-    if (!id) continue;
-    const nobodys = fromStart.includes(id)
-      ? s.kind === "pickup"
-      : !hasPickup(stops, id);
-    if (nobodys) Object.assign(s, { participantId: null, kind: null });
-  }
-  checkPickupsFirst(stops);
-  const kept = new Set(stops.map((s) => s.participantId));
-
-  // Without a start the trip has one leg fewer than stops (see splitFare),
-  // so a route that changes before its first stop loses its first leg too:
-  // it counts nothing, also once riders who left are dropped off first
-  const offset = trip.stops.length - trip.legMeters.length;
-  const legs = (route?.legs ?? []).map(Math.round);
-  if (legs.length > 0) {
-    legs[0] =
-      done.length < offset ? 0 : legs[0] + Math.round(route.drivenMeters ?? 0);
-  }
-  // Riders who left are dropped off where the trip already is
-  legs.unshift(...leftStops.map(() => 0));
-  const all = [
-    ...trip.legMeters.slice(0, Math.max(0, done.length - offset)),
-    ...legs,
+  const stops = [
+    ...before,
+    ...disownStops(fresh, [...before, ...fresh], fromStart),
   ];
-  const legMeters = all.slice(
-    Math.max(0, all.length - (stops.length - offset)),
-  );
+  checkPickupsFirst(stops);
+
+  const legMeters = rerouteLegs(trip, route, leavers.length, stops.length);
   const totalMeters = sum(legMeters);
   if (totalMeters > MAX_TRIP_METERS) {
     throw new HttpError(409, "The trip is too long");
   }
   return {
     stops,
-    doneStops: done.length + leftStops.length,
+    doneStops: before.length,
     legMeters,
     totalMeters,
-    participants: {
-      create: [...participantIds]
-        .filter(([, id]) => kept.has(id) && !onTrip.includes(id))
-        .map(([userId, id]) => ({ id, userId })),
-      deleteMany: {
-        id: {
-          in: onTrip.filter((id) => !kept.has(id) && !fromStart.includes(id)),
-        },
-      },
-    },
+    participants: participantChanges(trip, participantIds, stops, fromStart),
   };
 }

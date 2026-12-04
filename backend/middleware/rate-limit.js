@@ -3,6 +3,7 @@ import redisClient from "../lib/redis.js";
 import { clientKey } from "../lib/client-key.js";
 import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { logger } from "../lib/logger.js";
+import { HttpError } from "../utils/httpError.js";
 
 // The account a request is about: the signed-in user, or a short hash of the
 // email it signs in or up with (normalized like the account's email, so case
@@ -29,20 +30,16 @@ const redisLimiter = (options) =>
     ...options,
   });
 
-// Limits failed requests (a wrong password, an unknown group code, ...) in two
-// fixed windows: per client IP (see clientKey) across all accounts
-// (maxAttemptsIP failures per durationIP seconds) and per account from that
-// IP (maxAttemptsUserIP per durationUserIP seconds). The failure that reaches
-// a limit is still answered normally; requests after it get 429 with
-// Retry-After until the window that counted them ends. Every request reserves a point in both windows before it
-// runs, so parallel requests cannot race past the limit, and the point is
-// given back unless the controller records a failure with checkRateLimit or
-// consumeFailedAttempts. On success resetFailAttempts also clears the
-// per-account window, but not the IP's: signing in to one account must not
-// wipe the failures an IP has piled up against others. Any other outcome is
-// refunded once the response is sent. Routes where every request is costly
-// (demo, sign-up, checkout) record each one as a failure. message is what a
-// 429 says.
+// Limits failed attempts (a wrong password, an unknown join code, ...) per
+// client IP across accounts and per account from that IP, in fixed windows.
+// Lifecycle: every request reserves a point in both windows before it runs,
+// so parallel requests cannot race past the limit. The controller then calls
+// markFailed to keep the point, or resetFailAttempts on success to clear the
+// account's window (not the IP's: one good sign-in must not wipe an IP's
+// failures against other accounts). A point nobody settled is refunded once
+// the response is sent. Routes where every request is costly (sign-up, demo,
+// checkout) call markFailed up front. Once a window is full, requests get 429
+// (saying message) with Retry-After until it ends.
 export function createRateLimiter(
   actionKeyPrefix,
   {
@@ -80,8 +77,7 @@ export function createRateLimiter(
     if (errors.length === 0) {
       const rl = { byIP, byUserIP, ipKey, userIPKey, message, settled: false };
       req.rateLimit = rl;
-      // After the controller has answered; a client that hangs up before
-      // then keeps its point
+      // A client that hangs up before the answer keeps its point
       res.once("finish", () =>
         refund(rl).catch((err) =>
           logger.error({ err }, "Could not refund a rate limit point"),
@@ -106,10 +102,8 @@ export function createRateLimiter(
     }
     const failure = errors.find((e) => !(e instanceof RateLimiterRes));
     if (failure) return next(failure);
-    tooManyRequests(
-      res,
-      Math.max(...errors.map((e) => e.msBeforeNext)),
-      message,
+    next(
+      tooManyRequests(Math.max(...errors.map((e) => e.msBeforeNext)), message),
     );
   };
 }
@@ -155,27 +149,21 @@ export function createRequestLimiter(
       for (const [limiter, keyOf] of limits) await limiter.consume(keyOf(req));
     } catch (error) {
       if (!(error instanceof RateLimiterRes)) return next(error);
-      return tooManyRequests(res, error.msBeforeNext, message);
+      return next(tooManyRequests(error.msBeforeNext, message));
     }
     next();
   };
 }
 
-export function tooManyRequests(res, msBeforeNext, error) {
-  res.set("Retry-After", String(Math.max(1, Math.ceil(msBeforeNext / 1000))));
-  res.status(429).json({ error });
-}
+// A 429 saying message, with Retry-After in whole seconds
+export const tooManyRequests = (msBeforeNext, message) =>
+  new HttpError(429, message, {
+    "Retry-After": String(Math.max(1, Math.ceil(msBeforeNext / 1000))),
+  });
 
 // Records a failure: the point this request reserved is kept
-export async function consumeFailedAttempts(req) {
+export function markFailed(req) {
   if (req.rateLimit) req.rateLimit.settled = true;
-}
-
-// Records a failure. Returns whether it answered 429, which no longer
-// happens: the reservation already kept this request within the limit.
-export async function checkRateLimit(req) {
-  await consumeFailedAttempts(req);
-  return false;
 }
 
 // Records a success: gives back the IP point (unless the request was already

@@ -259,13 +259,21 @@ describe("an account deleted mid-request", () => {
 });
 
 describe("old write paths", () => {
-  test("position?field=destination is rejected", async () => {
-    const a = await createUser();
-    const res = await as(a.token)
-      .patch(`/api/users/${a.user.id}/position?field=destination`)
-      .send({ latitude: 43.6, longitude: -79.4 });
-    expect(res.status).toBe(400);
-  });
+  // Clients from before the query was dropped still send it
+  test.each(["location", "destination"])(
+    "position?field=%s only ever writes the position",
+    async (field) => {
+      const a = await createUser();
+      await makeGroup(a);
+      const res = await as(a.token)
+        .patch(`/api/users/${a.user.id}/position?field=${field}`)
+        .send({ latitude: 43.6, longitude: -79.4 });
+      expect(res.status).toBe(200);
+      expect(res.body.location).toEqual({ latitude: 43.6, longitude: -79.4 });
+      expect(res.body.destination).toBeNull();
+      expect(await prisma.place.count()).toBe(0);
+    },
+  );
 });
 
 test("deleting the account deletes its destination Place", async () => {
@@ -311,7 +319,7 @@ describe("broadcast", () => {
 
     const update = next(socket, E.MEMBER_UPDATED);
     const moved = await as(a.token)
-      .patch(`/api/users/${a.user.id}/position?field=location`)
+      .patch(`/api/users/${a.user.id}/position`)
       .send({ latitude: 43.66, longitude: -79.39 });
     expect(moved.status).toBe(200);
     const payload = await update;

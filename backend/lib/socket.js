@@ -2,7 +2,6 @@ import { Server as SocketServer } from "socket.io";
 import jwt from "jsonwebtoken";
 import { prisma } from "./prisma.js";
 import { SocketEvents } from "./socket-events.js";
-import { blacklistToken } from "../middleware/auth.js";
 import { InvalidTokenError, verifyJWT } from "../utils/jwt.js";
 import { logger } from "./logger.js";
 
@@ -117,9 +116,6 @@ export const setupSocketServer = (server) => {
       return next(new Error("Authentication token missing"));
     }
     try {
-      if (await blacklistToken.isBlacklisted(token)) {
-        throw new InvalidTokenError("revoked");
-      }
       const claims = await verifyJWT(token, false);
       const user = await prisma.user.findUnique({
         where: { id: claims.id },

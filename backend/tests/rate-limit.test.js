@@ -122,6 +122,20 @@ describe("sign-in rate limit", () => {
   });
 });
 
+// A failure on these is no guess at a credential, so nothing is reserved
+test("session routes have no failed-attempt limiter", async () => {
+  const { token } = await createUser();
+  const as = (method, path) =>
+    request(srv.server)
+      [method](path)
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Forwarded-For", "203.0.113.90");
+  expect((await as("get", "/api/auth/me")).status).toBe(200);
+  expect((await as("post", "/api/auth/validate-token")).status).toBe(200);
+  expect((await as("post", "/api/auth/signout")).status).toBe(200);
+  expect(await redisClient.keys("*RL*")).toEqual([]);
+});
+
 describe("sign-up rate limit", () => {
   const signup = (email, ip = "203.0.113.20") =>
     request(srv.server)
@@ -326,7 +340,7 @@ describe("update rate limits", () => {
   };
   const position = (u, latitude) =>
     as(u)
-      .patch(`/api/users/${u.user.id}/position?field=location`)
+      .patch(`/api/users/${u.user.id}/position`)
       .send({ latitude, longitude: -79.38 });
   const stop = (id) => ({
     id,

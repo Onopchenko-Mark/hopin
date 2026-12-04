@@ -965,7 +965,7 @@ describe("the owner's controls", () => {
 
     // The group goes on without them
     await as(a)
-      .patch(`/api/users/${a.user.id}/position?field=location`)
+      .patch(`/api/users/${a.user.id}/position`)
       .send({ latitude: 43.7, longitude: -79.4 });
     expect((await setDestination(c)).status).toBe(200);
     expect((await becomeDriver(c, groupId)).status).toBe(200);

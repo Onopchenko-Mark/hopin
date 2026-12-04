@@ -11,6 +11,9 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { createUser, startServer } from "./helpers.js";
+import { errorHandler } from "../middleware/error-handler.js";
+import { HttpError } from "../utils/httpError.js";
+import { tooManyRequests } from "../middleware/rate-limit.js";
 
 let srv;
 beforeAll(async () => {
@@ -83,6 +86,98 @@ describe("errors are answered in JSON", () => {
     expect(res.body.error).toBe("Internal server error");
     // The details the client does not get are in the server's log
     expect(logged).toHaveBeenCalledWith({ err: failure }, expect.any(String));
+  });
+});
+
+describe("the error handler", () => {
+  // A response that records what errorHandler answers
+  const answer = (err) => {
+    const res = {
+      headersSent: false,
+      set(headers) {
+        this.headers = headers;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      },
+    };
+    errorHandler(err, { method: "GET", originalUrl: "/x" }, res, () => {});
+    const { statusCode: status, body, headers } = res;
+    return { status, body, ...(headers && { headers }) };
+  };
+
+  test.each([
+    ["an HttpError", new HttpError(409, "Taken"), 409, "Taken"],
+    // Written for the client too, such as "the demo is full"
+    ["a 5xx HttpError", new HttpError(503, "Try later"), 503, "Try later"],
+    [
+      "a body parser error",
+      Object.assign(new Error("bad json"), { status: 400, expose: true }),
+      400,
+      "bad json",
+    ],
+    [
+      "a unique constraint violation",
+      Object.assign(new Error("P2002 ..."), { code: "P2002" }),
+      409,
+      "That conflicts with existing data",
+    ],
+    [
+      "a missing record",
+      Object.assign(new Error("P2025 ..."), { code: "P2025" }),
+      404,
+      "Not found",
+    ],
+    [
+      "an exposed 5xx that is no HttpError",
+      Object.assign(new Error("db at /Users/x"), { status: 503, expose: true }),
+      500,
+      "Internal server error",
+    ],
+  ])("answers %s", (_, err, status, error) => {
+    vi.spyOn(logger, "error").mockImplementation(() => {});
+    expect(answer(err)).toEqual({ status, body: { error } });
+  });
+
+  test("sends an HttpError's headers", () => {
+    expect(answer(tooManyRequests(1500, "Slow down"))).toEqual({
+      status: 429,
+      body: { error: "Slow down" },
+      headers: { "Retry-After": "2" },
+    });
+  });
+
+  test("leaves a response already sent to Express", () => {
+    const next = vi.fn();
+    const err = new Error("late");
+    errorHandler(err, {}, { headersSent: true }, next);
+    expect(next).toHaveBeenCalledWith(err);
+  });
+
+  // Express 5 forwards a rejected async controller here
+  test("answers a controller's thrown HttpError and its rejected promise", async () => {
+    const { token } = await createUser();
+    const as = (path) =>
+      request(srv.server).get(path).set("Authorization", `Bearer ${token}`);
+    const notInGroup = await as("/api/users/me/group");
+    expect(notInGroup.status).toBe(404);
+    expect(notInGroup.body).toEqual({ error: "User is not in a group" });
+
+    const failure = new Error("connect ECONNREFUSED /Users/x/db.sock");
+    vi.spyOn(prisma.user, "findUnique").mockRejectedValueOnce(failure);
+    const logged = vi.spyOn(logger, "error");
+    const res = await as("/api/auth/me");
+    expectJsonError(res, 500);
+    expect(res.body.error).toBe("Internal server error");
+    expect(logged).toHaveBeenCalledWith(
+      { err: failure },
+      "GET /api/auth/me failed",
+    );
   });
 });
 

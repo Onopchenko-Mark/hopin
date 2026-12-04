@@ -3,6 +3,7 @@ import redisClient from "../lib/redis.js";
 import { prisma } from "../lib/prisma.js";
 import { broadcastUserUpdate } from "../lib/groups.js";
 import { logger } from "../lib/logger.js";
+import { HttpError } from "../utils/httpError.js";
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SIGNING_SECRET;
 
@@ -11,8 +12,8 @@ const webhookSecret = process.env.STRIPE_WEBHOOK_SIGNING_SECRET;
 const PENDING_TTL = 60;
 const DONE_TTL = 60 * 60 * 24 * 7;
 
-// Verify the signature sent by stripe
-function verifyWebhookSignature(req, res) {
+// The event, if Stripe signed it
+function verifyWebhookSignature(req) {
   const signature = req.headers["stripe-signature"];
   try {
     return stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
@@ -21,8 +22,7 @@ function verifyWebhookSignature(req, res) {
       { err: error.message },
       "Stripe webhook signature verification failed",
     );
-    res.status(400).json({ error: "Invalid signature" });
-    return null;
+    throw new HttpError(400, "Invalid signature");
   }
 }
 
@@ -30,8 +30,7 @@ function verifyWebhookSignature(req, res) {
 // stops sending it, and 500 only for failures worth a retry, such as the
 // database being unreachable.
 export async function handleWebhook(req, res) {
-  const event = verifyWebhookSignature(req, res);
-  if (!event) return; // Abort early if invalid
+  const event = verifyWebhookSignature(req);
 
   const redisKey = `stripe:event:${event.id}`;
   const isNew = await redisClient.set(redisKey, "pending", {
@@ -45,7 +44,7 @@ export async function handleWebhook(req, res) {
     if ((await redisClient.get(redisKey)) === "done") {
       return res.json({ received: true, duplicate: true });
     }
-    return res.status(409).json({ error: "Event is being processed" });
+    throw new HttpError(409, "Event is being processed");
   }
 
   try {
@@ -55,16 +54,14 @@ export async function handleWebhook(req, res) {
       "Stripe webhook handled",
     );
   } catch (error) {
+    // Logged here because only this log can name the event
     logger.error(
       { err: error, eventId: event.id, type: event.type },
       "Stripe webhook event failed",
     );
+    // So Stripe's retry is handled afresh
     await redisClient.del(redisKey);
-    return res.status(500).json({
-      stripeEvent: event.id,
-      received: false,
-      error: "Failed to process a webhook event",
-    });
+    throw new HttpError(500, "Failed to process a webhook event");
   }
   await redisClient.set(redisKey, "done", { EX: DONE_TTL });
   return res.json({ stripeEvent: event.id, received: true });

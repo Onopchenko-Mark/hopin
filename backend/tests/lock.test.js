@@ -2,17 +2,17 @@ import { EventEmitter } from "node:events";
 import { describe, expect, test } from "vitest";
 import redisClient from "../lib/redis.js";
 import { withLock } from "../middleware/lock.js";
+import { HttpError } from "../utils/httpError.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Starts one request through withLock with a handler that runs until finish()
 // or fail() is called. close() ends the connection the way a client going
-// away does. Resolves once the lock has been taken or refused.
+// away does. Resolves once the lock has been taken or refused; refused is the
+// error passed on to the error handler.
 async function request(prefix = "testLock", ttlMs, userId = "user-1") {
   const res = new EventEmitter();
-  res.status = (code) => Object.assign(res, { statusCode: code });
-  res.json = (body) => Object.assign(res, { body });
-  let finish, fail, entered;
+  let finish, fail, entered, refused;
   const started = new Promise((resolve) => (entered = resolve));
   const handler = () =>
     new Promise((resolve, reject) => {
@@ -22,7 +22,7 @@ async function request(prefix = "testLock", ttlMs, userId = "user-1") {
   const done = withLock(prefix, handler, ttlMs)(
     { user: { id: userId } },
     res,
-    () => {},
+    (error) => (refused = error),
   );
   const passed = await Promise.race([
     started.then(() => true),
@@ -30,7 +30,7 @@ async function request(prefix = "testLock", ttlMs, userId = "user-1") {
   ]);
   return {
     passed,
-    res,
+    refused,
     done,
     finish: () => finish(),
     fail: (error) => fail(error),
@@ -53,8 +53,8 @@ describe("withLock", () => {
     for (let i = 0; i < 3; i++) {
       const other = await request();
       expect(other.passed).toBe(false);
-      expect(other.res.statusCode).toBe(409);
-      expect(other.res.body).toEqual({ error: expect.any(String) });
+      expect(other.refused).toBeInstanceOf(HttpError);
+      expect(other.refused.status).toBe(409);
     }
     expect(await redisClient.exists("testLock:user-1")).toBe(1);
 
@@ -77,7 +77,7 @@ describe("withLock", () => {
     holder.close();
     await sleep(20);
     expect(await redisClient.exists("testLock:user-1")).toBe(1);
-    expect((await request()).res.statusCode).toBe(409);
+    expect((await request()).refused?.status).toBe(409);
 
     holder.finish();
     await holder.done;
@@ -102,7 +102,7 @@ describe("withLock", () => {
     await slow.done;
     await sleep(50);
     expect(await redisClient.exists("testLock:user-1")).toBe(1);
-    expect((await request()).res.statusCode).toBe(409);
+    expect((await request()).refused?.status).toBe(409);
     next.finish();
   });
 });
