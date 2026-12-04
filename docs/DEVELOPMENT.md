@@ -70,9 +70,9 @@ Dependabot (`.github/dependabot.yml`) checks npm packages (in `backend/`, `front
 
 ## Branch protection
 
-The `main-protect` ruleset makes CI checks required: `main` only accepts a commit whose `backend`, `frontend` and `docker` jobs have already passed. Push the commit on a branch (or open a pull request) first, wait for CI, then fast-forward `main` to it; a push of a commit that has not passed is rejected. The ruleset also blocks force-pushes to `main` and deleting it.
+The `main-protect` ruleset makes CI checks required: `main` only accepts a commit whose `backend`, `frontend`, `docker` and `e2e` jobs have already passed. Push the commit on a branch (or open a pull request) first, wait for CI, then fast-forward `main` to it; a push of a commit that has not passed is rejected. The ruleset also blocks force-pushes to `main` and deleting it.
 
-The `e2e` job is not a required check in the ruleset. It still gates production: the Release workflow runs all four jobs again and publishes nothing unless every one passes.
+The Release workflow runs all four jobs again before it builds and publishes the images.
 
 ## Formatting commits and git blame
 

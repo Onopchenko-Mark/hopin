@@ -3,8 +3,7 @@ name: CI
 # A push to main runs it through the Release workflow, before the production
 # images are built. A push to any other branch runs it directly: the main-protect
 # ruleset only accepts a push to main whose commit has already passed the
-# backend, frontend and docker jobs here. The e2e job is not required there,
-# but the Release workflow publishes nothing unless all four pass.
+# backend, frontend, docker and e2e jobs here.
 on:
   push:
     branches-ignore: [main]

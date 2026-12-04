@@ -70,7 +70,7 @@ Changes are written through the REST API, then broadcast to the group's Socket.I
 
 - **Tests:** 581 backend tests against real Postgres and Redis (95% statement coverage), 547 frontend unit and component tests, and 5 Playwright tests that drive both production images in a browser.
 - **CI:** four jobs on every push and pull request (backend, frontend, Docker builds, end-to-end), with ESLint at zero warnings, Prettier, `tsc`, and a check that the Prisma schema matches its migrations.
-- **Branch rule:** `main` accepts only commits that have already passed the backend, frontend and Docker jobs.
+- **Branch rule:** `main` accepts only commits that have already passed the backend, frontend, Docker and end-to-end jobs.
 - **Dependencies:** `npm audit` reports 0 advisories in all three packages (December 2026), and a high or critical one fails CI. Dependabot opens grouped updates weekly. Every GitHub Action is pinned to a commit SHA.
 - **Release:** a push to `main` reruns CI, builds both images, pushes them to GHCR and deploys over SSH with a pinned host key, then waits for the API to report the new commit as ready.
 - **Rollback:** if the new version does not come up healthy, the deploy script restarts the previous images and fails the job. Migrations are additive, so the previous version runs on the new schema.
