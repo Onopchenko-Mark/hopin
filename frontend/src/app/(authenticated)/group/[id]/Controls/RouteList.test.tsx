@@ -303,6 +303,10 @@ const moveUp = async (name: string) => {
   );
   await pressKey("ArrowUp");
   await pressKey("Space");
+  // If the drop left focus elsewhere, dnd-kit hands it back to the handle on
+  // the next animation frame. Wait for that frame so it cannot move focus in
+  // the middle of a later check.
+  await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 };
 const moveBobUp = () => moveUp("Bob");
 
