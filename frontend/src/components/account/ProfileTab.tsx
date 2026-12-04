@@ -393,13 +393,6 @@ function UserAccount() {
                       ? "None (demo account)"
                       : user.email || "Not available"}
                   </p>
-                  {user.location && (
-                    <p className="text-gray-600">
-                      <span className="font-medium">Location:</span>{" "}
-                      {user.location.latitude.toFixed(4)},{" "}
-                      {user.location.longitude.toFixed(4)}
-                    </p>
-                  )}
                 </div>
 
                 {/* Action Buttons */}

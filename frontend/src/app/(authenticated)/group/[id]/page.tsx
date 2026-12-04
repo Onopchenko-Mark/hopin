@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useGroupStore } from "@/stores/GroupStore";
-import { X } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -49,16 +49,19 @@ export default function GroupPage() {
         {/* Control Panel */}
         {isDriver ? <DriverControls /> : <PassengerControls />}
 
-        {/* Leave group button */}
+        {/* An exit icon, labelled where there is room, as an X would read
+            as closing the map */}
         <div className="absolute right-4 top-4 z-20 md:right-6 md:top-6">
           <button
             aria-label="Leave group"
-            className="h-fit aspect-square p-2 bg-surface rounded-full shadow-md hover:bg-gray-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
+            title="Leave group"
+            className="flex items-center gap-2 p-2 md:px-4 bg-surface rounded-full shadow-md font-body font-semibold text-gray-700 hover:bg-gray-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
             onClick={leave}
             disabled={busy}
             aria-busy={busy}
           >
-            <X className="w-6 h-6 text-gray-600" />
+            <LogOut aria-hidden className="w-6 h-6 md:w-5 md:h-5" />
+            <span className="max-md:hidden">Leave</span>
           </button>
         </div>
         {dialog}

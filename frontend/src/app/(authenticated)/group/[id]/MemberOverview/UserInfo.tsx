@@ -10,14 +10,17 @@ import { avatarSrc } from "@/lib/avatar";
 import SupporterCrown from "@/components/SupporterCrown";
 import RemoveMemberButton from "./RemoveMemberButton";
 
-// noLocation says what a missing location means where the member is shown;
-// removable offers the owner a Remove button (in the member list only)
+// subtitle goes under the name, or noLocation (what a missing location means
+// there) when the member has none; removable offers the owner a Remove
+// button (in the member list only)
 const UserInfo = ({
   user,
+  subtitle,
   noLocation = "Location not shared",
   removable = false,
 }: {
   user: User | null;
+  subtitle?: string;
   noLocation?: string;
   removable?: boolean;
 }) => {
@@ -28,6 +31,7 @@ const UserInfo = ({
   const isCurrentUser = curUser?.id === user.id;
   const displayName = isCurrentUser ? "You" : user.name || "Guest";
   const avatar = avatarSrc(user.avatar);
+  const note = user.location ? subtitle : noLocation;
 
   return (
     <div className="w-full flex justify-between items-center">
@@ -49,9 +53,7 @@ const UserInfo = ({
             {displayName}
             {user.isSupporter && <SupporterCrown />}
           </div>
-          {!user.location && (
-            <div className="label text-gray-500">{noLocation}</div>
-          )}
+          {note && <div className="label text-gray-500">{note}</div>}
         </div>
       </div>
       <div className="flex gap-2 items-center">

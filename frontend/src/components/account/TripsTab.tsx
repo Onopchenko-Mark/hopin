@@ -4,14 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { ChevronRight } from "lucide-react";
 import Button from "@/components/buttons/Button";
-import {
-  ShareStatusBadge,
-  formatDate,
-  formatKm,
-} from "@/components/trips/TripParts";
+import { ShareStatusBadge, formatKm } from "@/components/trips/TripParts";
+import { formatDate } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { loadTrips, useTripStore } from "@/stores/TripStore";
-import { TripListItem } from "@/types/trip";
+import { ShareStatus, TripListItem } from "@/types/trip";
 import EmptyState from "@/components/EmptyState";
 import { useGroupStore } from "@/stores/GroupStore";
 import { openAccount } from "@/lib/accountModal";
@@ -19,22 +16,34 @@ import { openAccount } from "@/lib/accountModal";
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Could not load your trips.";
 
-// Riders' shares from the driver's side: how many are paid, and how many
-// riders say they paid
+// Riders' shares from the driver's side, by status: the ones a rider marked
+// paid come first, as they wait for the driver to confirm them
 const DriverSummary = ({ trip }: { trip: TripListItem }) => {
-  const confirmed = trip.shares.filter((s) => s.status === "confirmed").length;
-  const marked = trip.shares.filter((s) => s.status === "marked_paid").length;
+  const count = (status: ShareStatus) =>
+    trip.shares.filter((s) => s.status === status).length;
+  const [marked, unpaid, paid] = [
+    count("marked_paid"),
+    count("unpaid"),
+    count("confirmed"),
+  ];
   if (trip.shares.length === 0) {
     return <span className="text-gray-600">Nobody owes anything</span>;
   }
+  if (paid === trip.shares.length) {
+    return <span className="text-gray-700">All paid</span>;
+  }
+  const rest = [unpaid > 0 && `${unpaid} unpaid`, paid > 0 && `${paid} paid`]
+    .filter(Boolean)
+    .join(", ");
   return (
     <span className="text-gray-700">
-      {confirmed} of {trip.shares.length} paid
       {marked > 0 && (
         <strong className="text-amber-900">
-          , {marked} marked paid by {marked === 1 ? "a rider" : "riders"}
+          {marked} awaiting your confirmation
         </strong>
       )}
+      {marked > 0 && rest && ", "}
+      {rest}
     </span>
   );
 };

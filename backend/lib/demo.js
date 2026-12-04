@@ -106,6 +106,35 @@ function demoRoute(visitor, riders) {
   };
 }
 
+// Toronto's wall clock at a moment, as numbers
+const torontoClock = (at) =>
+  Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Toronto",
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+    })
+      .formatToParts(at)
+      .map((p) => [p.type, Number(p.value)]),
+  );
+
+// 5:30 pm the day before in Toronto, where the riders are, so that the past
+// trip has a plausible time whenever the demo starts
+export function yesterdayEvening(now) {
+  const today = torontoClock(now);
+  const guess = Date.UTC(today.year, today.month - 1, today.day - 1, 17, 30);
+  // Toronto's offset from UTC at that time
+  const wall = torontoClock(guess);
+  const offset =
+    Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) -
+    guess;
+  return new Date(guess - offset);
+}
+
 // Creates a demo: the visitor, owner and driver of a group with the riders,
 // its route, and a finished trip whose split one rider has marked paid.
 // Returns { visitor }, { refused: "full" } while MAX_LIVE_DEMOS demos are
@@ -186,7 +215,7 @@ export async function createDemo(client) {
       riderIds: people.filter((p) => !p.isDriver).map((p) => p.id),
       ...PAST_TRIP,
     });
-    const startedAt = new Date(now - DEMO_LIFETIME_MS);
+    const startedAt = yesterdayEvening(now);
     await tx.trip.create({
       data: {
         ...snapshot,

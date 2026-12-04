@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatDate } from "@/components/trips/TripParts";
+import { formatDate } from "@/lib/dates";
 import type { Participant, ShareStatus } from "@/types/trip";
 import { shareActions, shareNotice } from "./shares";
 

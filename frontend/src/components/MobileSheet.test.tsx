@@ -58,6 +58,20 @@ test("it is closed on its first paint, showing only the peek", () => {
   expect(sheet().style.transform).toContain("translateY(388px)");
 });
 
+test("one that starts open stays open until collapsed", async () => {
+  reduceMotion = true;
+  render(<MobileSheet startOpen>x</MobileSheet>);
+  const handle = screen.getByRole("button", { name: "Collapse panel" });
+  expect(handle.getAttribute("aria-expanded")).toBe("true");
+  height = 560;
+  act(resized);
+  await nextFrame();
+  expect(sheet().style.transform).not.toContain("translateY");
+  fireEvent.click(handle);
+  await nextFrame();
+  expect(sheet().style.transform).toContain("translateY(488px)");
+});
+
 test("while closed it follows its content's height", async () => {
   show();
   height = 560;

@@ -10,7 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { useTripStore } from "@/stores/TripStore";
-import type { TripListItem } from "@/types/trip";
+import type { ShareStatus, TripListItem } from "@/types/trip";
 import TripsPage, { backToTrips } from "./TripsTab";
 
 vi.mock("@/lib/apis/tripAPI", () => ({ tripApi: { list: vi.fn() } }));
@@ -43,6 +43,37 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   window.history.replaceState(null, "", "/");
+});
+
+test("a driver's trip counts the shares by what is left to do", async () => {
+  const share = (status: ShareStatus) => ({
+    participantId: status,
+    userId: null,
+    name: "Rider",
+    amountCents: 100,
+    status,
+  });
+  const drove = (...statuses: ShareStatus[]): TripListItem => ({
+    ...item(statuses.join() || "none"),
+    isDriver: true,
+    shares: statuses.map(share),
+  });
+  vi.mocked(tripApi.list).mockResolvedValue({
+    trips: [
+      drove("marked_paid", "unpaid", "unpaid"),
+      drove("confirmed", "unpaid"),
+      drove("confirmed", "confirmed"),
+      drove(),
+    ],
+    nextCursor: null,
+  });
+  render(<TripsPage />);
+  await act(async () => {});
+  const summary = (i: number) => rows()[i].textContent;
+  expect(summary(0)).toContain("1 awaiting your confirmation, 2 unpaid");
+  expect(summary(1)).toContain("1 unpaid, 1 paid");
+  expect(summary(2)).toContain("All paid");
+  expect(summary(3)).toContain("Nobody owes anything");
 });
 
 test("a fresh open loads the first page", async () => {

@@ -7,12 +7,6 @@ export const formatKm = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
 export const formatMinutes = (seconds: number) =>
   `${seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0} min`;
 
-export const formatDate = (iso: string) =>
-  new Date(iso).toLocaleString("en-CA", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-
 // A participant in their member color; a deleted account has none. A long
 // name is cut short, with the full one on hover.
 export const MemberChip = ({

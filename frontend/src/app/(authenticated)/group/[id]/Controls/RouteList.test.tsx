@@ -140,8 +140,8 @@ test("lists pickups, then drop-offs with the driver's own last", () => {
   );
   render(<RouteList />);
   expect(rows()).toEqual([
-    "Ann",
-    "Bob",
+    "AnnPick up",
+    "BobPick up",
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
@@ -162,11 +162,11 @@ test("a new member's stops are added and the route can be regenerated", async ()
   const cy = member("Cy", "Museum");
   setGroup([dan, ann, bob, cy]);
   expect(rows()).toEqual([
-    "Ann",
-    "Bob",
+    "AnnPick up",
+    "BobPick up",
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
-    "Cy",
+    "CyPick up",
     "MuseumDrop off Cy",
   ]);
 
@@ -239,7 +239,7 @@ test("a member without a location is listed but marked as not on the route", () 
   render(<RouteList />);
   // Not a checkpoint, so last
   expect(rows()).toEqual([
-    "Ann",
+    "AnnPick up",
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
     "BobNo location yet, not on the route",
@@ -262,7 +262,7 @@ test("a member without a location is listed but marked as not on the route", () 
 test("a member who leaves takes their stops along", () => {
   render(<RouteList />);
   setGroup([dan, bob]);
-  expect(rows()).toEqual(["Bob", "AirportDrop off Dan"]);
+  expect(rows()).toEqual(["BobPick up", "AirportDrop off Dan"]);
   expect(screen.getByText("Update route")).toBeTruthy();
 });
 
@@ -285,9 +285,13 @@ const layOutRows = () =>
         : 0;
       return DOMRect.fromRect({ x: 0, y: i * 50, width: 300, height: 40 });
     });
-const pressKey = (code: string, el: Element | Document = document) =>
+// Keys go to the focused element, as for a keyboard user. A drag handle
+// without focus would get it back from dnd-kit a frame after the drop,
+// taking it from wherever a test has put it by then.
+const pressKey = (code: string, el?: HTMLElement) =>
   act(async () => {
-    fireEvent.keyDown(el, { code });
+    el?.focus();
+    fireEvent.keyDown(el ?? document, { code });
     // A picked-up stop listens for keys from the next task on
     await new Promise((resolve) => setTimeout(resolve));
   });
@@ -307,8 +311,8 @@ test("the driver's order survives a member update", async () => {
   render(<RouteList />);
   await moveBobUp();
   expect(rows()).toEqual([
-    "Bob",
-    "Ann",
+    "BobPick up",
+    "AnnPick up",
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
@@ -316,8 +320,8 @@ test("the driver's order survives a member update", async () => {
 
   setGroup([dan, ann, { ...bob, location: { latitude: 1, longitude: 1 } }]);
   expect(rows()).toEqual([
-    "Bob",
-    "Ann",
+    "BobPick up",
+    "AnnPick up",
     "LibraryDrop off Ann",
     "AirportDrop off Dan",
   ]);
@@ -373,8 +377,8 @@ describe("a reorder saved", () => {
     expect(screen.getByText("Update route")).toBeTruthy();
     expect(screen.queryByText("Start trip")).toBeNull();
     expect(rows()).toEqual([
-      "Bob",
-      "Ann",
+      "BobPick up",
+      "AnnPick up",
       "LibraryDrop off Ann",
       "AirportDrop off Dan",
     ]);
@@ -400,21 +404,29 @@ describe("a reorder saved", () => {
     expect(screen.getByText("Start trip")).toBeTruthy();
   });
 
-  test("focus moves on to Start trip once the disabled update is saved", async () => {
-    let resolve: (saved: boolean) => void = () => {};
-    vi.mocked(createGroupRoute).mockReturnValue(
-      new Promise((r) => (resolve = r)),
-    );
-    const button = screen.getByRole("button", { name: "Update route" });
-    act(() => button.focus());
-    await update();
-    // A browser may move focus off the disabled button, to the group
-    act(() => button.parentElement!.focus());
-    await act(async () => resolve(true));
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Start trip" }),
-    );
-  });
+  // A browser moves focus off the disabled button: Chrome to <body>, others
+  // possibly to the group around it
+  test.each([
+    ["body", (button: HTMLElement) => button.blur()],
+    ["group", (button: HTMLElement) => button.parentElement!.focus()],
+  ])(
+    "focus moves on to Start trip once the disabled update is saved (focus on the %s)",
+    async (_, moveOff) => {
+      let resolve: (saved: boolean) => void = () => {};
+      vi.mocked(createGroupRoute).mockReturnValue(
+        new Promise((r) => (resolve = r)),
+      );
+      const button = screen.getByRole("button", { name: "Update route" });
+      act(() => button.focus());
+      await update();
+      expect(document.activeElement).toBe(button);
+      act(() => moveOff(button));
+      await act(async () => resolve(true));
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Start trip" }),
+      );
+    },
+  );
 
   test("a reorder made while saving still needs its own update", async () => {
     let resolve: (saved: boolean) => void = () => {};
@@ -898,7 +910,7 @@ test("a driver alone with nowhere to go sees how stops arrive", () => {
   expect(screen.queryByText("Update route")).toBeNull();
   // The list comes back once a rider joins
   setGroup([{ ...dan, destination: null }, ann]);
-  expect(rows()).toEqual(["Ann", "LibraryDrop off Ann"]);
+  expect(rows()).toEqual(["AnnPick up", "LibraryDrop off Ann"]);
 });
 
 test("the owner removes members from the member list, not the route", () => {

@@ -1,4 +1,4 @@
-import { formatDate } from "@/components/trips/TripParts";
+import { formatDate } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { Participant, ShareStatus, ShareUpdate } from "@/types/trip";
 

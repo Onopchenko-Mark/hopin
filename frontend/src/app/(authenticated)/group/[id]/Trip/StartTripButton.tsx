@@ -7,9 +7,13 @@ import { focusMain } from "@/components/Dialog";
 import { tripApi } from "@/lib/apis/tripAPI";
 import { setActiveTrip, useGroupStore } from "@/stores/GroupStore";
 
-// For the driver once the route is up to date: the trip starts from it, also
-// with nobody else on it yet
-export default function StartTripButton() {
+// Starts the trip from the route once it is up to date, even with nobody else
+// on it yet
+export default function StartTripButton({
+  ref,
+}: {
+  ref?: React.Ref<HTMLButtonElement>;
+}) {
   const groupId = useGroupStore((s) => s.group?.id);
   const [starting, setStarting] = useState(false);
 
@@ -32,6 +36,7 @@ export default function StartTripButton() {
 
   return (
     <Button
+      ref={ref}
       text={starting ? "Starting..." : "Start trip"}
       Icon={CarFront}
       className="px-5 py-2 text-base"

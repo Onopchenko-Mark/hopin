@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import clsx from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -79,24 +79,6 @@ function AccountDialog({
     nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
   }, []);
 
-  // On phones the tabs are a row that scrolls sideways with no scrollbar,
-  // so an edge with more tabs beyond it fades out
-  const [more, setMore] = useState({ start: false, end: false });
-  const measure = useCallback(() => {
-    const el = nav.current!;
-    const start = el.scrollLeft > 1;
-    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setMore((m) => (m.start === start && m.end === end ? m : { start, end }));
-  }, []);
-  useEffect(() => {
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(nav.current!);
-    return () => observer.disconnect();
-  }, [measure]);
-  const fade = `linear-gradient(to right, ${more.start ? "transparent, #000 2rem" : "#000"}, ${more.end ? "#000 calc(100% - 2rem), transparent" : "#000"})`;
-
   return (
     <Dialog
       labelledBy="account-title"
@@ -112,7 +94,9 @@ function AccountDialog({
       )}
     >
       <div className="flex h-full flex-col md:flex-row">
-        {/* On short wide screens the menu scrolls on its own */}
+        {/* On short wide screens the menu scrolls on its own. On phones the
+            tabs share one row, each with its label under its icon, so none
+            is cut off. */}
         <aside className="shrink-0 flex flex-col gap-2 border-b border-gray-200 bg-gray-100 pt-4 dark:bg-gray-50 md:min-h-0 md:w-60 md:gap-6 md:overflow-y-auto md:border-b-0 md:border-r md:p-4 md:pt-6">
           {/* On phones Sign out sits here, not at the end of the tab row */}
           <div className="flex items-center justify-between gap-2 pr-3 md:pr-0">
@@ -122,15 +106,7 @@ function AccountDialog({
           <nav
             ref={nav}
             aria-label="Account"
-            onScroll={measure}
-            data-more-start={more.start || undefined}
-            data-more-end={more.end || undefined}
-            style={
-              more.start || more.end
-                ? { maskImage: fade, WebkitMaskImage: fade }
-                : undefined
-            }
-            className="flex flex-1 scroll-px-8 gap-1 overflow-x-auto px-3 pb-3 pt-1 scrollbar-hidden md:flex-col md:overflow-visible md:p-0"
+            className="grid flex-1 auto-cols-fr grid-flow-col gap-0.5 px-2 pb-3 pt-1 md:flex md:gap-1 md:flex-col md:p-0"
           >
             {TABS.map(({ id, label, Icon }) => (
               <button
@@ -139,7 +115,7 @@ function AccountDialog({
                 aria-current={id === tab ? "page" : undefined}
                 onClick={() => openAccount(id)}
                 className={clsx(
-                  "relative flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 font-body text-base",
+                  "relative flex min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-center font-body text-[11px] leading-tight hyphens-auto wrap-anywhere md:flex-row md:gap-3 md:px-3 md:text-left md:text-base md:whitespace-nowrap",
                   id === tab
                     ? "bg-surface font-semibold text-gray-900 shadow-xs md:before:absolute md:before:inset-y-2 md:before:left-0 md:before:w-[3px] md:before:rounded-full md:before:bg-orange-600"
                     : "text-gray-600 hover:bg-surface/60 hover:text-gray-900",

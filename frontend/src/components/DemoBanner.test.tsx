@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useUserStore } from "@/stores/UserStore";
+import { formatDate } from "@/lib/dates";
 import DemoBanner from "./DemoBanner";
 
 afterEach(() => {
@@ -25,13 +26,12 @@ test("a demo visitor sees when the demo is deleted and can end it to sign up", (
     signingOut: false,
   });
   render(<DemoBanner />);
-  const when = new Date(expiresAt).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  expect(screen.getByRole("status").textContent).toContain(
-    `This is a demo account. On ${when} it and everything in it will be deleted.`,
+  const text = screen.getByRole("status").textContent;
+  expect(text).toContain(
+    `This is a demo account. On ${formatDate(expiresAt)} it and everything in it will be deleted.`,
   );
+  // And what to try
+  expect(text).toMatch(/drag a stop .* see the fare split\./);
   fireEvent.click(screen.getByRole("button", { name: /sign up/ }));
   expect(signOut).toHaveBeenCalledExactlyOnceWith("/signup");
 });
@@ -51,10 +51,7 @@ test("ending the demo shows that it is under way and cannot be clicked again", (
   expect(signOut).not.toHaveBeenCalled();
 });
 
-test("a locale whose time ends in a period shows no double period", () => {
-  vi.spyOn(Date.prototype, "toLocaleString").mockReturnValue(
-    "Dec 3, 2026, 3:15 p.m.",
-  );
+test("a time that ends in a period shows no double period", () => {
   useUserStore.setState({
     user: { id: "v", name: "Visitor", color: "red", demoExpiresAt: expiresAt },
     signOut,
@@ -62,7 +59,7 @@ test("a locale whose time ends in a period shows no double period", () => {
   });
   render(<DemoBanner />);
   const text = screen.getByRole("status").textContent;
-  expect(text).toContain("Dec 3, 2026, 3:15 p.m.");
+  expect(text).toMatch(/[ap]\.m\. it/);
   expect(text).not.toContain("..");
 });
 

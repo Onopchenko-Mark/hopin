@@ -20,6 +20,7 @@ import {
   MAX_LIVE_DEMOS,
   endDemo,
   sweepDemos,
+  yesterdayEvening,
 } from "../lib/demo.js";
 import {
   connectSocket,
@@ -83,6 +84,18 @@ const countRows = async () =>
   Object.fromEntries(
     await Promise.all(TABLES.map(async (t) => [t, await prisma[t].count()])),
   );
+
+test.each([
+  // Late at night, also when UTC is already a day further
+  ["2026-12-04T03:00:00Z", "2026-12-02T22:30:00.000Z"],
+  // Just after midnight in Toronto
+  ["2026-12-03T05:01:00Z", "2026-12-02T22:30:00.000Z"],
+  // Summer time, and the day the clocks went forward
+  ["2026-07-15T12:00:00Z", "2026-07-14T21:30:00.000Z"],
+  ["2026-03-09T04:30:00Z", "2026-03-08T21:30:00.000Z"],
+])("a demo started at %s has its past trip at %s", (now, expected) => {
+  expect(yesterdayEvening(Date.parse(now)).toISOString()).toBe(expected);
+});
 
 describe("starting a demo", () => {
   test("creates the visitor's ready-made group, route and finished trip", async () => {
@@ -169,6 +182,18 @@ describe("starting a demo", () => {
     expect(trips.body.trips).toHaveLength(1);
     const [trip] = trips.body.trips;
     expect(trip.isDriver).toBe(true);
+    // At 5:30 pm Toronto time the day before, and over by now
+    const started = new Date(trip.startedAt);
+    expect(
+      started.toLocaleTimeString("en-CA", {
+        timeZone: "America/Toronto",
+        hourCycle: "h23",
+      }),
+    ).toBe("17:30:00");
+    const ago = Date.now() - started.getTime();
+    expect(ago).toBeGreaterThan(6 * 3600_000);
+    expect(ago).toBeLessThan(DEMO_LIFETIME_MS + 18 * 3600_000);
+    expect(new Date(trip.finishedAt).getTime()).toBeLessThan(Date.now());
     expect(trip.shares.map((s) => [s.name, s.status])).toEqual([
       ["Maya Chen", "marked_paid"],
       ["Sam Okafor", "unpaid"],

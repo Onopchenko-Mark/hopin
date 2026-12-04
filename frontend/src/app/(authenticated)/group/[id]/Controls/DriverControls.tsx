@@ -65,7 +65,8 @@ export default function DriverControls() {
         {compassButton}
         <TripBanner />
       </ControlsLayout>
-      <MobileSheet>{panel}</MobileSheet>
+      {/* Open, so the route and Start trip show without a swipe */}
+      <MobileSheet startOpen>{panel}</MobileSheet>
     </>
   ) : (
     <ControlsLayout>

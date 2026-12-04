@@ -5,7 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import toast from "react-hot-toast";
 import Button from "@/components/buttons/Button";
 import TripBreakdown from "@/components/trips/TripBreakdown";
-import { formatDate } from "@/components/trips/TripParts";
+import { formatDate } from "@/lib/dates";
 import { loadTrip, updateShare, useTripStore } from "@/stores/TripStore";
 import { useUserStore } from "@/stores/UserStore";
 import { shareActions } from "@/lib/shares";

@@ -54,7 +54,7 @@ test("the menu scrolls on its own and holds Sign out", () => {
   expect(buttons.every((b) => aside.contains(b))).toBe(true);
 });
 
-test("on phones Sign out sits outside the scrolling tab row", () => {
+test("on phones Sign out sits outside the tab row", () => {
   show();
   const nav = screen.getByRole("navigation", { name: "Account" });
   const [phone, wide] = screen.getAllByRole("button", { name: "Sign out" });
@@ -84,25 +84,15 @@ test("while signing out each Sign out says so and cannot be clicked", () => {
   expect(buttons.every((b) => b.hasAttribute("disabled"))).toBe(true);
 });
 
-test("the tab row fades at an edge with more tabs beyond it", () => {
+// jsdom does no layout, so this guards the classes that fit every tab in
+// one row on phones instead of a row that scrolls out of sight
+test("on phones the tabs share the row without scrolling", () => {
   show();
   const nav = screen.getByRole("navigation", { name: "Account" });
-  const size = (prop: string, value: number) =>
-    Object.defineProperty(nav, prop, { configurable: true, value });
-  size("clientWidth", 300);
-  size("scrollWidth", 700);
-  fireEvent.scroll(nav, { target: { scrollLeft: 0 } });
-  expect(nav.dataset.moreEnd).toBe("true");
-  expect(nav.dataset.moreStart).toBeUndefined();
-  expect(nav.style.maskImage).toContain("transparent");
-  fireEvent.scroll(nav, { target: { scrollLeft: 400 } });
-  expect(nav.dataset.moreStart).toBe("true");
-  expect(nav.dataset.moreEnd).toBeUndefined();
-  size("scrollWidth", 300);
-  fireEvent.scroll(nav, { target: { scrollLeft: 0 } });
-  expect(nav.dataset.moreStart).toBeUndefined();
-  expect(nav.dataset.moreEnd).toBeUndefined();
-  expect(nav.style.maskImage).toBe("");
+  expect(nav.className.split(" ")).toEqual(
+    expect.arrayContaining(["grid", "grid-flow-col", "auto-cols-fr"]),
+  );
+  expect(nav.className).not.toContain("overflow-x-auto");
 });
 
 test("the tab is titled after the modal while it is open", () => {

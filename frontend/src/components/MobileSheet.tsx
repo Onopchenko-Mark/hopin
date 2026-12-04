@@ -10,22 +10,25 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 // How much of a closed sheet shows: the handle and the panel's header
 const PEEK = 72;
 
-// A bottom sheet for phones. It starts closed, so the map stays visible, and
-// it moves only by its handle, so the lists inside can scroll and be dragged.
+// A bottom sheet for phones. It starts closed so the map stays visible, or
+// open when its content is what the user acts on first. It moves only by its
+// handle, so the lists inside can scroll and be dragged.
 export default function MobileSheet({
   children,
+  startOpen = false,
 }: {
   children: React.ReactNode;
+  startOpen?: boolean;
 }) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const controls = useDragControls();
   const y = useMotionValue(0);
   const [closedY, setClosedY] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const openRef = useRef(open);
   const dragged = useRef(false);
 
-  // The sheet is closed before its first paint, and the closed position
+  // A closed sheet is closed before its first paint, and the closed position
   // then follows its height as its content changes
   useLayoutEffect(() => {
     const sheet = sheetRef.current!;

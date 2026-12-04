@@ -2,8 +2,10 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { useUserStore } from "@/stores/UserStore";
+import { formatDate } from "@/lib/dates";
 
-// Says that a demo visitor's account is temporary and how to get a real one
+// Says that a demo visitor's account is temporary and how to get a real one,
+// and what to try meanwhile
 export default function DemoBanner() {
   const expiresAt = useUserStore((s) => s.user?.demoExpiresAt);
   const signOut = useUserStore((s) => s.signOut);
@@ -31,18 +33,15 @@ export default function DemoBanner() {
 
   if (!expiresAt) return null;
 
-  const when = new Date(expiresAt).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
   return (
     <div
       ref={ref}
       role="status"
       className="relative z-40 w-full bg-orange-100 text-orange-950 text-sm text-center px-4 py-2"
     >
-      {/* The date is mid-sentence: some locales end it in a period ("p.m.") */}
-      This is a demo account. On {when} it and everything in it will be deleted.{" "}
+      {/* No period after the date, because its "p.m." already ends in one */}
+      This is a demo account. On {formatDate(expiresAt)} it and everything in it
+      will be deleted.{" "}
       <button
         type="button"
         className="font-semibold underline underline-offset-2 hover:text-orange-700 disabled:cursor-wait disabled:no-underline disabled:opacity-60"
@@ -52,6 +51,10 @@ export default function DemoBanner() {
       >
         {ending ? "Ending the demo..." : "End the demo and sign up"}
       </button>
+      <span className="block">
+        Try it: drag a stop to reorder, update the route, then start and finish
+        the trip to see the fare split.
+      </span>
     </div>
   );
 }
