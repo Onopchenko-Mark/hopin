@@ -60,9 +60,10 @@ export const newPasswordSchema = text()
   .regex(/\d/, "must include a number")
   .regex(/[@$!%*?&]/, "must include one of @$!%*?&");
 
-// An encoded polyline uses only the characters "?" to "~", and each value ends
-// with one from "?" to "^". Two points take at least four of them.
-const POLYLINE = /^[?-~]{3,}[?-^]$/;
+// An encoded polyline uses only the characters "?" to "~" (ASCII 63 to 126),
+// and each value ends with one from "?" to "^" (63 to 94). Two points take at
+// least four of them.
+const POLYLINE = /^[\x3F-\x7E]{3,}[\x3F-\x5E]$/;
 
 // Whether a polyline6 decodes to 2 to maxPoints points that are all on the
 // earth, so a client can fit the map to it. Each value is a run of 5-bit
