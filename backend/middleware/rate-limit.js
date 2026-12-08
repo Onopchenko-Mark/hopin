@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import redisClient from "../lib/redis.js";
 import { clientKey } from "../lib/client-key.js";
 import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
+import { MemoryStore } from "express-rate-limit";
 import { logger } from "../lib/logger.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -178,3 +179,14 @@ export async function resetFailAttempts(req) {
     counted || rl.byIP.reward(rl.ipKey),
   ]);
 }
+
+// A store for the API request limit in app.js. resetApiLimits clears every
+// one; the tests call it before each test.
+const apiLimitStores = new Set();
+export function apiLimitStore() {
+  const store = new MemoryStore();
+  apiLimitStores.add(store);
+  return store;
+}
+export const resetApiLimits = () =>
+  apiLimitStores.forEach((store) => store.resetAll());
