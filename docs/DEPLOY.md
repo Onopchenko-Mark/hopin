@@ -16,6 +16,13 @@ How HopIn runs in production at https://gohopin.dev (API on `api.gohopin.dev`), 
 
 Production is one server shared with other projects. The server itself (Docker, the `deploy` user, SSH hardening and a shared reverse proxy) is set up by the portfolio-server repository, not by HopIn: [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy) on ports 80 and 443 routes each request by host name, and [acme-companion](https://github.com/nginx-proxy/acme-companion) obtains and renews Let's Encrypt certificates. The proxy creates the Docker network `proxy`; HopIn is one app that joins it. Nothing is built on the server: GitHub Actions builds the images and the server pulls them.
 
+portfolio-server is a private companion repository, so this is what it sets up:
+
+- `bootstrap.sh` installs Docker Engine (with container logs capped at three files of 10 MB), daily unattended security updates and, if there is none, a 2 GB swapfile.
+- It creates the passwordless `deploy` user in the `docker` group that every app's CI logs in as, and turns off SSH password and root logins.
+- It runs nginx-proxy and acme-companion from `/srv/proxy`, which creates the shared `proxy` network; only the proxy publishes ports (80 and 443).
+- `add-app.sh <app> <public key>` creates `/srv/<app>` and `/srv/<app>/backups` for `deploy`, adds the key with the `restrict` option (no terminal or port forwarding) and prints the `known_hosts` line CI pins.
+
 `compose.prod.yaml` is HopIn itself, from `ghcr.io/onopchenko-mark/hopin-frontend` and `hopin-backend` at version `IMAGE_TAG`, with Postgres 17 and Redis (password protected, with an append-only file) in named volumes and uploaded avatars in the `uploads` volume. A one-shot `migrate` service runs `prisma migrate deploy` before the backend starts. Only the two app containers join the `proxy` network, and no container publishes a port. Each container keeps at most three log files of 10 MB. Every setting comes from `.env.prod`; `.env.prod.example` explains each one.
 
 Both images are multi-stage builds that run as the unprivileged `node` user, with a Docker healthcheck. The backend has two status routes:
@@ -44,7 +51,7 @@ Only one release runs at a time, in push order: a newer push waits for the runni
 
 ## Uptime check
 
-`.github/workflows/uptime.yml` checks the same two addresses every 30 minutes (and from the Actions tab). A failed run is the alert: GitHub emails it to whoever last changed the schedule. GitHub turns off scheduled workflows after 60 days without activity in the repository; Actions > Uptime > Enable workflow turns it back on.
+`.github/workflows/uptime.yml` checks the same two addresses on a 30-minute schedule (and from the Actions tab). GitHub runs schedules best-effort, so in practice the checks can be hours apart; every release also checks both addresses after it deploys. A failed run is the alert: GitHub emails it to whoever last changed the schedule. GitHub turns off scheduled workflows after 60 days without activity in the repository; Actions > Uptime > Enable workflow turns it back on.
 
 Both workflows name the production addresses, so a fork changes them there.
 
