@@ -103,7 +103,7 @@ test("a changed name makes leaving ask, until it is saved or undone", async () =
 
 test("a long name and email wrap inside the pane", () => {
   fireEvent.click(screen.getByText("Cancel"));
-  const email = "christopher.alexander.montgomery@studentmail.utoronto.ca";
+  const email = "a.very.long.address.for.wrapping.in.the.pane@example.com";
   act(() =>
     useUserStore.setState({
       user: { id: "u1", name: "x".repeat(60), email } as User,
