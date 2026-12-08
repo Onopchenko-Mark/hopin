@@ -87,6 +87,8 @@ Changes are written through the REST API, then broadcast to the group's Socket.I
 You need Docker with Compose 2.24 or later and a free [Mapbox access token](https://account.mapbox.com/access-tokens/).
 
 ```bash
+git clone https://github.com/Onopchenko-Mark/hopin.git
+cd hopin
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 # edit frontend/.env and set NEXT_PUBLIC_MAPBOX_TOKEN
