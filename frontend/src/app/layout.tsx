@@ -15,8 +15,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: APP_TITLE, template: "%s | HopIn" },
   description: APP_DESCRIPTION,
+  // "./" resolves against each page's own path, so every page is its own
+  // canonical URL and og:url rather than all of them pointing at the home page
+  alternates: { canonical: "./" },
   openGraph: {
     type: "website",
+    url: "./",
     siteName: "HopIn",
     title: APP_TITLE,
     description: APP_DESCRIPTION,
