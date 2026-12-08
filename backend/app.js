@@ -146,6 +146,7 @@ export function createApp({ apiLimit = API_LIMIT } = {}) {
       store: apiLimitStore(),
       standardHeaders: "draft-8",
       legacyHeaders: false,
+      ipv6Subnet: 64, // an IPv6 client is its /64, as in lib/client-key.js
       message: { error: "Too many requests. Try again in a minute." },
       validate: { xForwardedForHeader: false },
     }),

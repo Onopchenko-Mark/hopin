@@ -78,7 +78,7 @@ Changes are written through the REST API, then broadcast to the group's Socket.I
 - **Browser security:** a Content-Security-Policy with a fresh nonce per page and `strict-dynamic` (no `unsafe-inline` scripts), `frame-ancestors 'none'`, HSTS and `nosniff`.
 - **Auth:** the server verifies Google ID tokens (audience and verified email). Every API token has an id in Redis, so sign-out and account deletion revoke it at once, for REST and sockets alike.
 - **Concurrency:** group changes run in transactions that lock rows in one order (the group, then its members), so parallel joins, leaves and account deletions do not deadlock. The tests run them against each other.
-- **Rate limiting:** Redis-backed limits per IP and per account. A request reserves its attempt before it runs, so parallel guesses get no more tries than sequential ones. Every API request except the health checks also counts toward 600 a minute per client address.
+- **Rate limiting:** Redis-backed limits per IP and per account. A request reserves its attempt before it runs, so parallel guesses get no more tries than sequential ones. On top of that, every API request except the health checks and CORS preflights counts toward an in-memory limit of 600 a minute per client address.
 - **Stripe webhook:** the signature is checked against the raw body, events are deduplicated by id in Redis, and a Checkout Session can be stored only once, so a redelivered event records nothing twice.
 - **Fare math:** shares are whole cents. Riders' shares are rounded down and the driver absorbs the remainder, so the shares always add up to the total.
 
