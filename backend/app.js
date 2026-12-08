@@ -91,8 +91,8 @@ export function createApp() {
       // Off in development, because it blocks the dev server's cross-origin
       // resources
       crossOriginEmbedderPolicy: process.env.NODE_ENV === "production",
-      // Helmet's default HSTS header (one year, subdomains) is kept; browsers
-      // ignore it over plain http, so local development is unaffected
+      // nginx-proxy sends HSTS in production; a second header would duplicate it
+      strictTransportSecurity: false,
     }),
   );
 
