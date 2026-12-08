@@ -1,5 +1,6 @@
 {
-  "name": "hopin",
+  "name": "hopin-frontend",
+  "description": "HopIn web app: Next.js frontend with NextAuth and Mapbox",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",

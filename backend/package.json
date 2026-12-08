@@ -1,5 +1,6 @@
 {
-  "name": "backend",
+  "name": "hopin-backend",
+  "description": "HopIn API: Express REST and Socket.IO server with Prisma, Postgres and Redis",
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
@@ -20,8 +21,6 @@
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
-  "author": "",
-  "description": "",
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
