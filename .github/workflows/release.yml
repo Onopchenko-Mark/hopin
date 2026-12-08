@@ -124,7 +124,9 @@ jobs:
     needs: build
     if: github.event_name == 'push' || inputs.deploy
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: ${{ env.APP_URL }}
     permissions:
       contents: read
     steps:
