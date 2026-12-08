@@ -279,6 +279,29 @@ describe("client address", () => {
   });
 });
 
+describe("API request limit", () => {
+  test("caps each address per minute, but never the health checks", async () => {
+    const app = createApp({ apiLimit: 2 });
+    const get = (path, ip = "203.0.113.1") =>
+      request(app).get(path).set("X-Forwarded-For", ip);
+    for (let i = 0; i < 2; i++) {
+      expect((await get("/api/nothing")).status).toBe(404);
+    }
+    const blocked = await get("/api/nothing");
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({
+      error: "Too many requests. Try again in a minute.",
+    });
+    expect(blocked.headers["ratelimit-policy"]).toMatch(/q=2; w=60/);
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i++) {
+      expect((await get("/api/health")).status).toBe(200);
+      expect((await get("/api/ready")).status).toBe(200);
+    }
+    expect((await get("/api/nothing", "203.0.113.2")).status).toBe(404);
+  });
+});
+
 describe("profile update rate limit", () => {
   const patchName = (u, name, id = u.user.id) =>
     request(srv.server)

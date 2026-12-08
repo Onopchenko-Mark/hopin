@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import { authRouter } from "./routes/auth-router.js";
 import { userRouter } from "./routes/user-router.js";
 import { donationRouter } from "./routes/donation-router.js";
@@ -11,6 +12,7 @@ import { tripRouter } from "./routes/trip-router.js";
 import { STRIPE_ENABLED } from "./lib/stripe.js";
 import { AVATAR_DIR, AVATAR_URL_PATH } from "./lib/avatars.js";
 import { errorHandler, notFound } from "./middleware/error-handler.js";
+import { apiLimitStore } from "./middleware/rate-limit.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import redisClient from "./lib/redis.js";
@@ -28,9 +30,13 @@ const within = (ms, check) =>
     ),
   ]);
 
+// API requests per minute per client address: room for several people behind
+// one address sharing their position (each up to 120 a minute)
+export const API_LIMIT = 600;
+
 // Builds the Express app without listening or touching Redis, so tests can
 // mount it on their own http server. server.js does the listening.
-export function createApp() {
+export function createApp({ apiLimit = API_LIMIT } = {}) {
   const app = express();
 
   // One line per answered request, except the health checks Docker and the
@@ -96,23 +102,10 @@ export function createApp() {
     }),
   );
 
-  // Stripe signs the raw body, so the webhook gets it unparsed
-  if (STRIPE_ENABLED) {
-    app.use(
-      "/api/webhooks",
-      express.raw({ type: "application/json" }),
-      webhookRouter,
-    );
-  }
-
-  // CORS goes before the body parsers so that their errors (a body over the
-  // limit, malformed JSON) still reach the browser instead of showing up as a
-  // CORS failure. A full-resolution route of 10,000 points with 24 stops is
-  // about 45 KB, so the route endpoint gets more room than the rest of the API.
+  // CORS goes before the rate limit and the body parsers so that their errors
+  // (a 429, a body over the limit, malformed JSON) still reach the browser
+  // instead of showing up as a CORS failure
   app.use(cors(corsOptions));
-  app.put("/api/groups/:id/route", express.json({ limit: "512kb" }));
-  app.use(express.json({ limit: "100kb" }));
-  app.use(express.static("static"));
 
   // Liveness: the process answers
   app.get("/api/health", (req, res) => {
@@ -139,6 +132,42 @@ export function createApp() {
       version: VERSION,
     });
   });
+
+  // Every other API request counts against its client address (req.ip, as
+  // trust proxy above resolves it); preflights end in cors. After the health
+  // checks, so Docker and the uptime check are never turned away. One backend
+  // container runs, so an in-memory store is enough. Without a proxy the app
+  // ignores X-Forwarded-For on purpose, so that warning is off.
+  app.use(
+    "/api",
+    rateLimit({
+      windowMs: 60_000,
+      limit: apiLimit,
+      store: apiLimitStore(),
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+      message: { error: "Too many requests. Try again in a minute." },
+      validate: { xForwardedForHeader: false },
+    }),
+  );
+
+  // Stripe signs the raw body, so the webhook gets it unparsed. It is under
+  // the limit too: Stripe sends far fewer events than that, and retries a 429
+  // later with backoff.
+  if (STRIPE_ENABLED) {
+    app.use(
+      "/api/webhooks",
+      express.raw({ type: "application/json" }),
+      webhookRouter,
+    );
+  }
+
+  // A full-resolution route of 10,000 points with 24 stops is about 45 KB, so
+  // the route endpoint gets more room than the rest of the API
+  app.put("/api/groups/:id/route", express.json({ limit: "512kb" }));
+  app.use(express.json({ limit: "100kb" }));
+  app.use(express.static("static"));
+
   // Avatars are only ever images (jpeg and gif are names that uploads from
   // before avatars were re-encoded may have). Should a file get there that is
   // not, it must not run as a page on the API origin: other extensions are
