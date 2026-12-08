@@ -27,7 +27,8 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # Same images and credentials as compose.yaml
+    # Same versions and credentials as compose.yaml, by tag: Dependabot does not update
+    # service images here, so a pinned digest would fall behind the compose files
     services:
       postgres:
         image: postgres:17
