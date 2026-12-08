@@ -1,5 +1,6 @@
-# Checks every 30 minutes that production is up: the app loads and the API
-# is ready (Postgres and Redis answer). A failed run is the alert: GitHub
+# Checks that production is up: the app loads and the API is ready (Postgres
+# and Redis answer). Scheduled every 30 minutes, but GitHub runs schedules
+# best-effort, so runs can be hours apart. A failed run is the alert: GitHub
 # emails it to whoever last changed this schedule. Also runs from the Actions
 # tab.
 name: Uptime

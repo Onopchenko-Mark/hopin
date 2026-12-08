@@ -74,7 +74,7 @@ Changes are written through the REST API, then broadcast to the group's Socket.I
 - **Dependencies:** `npm audit` reports 0 advisories in all three packages (December 2026), and a high or critical one fails CI. Dependabot opens grouped updates weekly. Every GitHub Action is pinned to a commit SHA.
 - **Release:** a push to `main` reruns CI, builds both images, pushes them to GHCR and deploys over SSH with a pinned host key, then waits for the API to report the new commit as ready.
 - **Rollback:** if the new version does not come up healthy, the deploy script restarts the previous images and fails the job. Migrations are additive, so the previous version runs on the new schema.
-- **Operations:** a scheduled workflow checks the app and the API's readiness (Postgres and Redis) every 30 minutes. A nightly job backs up the database and avatars and keeps 14 days.
+- **Operations:** each deploy checks that the app loads and the API is ready (Postgres and Redis), and a scheduled workflow repeats the check on a 30-minute schedule that GitHub runs best-effort (often hours apart). A nightly job backs up the database and avatars and keeps 14 days.
 - **Browser security:** a Content-Security-Policy with a fresh nonce per page and `strict-dynamic` (no `unsafe-inline` scripts), `frame-ancestors 'none'`, HSTS and `nosniff`.
 - **Auth:** the server verifies Google ID tokens (audience and verified email). Every API token has an id in Redis, so sign-out and account deletion revoke it at once, for REST and sockets alike.
 - **Concurrency:** group changes run in transactions that lock rows in one order (the group, then its members), so parallel joins, leaves and account deletions do not deadlock. The tests run them against each other.
