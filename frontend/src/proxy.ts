@@ -8,12 +8,18 @@ const TOKEN_CHECK_TIMEOUT_MS = 2000;
 
 // "invalid" only when the backend rejects the token itself (401). An outage,
 // a backend that does not answer in time, or a rate limit says nothing about
-// the token, so those let the user through.
-const checkToken = async (accessToken: string) => {
+// the token, so those let the user through. The backend limits API requests
+// per client address, so pass on X-Forwarded-For as the NextAuth route does;
+// otherwise every page view would share this server's address and one limit.
+const checkToken = async (req: NextRequest, accessToken: string) => {
+  const forwardedFor = req.headers.get("x-forwarded-for");
   try {
     const response = await fetch(`${BACKEND_URI}/api/auth/validate-token`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(forwardedFor && { "X-Forwarded-For": forwardedFor }),
+      },
       signal: AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS),
     });
     return response.status === 401 ? "invalid" : "unknown";
@@ -103,7 +109,7 @@ const route = async (req: NextRequest, next: () => NextResponse) => {
     // page. Only protected pages redirect, so "/" never redirects to itself.
     if (
       token?.accessToken &&
-      (await checkToken(token.accessToken as string)) === "invalid"
+      (await checkToken(req, token.accessToken as string)) === "invalid"
     ) {
       return clearSession(
         req,
