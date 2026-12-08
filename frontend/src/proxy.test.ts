@@ -113,6 +113,16 @@ describe("signed in", () => {
     expect(await target("/group/ABCD-EFGH")).toBe("/?expired=demo");
   });
 
+  test("the token check carries the client address", async () => {
+    await proxy(
+      new NextRequest("http://localhost:3000/home", {
+        headers: { "x-forwarded-for": "203.0.113.7" },
+      }),
+    );
+    const init = vi.mocked(fetch).mock.calls[0][1]!;
+    expect(init.headers).toMatchObject({ "X-Forwarded-For": "203.0.113.7" });
+  });
+
   test.each([[429], [500], ["down" as const]])(
     "a backend answering %s does not sign the user out",
     async (status) => {
